@@ -12,6 +12,7 @@ import { history } from './sim/history.js';
 import { currentScore } from './project/blueprint.js';
 import { stlBuffer, projectText } from './project/files.js';
 import './ui/sheet.js';
+import './ui/fullscreen.js';
 import { applyPreset, refitOnResize } from './scene/fit.js';
 import { initPanels } from './ui/panels.js';
 import { updateScore, loadProjectText } from './ui/project.js';

@@ -16,6 +16,7 @@
     "gear": "high",
     "muted": false
   },
+  "fullscreenOnFirstTap": true,
   "jogStepMm": 0.1,
   "mountedTools": [
     {"key": "turnRH", "name": "RH Turning", "subtitle": "Feeds toward chuck"},
