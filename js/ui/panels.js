@@ -5,29 +5,65 @@ import { state, stock, dro } from '../state.js';
 import { CHUCK_FACE_X } from '../constants.js';
 import { events } from '../events.js';
 import { camera, controls } from '../scene/renderer.js';
+import { updateBlankPreview } from '../scene/preview.js';
 import { setWorkLight } from '../machine/lamp.js';
-import { faceplateGroup, chuckGroup, updateChuckJaws } from '../machine/spindle.js';
+import { updateChuckJaws } from '../machine/spindle.js';
 import { rebuildMountedToolVisual } from '../machine/carriage.js';
-import { buildWorkpieceMesh, setStockMaterial } from '../workpiece/mesh.js';
-import { getToolDefinition } from '../sim/tools.js';
+import { rebuildTailTool } from '../machine/tailstock.js';
+import { rebuildChisel } from '../machine/chisel.js';
+import { controlPanel } from '../machine/extras.js';
+import { buildWorkpieceMesh, setStockMaterial, markWorkpieceDirty, flushWorkpieceGeometry } from '../workpiece/mesh.js';
+import { clearPieces } from '../workpiece/offcuts.js';
+import { toolDefinition, selectedSize } from '../sim/tools.js';
 import {
-  readPose, resolvePose, teleportTo, enforceCollisions, clearCollisionToast, backOff
+  readPose, resolvePose, teleportTo, enforceCollisions, clearCollisionToast, backOff, retractClear
 } from '../sim/collision.js';
 import { resetCutSweep, cancelManualSweep } from '../sim/cutting.js';
+import { stopFeed } from '../sim/feed.js';
+import { history, undo, redo, clearHistory } from '../sim/history.js';
+import { materialDef, isWood, isMetal } from '../kit.js';
 import { setChiselTarget, pipFrame } from '../input/carve.js';
 import { getDroPosition, syncSlidersToState, refreshDroLabels } from './dro.js';
+import { notify } from './toast.js';
 
-// ---- Build config-driven controls -------------------------------------------
+const { machine, physics, ui, view, tools, materials } = CONFIG;
+const { travel } = machine;
+const $ = (id) => document.getElementById(id);
+const on = (id, fn, type = 'click') => $(id).addEventListener(type, fn);
+
+// ---- Helpers ----------------------------------------------------------------
 function setRange(id, { min, max, step }, value) {
-  const el = document.getElementById(id);
+  const el = $(id);
   el.min = min;
   el.max = max;
   if (step !== undefined) el.step = step;
   el.value = value;
 }
 
-function buildToolCards(gridId, items, attr, activeKey) {
-  const grid = document.getElementById(gridId);
+/** A row of pill buttons with one selected. items: [{ value, label }] */
+function chipRow(id, items, current, pick) {
+  const row = $(id);
+  row.innerHTML = '';
+  for (const { value, label } of items) {
+    const chip = document.createElement('button');
+    chip.className = 'chip' + (value === current ? ' active' : '');
+    chip.textContent = label;
+    chip.dataset.value = value;
+    chip.addEventListener('click', () => {
+      pick(value);
+      for (const c of row.children) c.classList.toggle('active', c.dataset.value === chip.dataset.value);
+    });
+    row.appendChild(chip);
+  }
+}
+
+function toggle(id, isOn, text) {
+  $(id).classList.toggle('active', isOn);
+  $(id).textContent = text;
+}
+
+function buildToolCards(gridId, items, attr, activeKey, pick) {
+  const grid = $(gridId);
   for (const item of items) {
     const card = document.createElement('button');
     card.className = 'tool-card' + (item.key === activeKey ? ' active' : '');
@@ -37,311 +73,508 @@ function buildToolCards(gridId, items, attr, activeKey) {
     const sub = document.createElement('span');
     sub.textContent = item.subtitle;
     card.append(name, sub);
+    card.addEventListener('click', () => {
+      for (const c of grid.children) c.classList.toggle('active', c === card);
+      pick(item.key);
+    });
     grid.appendChild(card);
   }
 }
 
-function buildControlsFromConfig() {
-  const { machine, physics, ui, view } = CONFIG;
-  setRange('rng-rpm', { min: physics.spindle.minRpm, max: physics.spindle.maxRpm, step: physics.spindle.rpmStep }, state.targetRPM);
-  document.getElementById('val-rpm').textContent = `${state.targetRPM} RPM`;
-  setRange('rng-stock-dia', machine.stock.diameter, state.stockDia);
-  setRange('rng-stock-len', machine.stock.length, state.stockLen);
-  document.getElementById('val-stock-dia').textContent = `${state.stockDia.toFixed(1)} cm`;
-  document.getElementById('val-stock-len').textContent = `${state.stockLen.toFixed(1)} cm`;
-  setRange('rng-carriage', machine.travel.carriageZ, state.carriageX);
-  setRange('rng-cross', machine.travel.crossSlideRadius, state.carriageZ);
-  setRange('rng-ts-x', machine.travel.tailstockSlide, state.tailstockSlide);
-  setRange('rng-quill', machine.travel.quill, state.quillExt);
-  setRange('rng-chisel-w', physics.chisel.width, state.chiselWidthMm);
-  setRange('rng-chisel-d', physics.chisel.depth, state.chiselDepthMm);
-  document.getElementById('val-chisel-w').textContent = `${state.chiselWidthMm} mm`;
-  document.getElementById('val-chisel-d').textContent = `${state.chiselDepthMm.toFixed(2)} mm`;
-  for (const btn of document.querySelectorAll('.step-btn')) {
-    const delta = Math.sign(Number(btn.dataset.delta)) * ui.jogStepMm;
-    btn.dataset.delta = delta;
-    btn.textContent = `${delta > 0 ? '+' : ''}${delta}`;
-  }
-  for (const btn of document.querySelectorAll('[data-cam]')) btn.textContent = view.presets[btn.dataset.cam].label;
-  document.getElementById('btn-mat-wood').textContent = physics.materials.wood.label;
-  document.getElementById('btn-mat-metal').textContent = physics.materials.metal.label;
-  buildToolCards('mounted-tool-grid', ui.mountedTools, 'tool', state.mountedTool);
-  buildToolCards('manual-tool-grid', ui.chisels, 'chisel', state.manualChisel);
-}
-buildControlsFromConfig();
-
-// Top bar & Safety buttons
-const btnPower = document.getElementById('btn-power');
-const btnDir = document.getElementById('btn-dir');
-const btnEstop = document.getElementById('btn-estop');
-
+// ---- Spindle ----------------------------------------------------------------
 export function updatePowerUI() {
-  btnPower.textContent = state.powerOn && !state.estop ? 'Power: ON' : 'Power: OFF';
-  btnPower.classList.toggle('power-on', state.powerOn && !state.estop);
-  btnEstop.classList.toggle('tripped', state.estop);
-  btnEstop.textContent = state.estop ? 'RESET' : 'STOP';
+  const running = state.powerOn && !state.estop;
+  $('btn-power').textContent = running ? 'Power: ON' : 'Power: OFF';
+  $('btn-power').classList.toggle('power-on', running);
+  $('btn-estop').classList.toggle('tripped', state.estop);
+  $('btn-estop').textContent = state.estop ? 'RESET' : 'STOP';
+  controlPanel.userData.setPower(running);
 }
 
-btnPower.addEventListener('click', () => {
-  if (state.estop) state.estop = false;
-  state.powerOn = !state.powerOn;
-  updatePowerUI();
-});
-
-btnDir.addEventListener('click', () => {
-  state.direction *= -1;
-  btnDir.textContent = state.direction > 0 ? 'Dir: FWD ↻' : 'Dir: REV ↺';
-});
-
-btnEstop.addEventListener('click', () => {
-  state.estop = !state.estop;
-  if (state.estop) state.powerOn = false;
-  updatePowerUI();
-});
-
-// RPM Slider
-const rngRpm = document.getElementById('rng-rpm');
-const valRpm = document.getElementById('val-rpm');
-rngRpm.addEventListener('input', () => {
-  state.targetRPM = Number(rngRpm.value);
-  valRpm.textContent = `${state.targetRPM} RPM`;
-});
-
-// Wood / Metal Material Toggle
-const btnMatWood = document.getElementById('btn-mat-wood');
-const btnMatMetal = document.getElementById('btn-mat-metal');
-export function setMaterial(mat) {
-  state.material = mat;
-  btnMatWood.classList.toggle('active', mat === 'wood');
-  btnMatMetal.classList.toggle('active', mat === 'metal');
-  setStockMaterial(mat);
-  const info = CONFIG.physics.materials[mat];
-  document.getElementById('spindle-rec-label').textContent = info.speedHint;
-  if (info.fallbackRpm && state.targetRPM > info.maxRecommendedRpm) {
-    state.targetRPM = info.fallbackRpm;
-    rngRpm.value = info.fallbackRpm;
-    valRpm.textContent = `${info.fallbackRpm} RPM`;
+export function setPower(wanted) {
+  if (wanted && state.interlock && state.guardOpen) {
+    notify('Close the chuck guard to start the spindle');
+    return;
   }
+  if (wanted) state.estop = false;
+  state.powerOn = wanted;
+  if (!wanted) stopFeed();
+  updatePowerUI();
 }
-btnMatWood.addEventListener('click', () => setMaterial('wood'));
-btnMatMetal.addEventListener('click', () => setMaterial('metal'));
 
-// Chuck Type Toggle
-const btnFaceplate = document.getElementById('btn-chuck-faceplate');
-const btn3Jaw = document.getElementById('btn-chuck-3jaw');
+export function toggleEstop() {
+  state.estop = !state.estop;
+  if (state.estop) {
+    state.powerOn = false;
+    stopFeed();
+  }
+  updatePowerUI();
+}
+
+export function setRpm(rpm) {
+  const { minRpm, maxRpm, rpmStep } = physics.spindle;
+  state.targetRPM = THREE.MathUtils.clamp(Math.round(rpm / rpmStep) * rpmStep, minRpm, maxRpm);
+  $('rng-rpm').value = state.targetRPM;
+  const cap = machine.gears[state.gear].maxRpm;
+  $('val-rpm').textContent = state.targetRPM > cap ? `${state.targetRPM} RPM (LO: ${cap})` : `${state.targetRPM} RPM`;
+}
+
+export function setGear(gear) {
+  state.gear = gear;
+  $('btn-gear').textContent = `Gear: ${machine.gears[gear].label}`;
+  controlPanel.userData.setGear(gear);
+  setRpm(state.targetRPM);
+}
+export const toggleGear = () => setGear(state.gear === 'high' ? 'low' : 'high');
+
+on('btn-power', () => setPower(!(state.powerOn && !state.estop)));
+on('btn-estop', toggleEstop);
+on('btn-gear', toggleGear);
+on('btn-dir', () => {
+  state.direction *= -1;
+  $('btn-dir').textContent = state.direction > 0 ? 'Dir: FWD ↻' : 'Dir: REV ↺';
+});
+on('rng-rpm', () => setRpm(Number($('rng-rpm').value)), 'input');
+
+// ---- Material, blank and workholding -----------------------------------------
+/** Recommended spindle range for the material at the mounted diameter. */
+function speedHint() {
+  const def = materialDef(state.material);
+  const rpm = (vc) => Math.round((vc * 1000) / (Math.PI * stock.dia * 10) / 50) * 50;
+  $('spindle-rec-label').textContent = `Ø${(stock.dia * 10).toFixed(0)}: ${rpm(def.vc[0])}–${rpm(def.vc[1])} RPM`;
+}
+
+export function setMaterial(id) {
+  state.material = materialDef(id).id;
+  $('sel-material').value = state.material;
+  setStockMaterial(state.material);
+  speedHint();
+  buildShapeChips();
+}
+
+function buildShapeChips() {
+  const items = Object.entries(materials.blankShapes)
+    .filter(([key]) => key !== 'liveedge' || isWood(state.material))
+    .map(([value, s]) => ({ value, label: s.label }));
+  if (!items.some((i) => i.value === state.blankShape)) state.blankShape = 'round';
+  chipRow('shape-chips', items, state.blankShape, (shape) => {
+    state.blankShape = shape;
+    pendingChanged();
+  });
+}
+
+function pendingChanged() {
+  const pending = state.stockDia !== stock.dia || state.stockLen !== stock.blankLen || state.blankShape !== stock.shape;
+  $('btn-reset-stock').textContent = pending ? 'Reset Stock Blank (apply new size)' : 'Reset Stock Blank';
+  updateBlankPreview(pending);
+}
+
+function holderProblem(type, dia) {
+  const h = machine.workholding[type];
+  if (dia > h.maxStockDia) return `${h.label} holds up to Ø${h.maxStockDia * 10} mm`;
+  if (h.woodOnly && !isWood(state.material)) return `${h.label} is for wood`;
+  return null;
+}
+
 export function setChuckType(type) {
+  const problem = holderProblem(type, stock.dia);
+  if (problem) {
+    notify(problem);
+    buildChuckChips();
+    return false;
+  }
   state.chuckType = type;
-  btnFaceplate.classList.toggle('active', type === 'faceplate');
-  btn3Jaw.classList.toggle('active', type === '3jaw');
-  faceplateGroup.visible = (type === 'faceplate');
-  chuckGroup.visible = (type === '3jaw');
   updateChuckJaws();
+  buildChuckChips();
   if (state.carvingMode === 'manual') setChiselTarget(state.manualWorldX, state.manualWorldZ);
+  return true;
 }
-btnFaceplate.addEventListener('click', () => setChuckType('faceplate'));
-btn3Jaw.addEventListener('click', () => setChuckType('3jaw'));
 
-// Stock Dimensions & Reset
-const rngDia = document.getElementById('rng-stock-dia');
-const rngLen = document.getElementById('rng-stock-len');
-
-// The sliders only describe the next blank; the mounted one is untouched until reset.
-const btnResetStock = document.getElementById('btn-reset-stock');
-function updateResetButton() {
-  const pending = state.stockDia !== stock.dia || state.stockLen !== stock.len;
-  btnResetStock.textContent = pending ? 'Reset Stock Blank (apply new size)' : 'Reset Stock Blank';
+function buildChuckChips() {
+  const items = Object.entries(machine.workholding).filter(([k]) => !k.startsWith('_'))
+    .map(([value, h]) => ({ value, label: h.label }));
+  chipRow('chuck-chips', items, state.chuckType, setChuckType);
+  // chipRow marks the clicked chip; re-mark in case the choice was refused
+  queueMicrotask(() => {
+    for (const c of $('chuck-chips').children) c.classList.toggle('active', c.dataset.value === state.chuckType);
+  });
 }
-rngDia.addEventListener('input', () => {
-  state.stockDia = Number(rngDia.value);
-  document.getElementById('val-stock-dia').textContent = `${state.stockDia.toFixed(1)} cm`;
-  updateResetButton();
-});
-rngLen.addEventListener('input', () => {
-  state.stockLen = Number(rngLen.value);
-  document.getElementById('val-stock-len').textContent = `${state.stockLen.toFixed(1)} cm`;
-  updateResetButton();
-});
-btnResetStock.addEventListener('click', () => {
+
+/** Mounts a fresh blank and moves the tools to a safe distance. */
+export function resetStock() {
+  if (holderProblem(state.chuckType, state.stockDia)) {
+    notify(`${holderProblem(state.chuckType, state.stockDia)}; switched to faceplate`);
+    state.chuckType = 'faceplate';
+  }
+  stopFeed();
+  clearPieces();
   buildWorkpieceMesh();
-  updateResetButton();
+  clearHistory();
+  updateChuckJaws();
+  buildChuckChips();
+  pendingChanged();
+  speedHint();
+  setRestPosition(state.steadyRest.pos);
   const pose = readPose();
-  const { reset, travel } = CONFIG.machine;
+  const { reset } = machine;
   pose.carriageZ = Math.min(travel.crossSlideRadius.max, Math.max(pose.carriageZ, stock.dia * 0.5 + reset.crossSlideClearance));
   pose.tailstockSlide = THREE.MathUtils.clamp(stock.len - reset.tailstockBehindStockEnd,
     travel.tailstockSlide.min, travel.tailstockSlide.max);
-  pose.quillExt = reset.quill;
+  pose.quillExt = state.tailTool === 'live' ? reset.quill : travel.quill.min;
+  if (state.tailTool !== 'live') pose.tailstockSlide = travel.tailstockSlide.max;
+  // A boring bar waits beyond the end of the new blank
+  if (toolDefinition(state.mountedTool).internal) pose.carriageX = Math.min(travel.carriageZ.max, stock.len + 0.5);
   teleportTo(resolvePose(pose));
   if (state.carvingMode === 'manual') setChiselTarget(state.manualWorldX, stock.dia * 0.5 + 1.5);
+}
+
+on('sel-material', () => {
+  const id = $('sel-material').value;
+  const h = machine.workholding[state.chuckType];
+  setMaterial(id);
+  if (h.woodOnly && !isWood(state.material)) setChuckType('faceplate');
+  pendingChanged();
+}, 'change');
+on('rng-stock-dia', () => {
+  state.stockDia = Number($('rng-stock-dia').value);
+  $('val-stock-dia').textContent = `${state.stockDia.toFixed(1)} cm`;
+  pendingChanged();
+}, 'input');
+on('rng-stock-len', () => {
+  state.stockLen = Number($('rng-stock-len').value);
+  $('val-stock-len').textContent = `${state.stockLen.toFixed(1)} cm`;
+  pendingChanged();
+}, 'input');
+on('btn-reset-stock', resetStock);
+
+function setRestPosition(pos) {
+  state.steadyRest.pos = Math.min(pos, Math.max(machine.steadyRest.min, stock.len - 1));
+  $('rng-rest').value = state.steadyRest.pos;
+  $('val-rest').textContent = `${(state.steadyRest.pos * 10).toFixed(0)} mm`;
+}
+on('btn-rest', () => {
+  state.steadyRest.on = !state.steadyRest.on;
+  toggle('btn-rest', state.steadyRest.on, `Steady Rest: ${state.steadyRest.on ? 'ON' : 'OFF'}`);
+  $('rest-group').hidden = !state.steadyRest.on;
+  setRestPosition(state.steadyRest.pos);
+  if (state.steadyRest.on) teleportTo(resolvePose(readPose()));
 });
+on('rng-rest', () => {
+  setRestPosition(Number($('rng-rest').value));
+  if (state.collisionEnabled) teleportTo(resolvePose(readPose()));
+}, 'input');
 
-// Carriage (lathe Z), Cross-Slide (lathe X) & Tailstock Controls
-const rngCarriage = document.getElementById('rng-carriage');
-const rngCross = document.getElementById('rng-cross');
-const rngTsX = document.getElementById('rng-ts-x');
-const rngQuill = document.getElementById('rng-quill');
-const { travel } = CONFIG.machine;
-events.poseChanged = syncSlidersToState;
-
-function requestPose(key, value) {
+// ---- Carriage, cross-slide & tailstock ----------------------------------------
+export function requestPose(key, value) {
   state[key] = value;
   if (!enforceCollisions()) syncSlidersToState();
+  else stopFeed();
 }
-rngCarriage.addEventListener('input', () => requestPose('carriageX', Number(rngCarriage.value)));
-rngCross.addEventListener('input', () => requestPose('carriageZ', Number(rngCross.value)));
-rngTsX.addEventListener('input', () => requestPose('tailstockSlide', Number(rngTsX.value)));
-rngQuill.addEventListener('input', () => requestPose('quillExt', Number(rngQuill.value)));
+export function nudge(key, delta) {
+  const range = { carriageX: travel.carriageZ, carriageZ: travel.crossSlideRadius,
+    tailstockSlide: travel.tailstockSlide, quillExt: travel.quill }[key];
+  requestPose(key, THREE.MathUtils.clamp(state[key] + delta, range.min, range.max));
+}
+for (const [id, key] of [['rng-carriage', 'carriageX'], ['rng-cross', 'carriageZ'], ['rng-ts-x', 'tailstockSlide'], ['rng-quill', 'quillExt']]) {
+  on(id, () => requestPose(key, Number($(id).value)), 'input');
+}
 
-// Fine step buttons: 0.1 mm as read on the DRO
-document.querySelectorAll('.step-btn').forEach((btn) => {
-  btn.addEventListener('click', () => {
-    const mm = Number(btn.dataset.delta);
-    if (btn.dataset.jog === 'carriage') {
-      requestPose('carriageX', THREE.MathUtils.clamp(state.carriageX + mm / 10, travel.carriageZ.min, travel.carriageZ.max));
-    } else {
-      const radiusCm = mm / (dro.diameterMode ? 20 : 10);
-      requestPose('carriageZ', THREE.MathUtils.clamp(state.carriageZ + radiusCm, travel.crossSlideRadius.min, travel.crossSlideRadius.max));
-    }
+let microStep = false;
+/** One jog of the DRO. axis: 'carriage' | 'cross', dir: +-1. */
+export function jog(axis, dir, micro = microStep) {
+  const mm = dir * (micro ? ui.microStepMm : ui.jogStepMm);
+  if (axis === 'carriage') nudge('carriageX', mm / 10);
+  else nudge('carriageZ', mm / (dro.diameterMode ? 20 : 10));
+}
+for (const btn of document.querySelectorAll('.step-btn')) {
+  btn.addEventListener('click', () => jog(btn.dataset.jog, Number(btn.dataset.dir)));
+}
+on('btn-step', () => {
+  microStep = !microStep;
+  $('btn-step').textContent = `Step ${microStep ? ui.microStepMm : ui.jogStepMm}`;
+  $('btn-step').classList.toggle('active', microStep);
+});
+on('btn-backoff', backOff);
+
+// ---- Power feed, threading, compound -----------------------------------------
+function updateFeedUI() {
+  const z = state.feed.axis === 'z';
+  $('btn-feed-axis').textContent = `Axis: ${z ? 'Z' : 'X'}`;
+  $('btn-feed-neg').textContent = z ? '◀ Left' : '▲ In';
+  $('btn-feed-pos').textContent = z ? 'Right ▶' : '▼ Out';
+  for (const b of document.querySelectorAll('[data-feed]')) b.classList.toggle('active', Number(b.dataset.feed) === state.feed.dir);
+  const mm = (v, k) => (v === null ? '—' : ((v - (k === 'z' ? dro.zeroZ : dro.zeroX)) * (k === 'x' && dro.diameterMode ? 20 : 10)).toFixed(2));
+  $('feed-status').textContent = `Stops  Z ${mm(state.feed.limitZ, 'z')}  X ${mm(state.feed.limitX, 'x')}`;
+  toggle('btn-halfnut', state.threading.engaged, state.threading.engaged ? 'Disengage Half-Nut' : 'Engage Half-Nut');
+  $('btn-undo').disabled = !history.canUndo;
+  $('btn-redo').disabled = !history.canRedo;
+}
+on('btn-feed-axis', () => {
+  stopFeed();
+  state.feed.axis = state.feed.axis === 'z' ? 'x' : 'z';
+  updateFeedUI();
+});
+for (const b of document.querySelectorAll('[data-feed]')) {
+  b.addEventListener('click', () => {
+    const dir = Number(b.dataset.feed);
+    stopFeed();
+    if (dir && state.carvingMode !== 'mounted') return notify('Power feed needs the toolpost');
+    if (dir && !(state.powerOn && !state.estop)) notify('Feed starts when the spindle runs');
+    if (dir && !state.powerOn) return updateFeedUI();
+    state.feed.dir = dir;
+    updateFeedUI();
   });
+}
+for (const [id, axis] of [['btn-limit-z', 'z'], ['btn-limit-x', 'x']]) {
+  on(id, () => {
+    if (axis === 'z') state.feed.limitZ = state.carriageX;
+    else state.feed.limitX = state.carriageZ;
+    updateFeedUI();
+  });
+}
+on('btn-limit-clear', () => {
+  state.feed.limitZ = state.feed.limitX = null;
+  updateFeedUI();
+});
+on('btn-halfnut', () => {
+  if (state.threading.engaged) return stopFeed();
+  if (state.carvingMode !== 'mounted' || !state.mountedTool.startsWith('thread')) return notify('Mount a 60° thread tool first');
+  if (!state.powerOn) return notify('Start the spindle first');
+  state.feed.dir = 0;
+  state.threading.engaged = true;
+  updateFeedUI();
 });
 
-// Collision Back Off Button
-document.getElementById('btn-backoff').addEventListener('click', backOff);
+on('rng-compound', () => {
+  state.compoundAngle = Number($('rng-compound').value);
+  $('val-compound').textContent = `${state.compoundAngle}°`;
+}, 'input');
+for (const b of document.querySelectorAll('[data-compound]')) {
+  b.addEventListener('click', () => {
+    const d = (Number(b.dataset.compound) * ui.jogStepMm) / 10;
+    const a = THREE.MathUtils.degToRad(state.compoundAngle);
+    nudge('carriageX', d * Math.cos(a));
+    nudge('carriageZ', -d * Math.sin(a));
+  });
+}
 
-// Tools & Manual Carving Mode
-const btnModeMounted = document.getElementById('btn-mode-mounted');
-const btnModeManual = document.getElementById('btn-mode-manual');
-const mountedCard = document.getElementById('mounted-tools-card');
-const manualCard = document.getElementById('manual-tools-card');
-const carveBanner = document.getElementById('carve-banner');
+// ---- Tailstock tooling ---------------------------------------------------------
+function setTailTool(key) {
+  state.tailTool = key;
+  if (key !== 'live') {
+    // Pull back first so a new bit never appears inside the work
+    state.quillExt = travel.quill.min;
+    state.tailstockSlide = travel.tailstockSlide.max;
+  }
+  rebuildTailTool();
+  teleportTo(resolvePose(readPose()));
+  const def = tools.tailstockTools[key];
+  const sizes = def ? def.sizes ?? [def.diaMm] : [];
+  chipRow('bit-chips', sizes.map((value) => ({ value, label: `Ø${value}` })), state.drillDia[key] ?? def?.diaMm, (dia) => {
+    state.drillDia[key] = dia;
+    state.quillExt = travel.quill.min;
+    state.tailstockSlide = travel.tailstockSlide.max;
+    rebuildTailTool();
+    teleportTo(resolvePose(readPose()));
+  });
+}
+function buildTailChips() {
+  const items = [{ value: 'live', label: 'Live Center' },
+    ...Object.entries(tools.tailstockTools).map(([value, t]) => ({ value, label: t.name }))];
+  chipRow('tail-chips', items, state.tailTool, setTailTool);
+}
 
+// ---- Tools & manual mode -------------------------------------------------------
 export function setCarvingMode(mode) {
+  stopFeed();
   state.carvingMode = mode;
-  btnModeMounted.classList.toggle('active', mode === 'mounted');
-  btnModeManual.classList.toggle('active', mode === 'manual');
-  mountedCard.style.display = mode === 'mounted' ? 'flex' : 'none';
-  manualCard.style.display = mode === 'manual' ? 'flex' : 'none';
-  carveBanner.classList.toggle('visible', mode === 'manual');
+  $('btn-mode-mounted').classList.toggle('active', mode === 'mounted');
+  $('btn-mode-manual').classList.toggle('active', mode === 'manual');
+  $('mounted-tools-card').style.display = mode === 'mounted' ? 'flex' : 'none';
+  $('manual-tools-card').style.display = mode === 'manual' ? 'flex' : 'none';
+  $('carve-banner').classList.toggle('visible', mode === 'manual');
   resetCutSweep();
   cancelManualSweep();
   if (mode === 'manual') setChiselTarget(CHUCK_FACE_X + stock.len * 0.5, stock.dia * 0.5 + 1.5);
+  else retractClear();
   syncSlidersToState();
 }
-btnModeMounted.addEventListener('click', () => setCarvingMode('mounted'));
-btnModeManual.addEventListener('click', () => setCarvingMode('manual'));
+on('btn-mode-mounted', () => setCarvingMode('mounted'));
+on('btn-mode-manual', () => setCarvingMode('manual'));
 
 export function renderToolSizeChips() {
-  const container = document.getElementById('tool-size-chips');
-  const spec = getToolDefinition(state.mountedTool);
-  state.mountedSizeIdx = Math.min(state.mountedSizeIdx, spec.sizes.length - 1);
-  container.innerHTML = '';
-  spec.labels.forEach((lbl, idx) => {
-    const chip = document.createElement('button');
-    chip.className = 'chip' + (idx === state.mountedSizeIdx ? ' active' : '');
-    chip.textContent = lbl;
-    chip.addEventListener('click', () => {
-      state.mountedSizeIdx = idx;
-      renderToolSizeChips();
-      rebuildMountedToolVisual();
-    });
-    container.appendChild(chip);
+  const def = toolDefinition(state.mountedTool);
+  $('size-title').hidden = !def.sizes.length;
+  chipRow('tool-size-chips', def.sizes.map((value, i) => ({ value, label: def.labels[i] })), selectedSize(), (size) => {
+    state.mountedSize[state.mountedTool] = size;
+    rebuildMountedToolVisual();
+    retractClear();
   });
 }
-
-document.querySelectorAll('#mounted-tool-grid .tool-card').forEach((card) => {
-  card.addEventListener('click', () => {
-    document.querySelectorAll('#mounted-tool-grid .tool-card').forEach((c) => c.classList.remove('active'));
-    card.classList.add('active');
-    state.mountedTool = card.dataset.tool;
-    state.mountedSizeIdx = 0;
-    renderToolSizeChips();
-    rebuildMountedToolVisual();
-  });
+function pickMounted(key) {
+  stopFeed();
+  state.mountedTool = key;
+  renderToolSizeChips();
+  rebuildMountedToolVisual();
+  // A different shape may not fit where the last one was
+  retractClear();
+}
+function pickChisel(key) {
+  state.manualChisel = key;
+  state.chiselWidthMm = THREE.MathUtils.clamp(tools.manualTools[key].widthMm, physics.chisel.width.min, physics.chisel.width.max);
+  $('rng-chisel-w').value = state.chiselWidthMm;
+  $('val-chisel-w').textContent = `${state.chiselWidthMm} mm`;
+  $('grit-chips').hidden = !tools.manualTools[key].abrasive;
+  rebuildChisel();
+}
+on('rng-chisel-w', () => {
+  state.chiselWidthMm = Number($('rng-chisel-w').value);
+  $('val-chisel-w').textContent = `${state.chiselWidthMm} mm`;
+  rebuildChisel();
+}, 'input');
+on('rng-chisel-d', () => {
+  state.chiselDepthMm = Number($('rng-chisel-d').value);
+  $('val-chisel-d').textContent = `${state.chiselDepthMm.toFixed(2)} mm`;
+}, 'input');
+on('btn-coolant', () => {
+  state.coolant = !state.coolant;
+  toggle('btn-coolant', state.coolant, `Coolant: ${state.coolant ? 'ON' : 'OFF'}`);
+  if (state.coolant && !isMetal(state.material)) notify('Coolant only sprays while the spindle runs');
 });
 
-document.querySelectorAll('#manual-tool-grid .tool-card').forEach((card) => {
-  card.addEventListener('click', () => {
-    document.querySelectorAll('#manual-tool-grid .tool-card').forEach((c) => c.classList.remove('active'));
-    card.classList.add('active');
-    state.manualChisel = card.dataset.chisel;
-  });
-});
-
-document.getElementById('rng-chisel-w').addEventListener('input', (e) => {
-  state.chiselWidthMm = Number(e.target.value);
-  document.getElementById('val-chisel-w').textContent = `${state.chiselWidthMm} mm`;
-});
-document.getElementById('rng-chisel-d').addEventListener('input', (e) => {
-  state.chiselDepthMm = Number(e.target.value);
-  document.getElementById('val-chisel-d').textContent = `${state.chiselDepthMm.toFixed(2)} mm`;
-});
-
-// Safety, Work Light, PiP & Camera Presets
-const btnColToggle = document.getElementById('btn-collision-toggle');
-btnColToggle.addEventListener('click', () => {
+// ---- Safety, light, PiP, camera -------------------------------------------------
+on('btn-collision-toggle', () => {
   state.collisionEnabled = !state.collisionEnabled;
-  btnColToggle.classList.toggle('active', state.collisionEnabled);
-  btnColToggle.textContent = `Collision Guard: ${state.collisionEnabled ? 'ON' : 'OFF'}`;
+  toggle('btn-collision-toggle', state.collisionEnabled, `Collision Guard: ${state.collisionEnabled ? 'ON' : 'OFF'}`);
   if (!state.collisionEnabled) clearCollisionToast();
 });
-
-function toggleWorkLight() {
-  state.workLightOn = !state.workLightOn;
-  setWorkLight(state.workLightOn);
-  document.getElementById('btn-light').classList.toggle('active', state.workLightOn);
-  const b2 = document.getElementById('btn-light-toggle2');
-  b2.classList.toggle('active', state.workLightOn);
-  b2.textContent = `Work LED: ${state.workLightOn ? 'ON' : 'OFF'}`;
+function updateGuardUI() {
+  toggle('btn-guard', !state.guardOpen, `Chuck Guard: ${state.guardOpen ? 'UP' : 'DOWN'}`);
+  toggle('btn-interlock', state.interlock, `Interlock: ${state.interlock ? 'ON' : 'OFF'}`);
 }
-document.getElementById('btn-light').addEventListener('click', toggleWorkLight);
-document.getElementById('btn-light-toggle2').addEventListener('click', toggleWorkLight);
+function guardChanged() {
+  if (state.interlock && state.guardOpen && state.powerOn) {
+    setPower(false);
+    notify('Interlock: spindle stopped');
+  }
+  updateGuardUI();
+}
+on('btn-guard', () => { state.guardOpen = !state.guardOpen; guardChanged(); });
+on('btn-interlock', () => { state.interlock = !state.interlock; guardChanged(); });
+
+function applyWorkLight() {
+  setWorkLight(state.workLightOn);
+  $('btn-light').classList.toggle('active', state.workLightOn);
+  toggle('btn-light-toggle2', state.workLightOn, `Work LED: ${state.workLightOn ? 'ON' : 'OFF'}`);
+}
+for (const id of ['btn-light', 'btn-light-toggle2']) {
+  on(id, () => { state.workLightOn = !state.workLightOn; applyWorkLight(); });
+}
 
 const pipModes = ['off', 'compact', 'expanded', 'split'];
 export function setPiPMode(mode) {
   state.pipMode = mode;
   pipFrame.classList.remove('hidden', 'expanded', 'split');
   if (mode === 'off') pipFrame.classList.add('hidden');
-  if (mode === 'expanded') pipFrame.classList.add('expanded');
-  if (mode === 'split') pipFrame.classList.add('split');
-  document.getElementById('btn-pip').classList.toggle('active', mode !== 'off');
-  document.querySelectorAll('[data-pip]').forEach((b) => b.classList.toggle('active', b.dataset.pip === mode));
+  if (mode === 'expanded' || mode === 'split') pipFrame.classList.add(mode);
+  $('btn-pip').classList.toggle('active', mode !== 'off');
+  for (const b of document.querySelectorAll('[data-pip]')) b.classList.toggle('active', b.dataset.pip === mode);
 }
-
-document.getElementById('btn-pip').addEventListener('click', () => {
-  setPiPMode(state.pipMode === 'off' ? 'compact' : 'off');
-});
-document.getElementById('btn-pip-cycle').addEventListener('click', () => {
-  const idx = pipModes.indexOf(state.pipMode);
-  const next = pipModes[(idx + 1) % pipModes.length];
+on('btn-pip', () => setPiPMode(state.pipMode === 'off' ? 'compact' : 'off'));
+on('btn-pip-cycle', () => {
+  const next = pipModes[(pipModes.indexOf(state.pipMode) + 1) % pipModes.length];
   setPiPMode(next === 'off' ? 'compact' : next);
 });
-document.querySelectorAll('[data-pip]').forEach((btn) => {
-  btn.addEventListener('click', () => setPiPMode(btn.dataset.pip));
-});
-
-document.querySelectorAll('[data-cam]').forEach((btn) => {
-  btn.addEventListener('click', () => {
-    const preset = CONFIG.view.presets[btn.dataset.cam];
+for (const b of document.querySelectorAll('[data-pip]')) b.addEventListener('click', () => setPiPMode(b.dataset.pip));
+for (const b of document.querySelectorAll('[data-cam]')) {
+  b.addEventListener('click', () => {
+    const preset = view.presets[b.dataset.cam];
     camera.position.fromArray(preset.position);
     controls.target.fromArray(preset.target);
     controls.update();
   });
-});
+}
+
+// ---- Undo / redo ------------------------------------------------------------------
+function historyStep(fn) {
+  stopFeed();
+  clearPieces();
+  if (!fn()) return;
+  clearCollisionToast();
+  retractClear();
+  flushWorkpieceGeometry();
+}
+export const doUndo = () => historyStep(undo);
+export const doRedo = () => historyStep(redo);
+on('btn-undo', doUndo);
+on('btn-redo', doRedo);
+
+// ---- Simulation -> UI -----------------------------------------------------------
+events.poseChanged = syncSlidersToState;
+events.notify = notify;
+events.machineChanged = () => { updateFeedUI(); updatePowerUI(); };
+events.stockChanged = () => {
+  markWorkpieceDirty();
+  updateFeedUI();
+  resetCutSweep();
+};
+
+// ---- Startup -----------------------------------------------------------------------
+function build() {
+  setRange('rng-rpm', { min: physics.spindle.minRpm, max: physics.spindle.maxRpm, step: physics.spindle.rpmStep }, state.targetRPM);
+  setRange('rng-stock-dia', machine.stock.diameter, state.stockDia);
+  setRange('rng-stock-len', machine.stock.length, state.stockLen);
+  $('val-stock-dia').textContent = `${state.stockDia.toFixed(1)} cm`;
+  $('val-stock-len').textContent = `${state.stockLen.toFixed(1)} cm`;
+  setRange('rng-carriage', travel.carriageZ, state.carriageX);
+  setRange('rng-cross', travel.crossSlideRadius, state.carriageZ);
+  setRange('rng-ts-x', travel.tailstockSlide, state.tailstockSlide);
+  setRange('rng-quill', travel.quill, state.quillExt);
+  setRange('rng-chisel-w', physics.chisel.width, state.chiselWidthMm);
+  setRange('rng-chisel-d', physics.chisel.depth, state.chiselDepthMm);
+  setRange('rng-rest', machine.steadyRest, state.steadyRest.pos);
+  setRange('rng-compound', { min: tools.compound.minAngle, max: tools.compound.maxAngle, step: 1 }, 0);
+  $('val-chisel-d').textContent = `${state.chiselDepthMm.toFixed(2)} mm`;
+  $('btn-step').textContent = `Step ${ui.jogStepMm}`;
+  for (const b of document.querySelectorAll('[data-cam]')) b.textContent = view.presets[b.dataset.cam].label;
+
+  const select = $('sel-material');
+  const groups = new Map();
+  for (const m of materials.materials) {
+    if (!groups.has(m.category)) {
+      const g = document.createElement('optgroup');
+      g.label = m.category;
+      groups.set(m.category, g);
+      select.appendChild(g);
+    }
+    groups.get(m.category).appendChild(new Option(m.label, m.id));
+  }
+
+  buildToolCards('mounted-tool-grid', ui.mountedTools, 'tool', state.mountedTool, pickMounted);
+  buildToolCards('manual-tool-grid', ui.chisels, 'chisel', state.manualChisel, pickChisel);
+  chipRow('grit-chips', physics.sanding.grits.map((g) => ({ value: g.id, label: g.label })), state.grit, (v) => { state.grit = v; });
+  chipRow('feed-chips', physics.feed.ratesMmPerRev.map((v) => ({ value: v, label: `${v} mm/rev` })), state.feed.rate, (v) => { state.feed.rate = v; });
+  chipRow('pitch-chips', physics.threading.pitchesMm.map((v) => ({ value: v, label: `${v}` })), state.threading.pitch, (v) => { state.threading.pitch = v; });
+}
 
 /** Puts every control into the state the config asks for. */
 export function initPanels() {
+  build();
   setMaterial(state.material);
-  setChuckType(state.chuckType);
+  setGear(state.gear);
+  buildTailChips();
+  rebuildTailTool();
+  pickChisel(state.manualChisel);
+  rebuildMountedToolVisual();
+  renderToolSizeChips();
+  if (!setChuckType(state.chuckType)) setChuckType('faceplate');
   setCarvingMode(state.carvingMode);
   setPiPMode(state.pipMode);
-  renderToolSizeChips();
-  rebuildMountedToolVisual();
   updatePowerUI();
-  btnColToggle.classList.toggle('active', state.collisionEnabled);
-  btnColToggle.textContent = `Collision Guard: ${state.collisionEnabled ? 'ON' : 'OFF'}`;
-  document.getElementById('btn-light').classList.toggle('active', state.workLightOn);
-  const lightToggle = document.getElementById('btn-light-toggle2');
-  lightToggle.classList.toggle('active', state.workLightOn);
-  lightToggle.textContent = `Work LED: ${state.workLightOn ? 'ON' : 'OFF'}`;
-  btnDir.textContent = state.direction > 0 ? 'Dir: FWD ↻' : 'Dir: REV ↺';
+  updateGuardUI();
+  applyWorkLight();
+  updateFeedUI();
+  toggle('btn-collision-toggle', state.collisionEnabled, `Collision Guard: ${state.collisionEnabled ? 'ON' : 'OFF'}`);
+  $('btn-dir').textContent = state.direction > 0 ? 'Dir: FWD ↻' : 'Dir: REV ↺';
   refreshDroLabels();
 }

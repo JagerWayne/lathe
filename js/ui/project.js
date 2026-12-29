@@ -1,0 +1,87 @@
+// Project tab: blueprint challenge, save, load and STL export.
+import { state, stock } from '../state.js';
+import { blueprints, activeBlueprint, startBlueprint, stopBlueprint, currentScore } from '../project/blueprint.js';
+import { exportStl, saveProject, readProject } from '../project/files.js';
+import { rebuildWorkpieceMesh } from '../workpiece/mesh.js';
+import { clearPieces } from '../workpiece/offcuts.js';
+import { clearHistory } from '../sim/history.js';
+import { stopFeed } from '../sim/feed.js';
+import { retractClear } from '../sim/collision.js';
+import { updateBlankPreview } from '../scene/preview.js';
+import { resetStock, setMaterial, setChuckType } from './panels.js';
+import { notify } from './toast.js';
+
+const $ = (id) => document.getElementById(id);
+const select = $('sel-blueprint');
+blueprints.forEach((bp, i) => select.appendChild(new Option(bp.name, i)));
+
+$('btn-bp-start').addEventListener('click', () => {
+  const bp = blueprints[Number(select.value)];
+  setMaterial(bp.material);
+  startBlueprint(Number(select.value));
+  state.chuckType = 'faceplate';
+  resetStock();
+  setChuckType('faceplate');
+  $('rng-stock-dia').value = state.stockDia;
+  $('rng-stock-len').value = state.stockLen;
+  $('val-stock-dia').textContent = `${state.stockDia.toFixed(1)} cm`;
+  $('val-stock-len').textContent = `${state.stockLen.toFixed(1)} cm`;
+  updateScore();
+});
+$('btn-bp-stop').addEventListener('click', () => {
+  stopBlueprint();
+  updateScore();
+});
+
+export function updateScore() {
+  const s = currentScore();
+  const text = s
+    ? `${activeBlueprint.name}\nWithin ±${activeBlueprint.toleranceMm} mm: ${s.percentWithin.toFixed(1)}%\nWorst error: ${s.maxErrorMm.toFixed(2)} mm`
+    : 'No challenge running.';
+  if ($('bp-score').textContent !== text) $('bp-score').textContent = text;
+}
+
+$('btn-save').addEventListener('click', () => saveProject());
+$('btn-stl').addEventListener('click', () => {
+  try {
+    exportStl();
+  } catch (err) {
+    notify(`Export failed: ${err.message}`);
+  }
+});
+$('btn-load').addEventListener('click', () => $('file-input').click());
+
+export function loadProjectText(text) {
+  stopFeed();
+  try {
+    readProject(text);
+  } catch (err) {
+    notify(err.message);
+    return false;
+  }
+  stopBlueprint();
+  clearPieces();
+  rebuildWorkpieceMesh();
+  clearHistory();
+  setMaterial(state.material);
+  if (!setChuckType(state.chuckType)) setChuckType('faceplate');
+  updateBlankPreview(false);
+  $('btn-reset-stock').textContent = 'Reset Stock Blank';
+  $('rng-stock-dia').value = stock.dia;
+  $('rng-stock-len').value = stock.len;
+  $('val-stock-dia').textContent = `${stock.dia.toFixed(1)} cm`;
+  $('val-stock-len').textContent = `${stock.len.toFixed(1)} cm`;
+  retractClear();
+  updateScore();
+  notify('Project loaded');
+  return true;
+}
+
+$('file-input').addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  if (file.size > 2e6) return notify('That file is too large');
+  loadProjectText(await file.text());
+});
+

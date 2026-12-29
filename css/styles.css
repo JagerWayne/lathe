@@ -156,7 +156,7 @@ html, body {
 /* Top-Down Precision PiP Frame */
 #pip-frame {
   position: fixed;
-  top: calc(64px + var(--safe-top));
+  top: calc(86px + var(--safe-top));
   right: 10px;
   width: 172px;
   height: 132px;
@@ -176,7 +176,7 @@ html, body {
   height: 220px;
 }
 #pip-frame.split {
-  top: calc(60px + var(--safe-top));
+  top: calc(84px + var(--safe-top));
   left: 10px;
   right: 10px;
   width: calc(100vw - 20px);
@@ -227,7 +227,7 @@ html, body {
 /* Mode Badge for Freehand Carving */
 #carve-banner {
   position: fixed;
-  top: calc(64px + var(--safe-top));
+  top: calc(290px + var(--safe-top));
   left: 10px;
   z-index: 22;
   background: rgba(250, 204, 21, 0.16);
@@ -246,7 +246,7 @@ html, body {
 /* Collision Toast */
 #collision-toast {
   position: fixed;
-  top: calc(66px + var(--safe-top));
+  top: calc(90px + var(--safe-top));
   left: 50%;
   transform: translateX(-50%) translateY(-16px);
   z-index: 45;
@@ -332,7 +332,7 @@ html, body {
 /* 4 Segmented Tabs */
 .tab-bar {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, 1fr);
   gap: 6px;
   padding: 0 10px 8px;
   flex-shrink: 0;
@@ -595,11 +595,8 @@ input[type="range"]::-moz-range-thumb {
     right: 418px;
     width: auto;
   }
-  #carve-banner {
-    top: auto;
-    bottom: 18px;
-    left: 14px;
-  }
+  #carve-banner { top: auto; bottom: 70px; left: 14px; }
+  #load-meter { right: auto; width: 360px; }
 }
 
 /* Startup / configuration error screen */
@@ -633,4 +630,104 @@ input[type="range"]::-moz-range-thumb {
   .top-actions { gap: 4px; }
   .icon-btn { min-width: 40px; padding: 0 6px; }
   .icon-btn.estop { min-width: 46px; }
+}
+
+/* Load meter, floating actions, messages */
+#load-meter {
+  position: fixed;
+  top: calc(62px + var(--safe-top));
+  left: 10px;
+  right: 10px;
+  z-index: 29;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font: 700 9px ui-monospace, Menlo, monospace;
+  color: var(--text-dim);
+  pointer-events: none;
+  text-shadow: 0 1px 3px #000;
+}
+.load-track { flex: 1; height: 7px; border-radius: 99px; background: rgba(255,255,255,0.14); overflow: hidden; }
+#load-fill { height: 100%; width: 0; background: var(--ok); }
+#load-fill.warn { background: var(--warn); }
+#load-fill.over { background: var(--red); }
+#load-val { min-width: 34px; text-align: right; color: var(--text); }
+#load-flag { font-style: normal; color: var(--warn); min-width: 58px; }
+#float-bar {
+  position: fixed;
+  left: 10px;
+  top: calc(84px + var(--safe-top));
+  z-index: 21;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+/* Keep the buttons clear of the larger PiP sizes on narrow screens */
+#pip-frame.expanded ~ #float-bar { top: calc(314px + var(--safe-top)); flex-direction: row; }
+#pip-frame.split ~ #float-bar { top: calc(90px + 36dvh + var(--safe-top)); flex-direction: row; }
+.icon-btn:disabled { opacity: 0.4; cursor: default; }
+#info-toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(198px + var(--safe-bottom));
+  transform: translateX(-50%);
+  z-index: 46;
+  width: max-content;
+  max-width: 90vw;
+  padding: 8px 14px;
+  border-radius: 10px;
+  background: var(--surface-solid);
+  border: 1px solid var(--yellow);
+  font-size: 12px;
+  font-weight: 700;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s;
+}
+#info-toast.show { opacity: 1; }
+#measure-panel {
+  position: fixed;
+  right: 10px;
+  top: calc(224px + var(--safe-top));
+  z-index: 23;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1px solid #22d3ee;
+  font: 700 12px/1.5 ui-monospace, Menlo, monospace;
+  white-space: pre;
+  pointer-events: none;
+}
+@media (min-width: 820px) { #measure-panel { top: auto; right: auto; bottom: 70px; left: 14px; } }
+select {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 10px;
+  border-radius: 11px;
+  border: 1px solid var(--border);
+  background: var(--surface-solid);
+  color: var(--text);
+  font-weight: 700;
+  font-size: 13px;
+}
+.hint { font-size: 10px; color: var(--text-dim); text-transform: none; letter-spacing: 0; font-weight: 500; }
+#spindle-rec-label { color: var(--yellow); font-weight: 700; }
+.chip.small { min-height: 30px; font-size: 11px; }
+.chip:disabled, .btn:disabled { opacity: 0.4; cursor: default; }
+.score { font: 700 13px/1.6 ui-monospace, Menlo, monospace; white-space: pre-line; }
+[hidden] { display: none !important; }
+
+/* Wide screens: the PiP is top-left, so the buttons move to the bottom */
+@media (min-width: 820px) {
+  #float-bar, #pip-frame.expanded ~ #float-bar, #pip-frame.split ~ #float-bar {
+    top: auto;
+    bottom: 18px;
+    left: 14px;
+    flex-direction: row;
+  }
+}
+
+@media (max-width: 819px) {
+  #pip-frame.expanded ~ #measure-panel { top: calc(364px + var(--safe-top)); }
+  #pip-frame.split ~ #measure-panel { top: calc(140px + 36dvh + var(--safe-top)); }
 }

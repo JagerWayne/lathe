@@ -12,10 +12,8 @@ export const SLICES = machine.mesh.slices;
 export const SEGMENTS = SLICES - 1;
 export const RADIAL_SEGS = machine.mesh.radialSegments;
 export const CREASE_COS = Math.cos(THREE.MathUtils.degToRad(machine.mesh.creaseAngleDeg));
-export const MIN_CORE_RADIUS = machine.stock.minCoreRadius;
 export const MIN_CUT_RPM = physics.spindle.stoppedBelowRpm;
 
-export const JAW_DEPTH = machine.chuck.jawDepth;
 export const SADDLE_HALF_W = machine.carriage.saddleWidth / 2;
 export const TOOLPOST_HALF_W = machine.carriage.toolpostWidth / 2;
 export const CROSS_SLIDE_HALF_W = machine.carriage.crossSlideWidth / 2;

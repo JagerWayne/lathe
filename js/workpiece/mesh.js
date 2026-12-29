@@ -1,162 +1,212 @@
-// Workpiece mesh, rebuilt in place from the profile.
-// Topology is fixed: every segment between two slices owns both of its rings, so a
-// shoulder can have split (crease) normals without rebuilding indices. Each end
-// cap has its own centre + ring vertices with planar UVs.
+// Workpiece mesh: outer skin, bore and both end faces, rebuilt in place from the
+// profile. Every segment between two slices owns both of its rings, so a shoulder
+// can have split (crease) normals without rebuilding indices. Square and hex
+// blanks duplicate the ring vertex at each corner so their flats stay flat.
 import * as THREE from 'three';
+import { CONFIG } from '../config.js';
 import { SEGMENTS, RADIAL_SEGS, CREASE_COS, CHUCK_FACE_X, SPINDLE_Y } from '../constants.js';
 import { state, stock } from '../state.js';
 import { scene } from '../scene/renderer.js';
-import { STOCK_MATERIALS } from '../scene/surfaces.js';
+import { stockMaterial } from '../kit.js';
 import { updateChuckJaws } from '../machine/spindle.js';
-import { profileRadii } from './profile.js';
+import {
+  profileRadii, innerRadii, roughness, heat, knurl, thread, threadIn,
+  getSliceSpacing, blankLimit, newBlank
+} from './profile.js';
 
 export let workpieceMesh = null;
 let workpieceDirty = false;
 
-const RING_VERTS = RADIAL_SEGS + 1;
-const SIDE_VERTS = SEGMENTS * 2 * RING_VERTS;
-const CAP_VERTS = 1 + RING_VERTS;              // centre + ring
-const RING_COS = new Float32Array(RING_VERTS);
-const RING_SIN = new Float32Array(RING_VERTS);
-for (let j = 0; j < RING_VERTS; j++) {
-  const theta = (j / RADIAL_SEGS) * Math.PI * 2;
-  RING_COS[j] = Math.cos(theta);
-  RING_SIN[j] = Math.sin(theta);
+/** Ring angles. `eval` is nudged into the column's own flat for normals. */
+function makeColumns() {
+  const def = CONFIG.materials.blankShapes[stock.shape];
+  const cols = [];
+  if (def?.sides) {
+    const per = Math.max(2, Math.round(RADIAL_SEGS / def.sides));
+    const phase = THREE.MathUtils.degToRad(def.phaseDeg);
+    for (let s = 0; s < def.sides; s++) {
+      for (let j = 0; j <= per; j++) {
+        const theta = phase + ((s + j / per) / def.sides) * Math.PI * 2;
+        cols.push({ theta, at: theta + (j === 0 ? 1e-3 : j === per ? -1e-3 : 0) });
+      }
+    }
+  } else {
+    for (let j = 0; j <= RADIAL_SEGS; j++) {
+      const theta = (j / RADIAL_SEGS) * Math.PI * 2;
+      cols.push({ theta, at: theta });
+    }
+  }
+  for (const c of cols) {
+    c.cos = Math.cos(c.theta);
+    c.sin = Math.sin(c.theta);
+  }
+  return cols;
 }
-const segNx = new Float32Array(SEGMENTS);
-const segNr = new Float32Array(SEGMENTS);
 
-export function buildWorkpieceMesh() {
+const ATTRS = [['position', 3], ['normal', 3], ['aRough', 1], ['aHeat', 1], ['aKnurl', 1], ['aThread', 1]];
+
+/** Geometry for up to `segments` slices-segments with the given ring columns. */
+function createGeometry(segments, cols) {
+  const C = cols.length;
+  const sideVerts = segments * 2 * C;
+  const total = 2 * sideVerts + 4 * C;
+  const geom = new THREE.BufferGeometry();
+  for (const [name, size] of ATTRS) {
+    geom.setAttribute(name, new THREE.BufferAttribute(new Float32Array(total * size), size).setUsage(THREE.DynamicDrawUsage));
+  }
+  const index = [];
+  const quad = (a, b, c, d, flip) => {
+    if (flip) index.push(a, b, d, b, c, d);
+    else index.push(a, d, b, b, d, c);
+  };
+  for (let side = 0; side < 2; side++) {          // 0 = outer skin, 1 = bore (faces inward)
+    for (let s = 0; s < segments; s++) {
+      for (let j = 0; j < C - 1; j++) {
+        const a = side * sideVerts + s * 2 * C + j;
+        quad(a, a + C, a + C + 1, a + 1, side === 1);
+      }
+    }
+  }
+  for (let cap = 0; cap < 2; cap++) {             // annuli: inner ring then outer ring
+    const base = 2 * sideVerts + cap * 2 * C;
+    for (let j = 0; j < C - 1; j++) {
+      quad(base + j, base + C + j, base + C + j + 1, base + j + 1, cap === 0);
+    }
+  }
+  geom.setIndex(index);
+  geom.userData = { segments, cols };
+  return geom;
+}
+
+/** Writes slices i0..i1 of the profile into the geometry (spare segments collapse). */
+function writeGeometry(geom, i0, i1) {
+  const { segments, cols } = geom.userData;
+  const C = cols.length;
+  const A = geom.attributes;
+  const pos = A.position.array;
+  const nrm = A.normal.array;
+  const spacing = getSliceSpacing();
+  const sideVerts = segments * 2 * C;
+  const round = !CONFIG.materials.blankShapes[stock.shape]?.sides && !CONFIG.materials.blankShapes[stock.shape]?.harmonics;
+  const nom = stock.dia * 0.5;
+
+  // Per column: how far the raw blank reaches, and its tilt r'/r for normals
+  const limit = [];
+  const tilt = [];
+  const atLimit = (theta, x) => (round ? nom : blankLimit(theta, x));
+  const colRadius = (i, c) => Math.min(profileRadii[i], atLimit(c.theta, i * spacing));
+
+  const put = (v, x, y, z, nx, ny, nz, i, t) => {
+    pos[v * 3] = x; pos[v * 3 + 1] = y; pos[v * 3 + 2] = z;
+    nrm[v * 3] = nx; nrm[v * 3 + 1] = ny; nrm[v * 3 + 2] = nz;
+    A.aRough.array[v] = roughness[i];
+    A.aHeat.array[v] = heat[i];
+    A.aKnurl.array[v] = t === 0 ? knurl[i] : 0;
+    A.aThread.array[v] = t === 0 ? thread[i] : t === 1 ? threadIn[i] : 0;
+  };
+
+  for (let side = 0; side < 2; side++) {
+    const radius = side === 0 ? profileRadii : innerRadii;
+    const segN = (s) => {   // normal of segment s in the (axial, radial) plane
+      const dr = radius[s + 1] - radius[s];
+      const h = Math.hypot(spacing, dr);
+      return [-dr / h, spacing / h];
+    };
+    for (let n = 0; n < segments; n++) {
+      const s = i0 + n;
+      for (let e = 0; e < 2; e++) {
+        const row = side * sideVerts + (n * 2 + e) * C;
+        if (s >= i1) {                              // beyond the end: degenerate
+          for (let j = 0; j < C; j++) put(row + j, (i1 - 0) * spacing, 0, 0, 1, 0, 0, i1, 2);
+          continue;
+        }
+        const i = s + e;
+        let [nx, nr] = segN(s);
+        const other = e === 0 ? s - 1 : s + 1;
+        if (other >= i0 && other < i1) {
+          const [ox, or] = segN(other);
+          if (nx * ox + nr * or > CREASE_COS) {
+            nx += ox; nr += or;
+            const h = Math.hypot(nx, nr);
+            nx /= h; nr /= h;
+          }
+        }
+        const x = i * spacing;
+        const flip = side === 0 ? 1 : -1;
+        for (let j = 0; j < C; j++) {
+          const c = cols[j];
+          let r = radius[i];
+          let ny = c.cos;
+          let nz = c.sin;
+          if (side === 0 && !round) {
+            const lim = atLimit(c.at, x);
+            r = colRadius(i, c);
+            if (lim < profileRadii[i]) {
+              limit[j] = lim;
+              tilt[j] = (atLimit(c.at + 2e-3, x) - atLimit(c.at - 2e-3, x)) / 4e-3 / lim;
+              ny = c.cos + tilt[j] * c.sin;
+              nz = c.sin - tilt[j] * c.cos;
+              const h = Math.hypot(ny, nz);
+              ny /= h; nz /= h;
+            }
+          } else if (side === 1) {
+            r = Math.min(r, colRadius(i, c));
+          }
+          put(row + j, x, c.cos * r, c.sin * r, nx * flip, ny * nr * flip, nz * nr * flip, i, side);
+        }
+      }
+    }
+  }
+
+  for (let cap = 0; cap < 2; cap++) {
+    const i = cap === 0 ? i0 : i1;
+    const x = i * spacing;
+    const nx = cap === 0 ? -1 : 1;
+    const base = 2 * sideVerts + cap * 2 * C;
+    for (let j = 0; j < C; j++) {
+      const c = cols[j];
+      const ro = colRadius(i, c);
+      const ri = Math.min(innerRadii[i], ro);
+      put(base + j, x, c.cos * ri, c.sin * ri, nx, 0, 0, i, 2);
+      put(base + C + j, x, c.cos * ro, c.sin * ro, nx, 0, 0, i, 2);
+    }
+  }
+
+  for (const [name] of ATTRS) A[name].needsUpdate = true;
+}
+
+function makeMesh(geom) {
+  const m = new THREE.Mesh(geom, stockMaterial(state.material));
+  m.castShadow = true;
+  m.receiveShadow = true;
+  m.frustumCulled = false;
+  return m;
+}
+
+/** (Re)creates the mesh for the current profile and blank shape. */
+export function rebuildWorkpieceMesh() {
+  const rotation = workpieceMesh ? workpieceMesh.rotation.x : 0;
   if (workpieceMesh) {
     scene.remove(workpieceMesh);
     workpieceMesh.geometry.dispose();
   }
-
-  stock.dia = state.stockDia;
-  stock.len = state.stockLen;
-  profileRadii.fill(stock.dia * 0.5);
-
-  const totalVerts = SIDE_VERTS + 2 * CAP_VERTS;
-  const positions = new Float32Array(totalVerts * 3);
-  const normals = new Float32Array(totalVerts * 3);
-  const uvs = new Float32Array(totalVerts * 2);
-  const indices = [];
-
-  // Side quads, wound counter-clockwise seen from outside
-  for (let s = 0; s < SEGMENTS; s++) {
-    for (let j = 0; j < RADIAL_SEGS; j++) {
-      const a = s * 2 * RING_VERTS + j;
-      const b = a + RING_VERTS;
-      const c = b + 1;
-      const d = a + 1;
-      indices.push(a, d, b, b, d, c);
-    }
-    for (let e = 0; e < 2; e++) {
-      for (let j = 0; j < RING_VERTS; j++) {
-        const k = ((s * 2 + e) * RING_VERTS + j) * 2;
-        uvs[k] = ((s + e) / SEGMENTS) * 2.0;
-        uvs[k + 1] = (j / RADIAL_SEGS) * 2.0;
-      }
-    }
-  }
-  const sideIndexCount = indices.length;
-
-  // End caps: left faces -X, right faces +X
-  for (let cap = 0; cap < 2; cap++) {
-    const centre = SIDE_VERTS + cap * CAP_VERTS;
-    for (let j = 0; j < RADIAL_SEGS; j++) {
-      const a = centre + 1 + j;
-      if (cap === 0) indices.push(centre, a + 1, a);
-      else indices.push(centre, a, a + 1);
-    }
-    for (let v = 0; v < CAP_VERTS; v++) normals[(centre + v) * 3] = cap === 0 ? -1 : 1;
-  }
-
-  const geom = new THREE.BufferGeometry();
-  geom.setAttribute('position', new THREE.BufferAttribute(positions, 3).setUsage(THREE.DynamicDrawUsage));
-  geom.setAttribute('normal', new THREE.BufferAttribute(normals, 3).setUsage(THREE.DynamicDrawUsage));
-  geom.setAttribute('uv', new THREE.BufferAttribute(uvs, 2).setUsage(THREE.DynamicDrawUsage));
-  geom.setIndex(indices);
-  geom.addGroup(0, sideIndexCount, 0);
-  geom.addGroup(sideIndexCount, indices.length - sideIndexCount, 1);
-
-  workpieceMesh = new THREE.Mesh(geom, STOCK_MATERIALS[state.material]);
+  workpieceMesh = makeMesh(createGeometry(SEGMENTS, makeColumns()));
   workpieceMesh.position.set(CHUCK_FACE_X, SPINDLE_Y, 0);
-  workpieceMesh.castShadow = true;
-  workpieceMesh.receiveShadow = true;
+  workpieceMesh.rotation.x = rotation;
   scene.add(workpieceMesh);
-
   syncWorkpieceGeometry();
-  geom.computeBoundingSphere();
-  updateChuckJaws();
 }
 
-function writeVertex(attrArray, index, x, y, z) {
-  const k = index * 3;
-  attrArray[k] = x;
-  attrArray[k + 1] = y;
-  attrArray[k + 2] = z;
+/** Mounts a fresh blank of the pending size, shape and current material. */
+export function buildWorkpieceMesh() {
+  newBlank();
+  rebuildWorkpieceMesh();
 }
 
-/** Rewrites positions, normals and cap UVs from profileRadii. */
 export function syncWorkpieceGeometry() {
-  const geom = workpieceMesh.geometry;
-  const pos = geom.attributes.position.array;
-  const nrm = geom.attributes.normal.array;
-  const uv = geom.attributes.uv.array;
-  const spacing = stock.len / SEGMENTS;
-
-  // Outward normal of each segment in the (axial, radial) plane
-  for (let s = 0; s < SEGMENTS; s++) {
-    const dr = profileRadii[s + 1] - profileRadii[s];
-    const h = Math.hypot(spacing, dr);
-    segNx[s] = -dr / h;
-    segNr[s] = spacing / h;
-  }
-
-  for (let s = 0; s < SEGMENTS; s++) {
-    for (let e = 0; e < 2; e++) {
-      const i = s + e;
-      let nx = segNx[s];
-      let nr = segNr[s];
-      const other = e === 0 ? s - 1 : s + 1;
-      // Blend with the neighbouring segment unless the edge between them is sharp
-      if (other >= 0 && other < SEGMENTS && nx * segNx[other] + nr * segNr[other] > CREASE_COS) {
-        nx += segNx[other];
-        nr += segNr[other];
-        const h = Math.hypot(nx, nr);
-        nx /= h;
-        nr /= h;
-      }
-      const x = i * spacing;
-      const r = profileRadii[i];
-      const row = (s * 2 + e) * RING_VERTS;
-      for (let j = 0; j < RING_VERTS; j++) {
-        writeVertex(pos, row + j, x, RING_COS[j] * r, RING_SIN[j] * r);
-        writeVertex(nrm, row + j, nx, RING_COS[j] * nr, RING_SIN[j] * nr);
-      }
-    }
-  }
-
-  for (let cap = 0; cap < 2; cap++) {
-    const centre = SIDE_VERTS + cap * CAP_VERTS;
-    const x = cap === 0 ? 0 : stock.len;
-    const r = profileRadii[cap === 0 ? 0 : SEGMENTS];
-    writeVertex(pos, centre, x, 0, 0);
-    uv[centre * 2] = 0.5;
-    uv[centre * 2 + 1] = 0.5;
-    for (let j = 0; j < RING_VERTS; j++) {
-      const v = centre + 1 + j;
-      writeVertex(pos, v, x, RING_COS[j] * r, RING_SIN[j] * r);
-      // Planar mapping scaled to the blank, so the pattern is revealed rather than squashed
-      uv[v * 2] = 0.5 + (RING_SIN[j] * r) / stock.dia;
-      uv[v * 2 + 1] = 0.5 + (RING_COS[j] * r) / stock.dia;
-    }
-  }
-
-  geom.attributes.position.needsUpdate = true;
-  geom.attributes.normal.needsUpdate = true;
-  geom.attributes.uv.needsUpdate = true;
+  writeGeometry(workpieceMesh.geometry, 0, stock.end);
+  setStockMaterial(state.material);
+  updateChuckJaws();
   workpieceDirty = false;
 }
 
@@ -168,6 +218,17 @@ export function flushWorkpieceGeometry() {
   if (workpieceDirty) syncWorkpieceGeometry();
 }
 
-export function setStockMaterial(key) {
-  if (workpieceMesh) workpieceMesh.material = STOCK_MATERIALS[key];
+export function setStockMaterial(id) {
+  if (!workpieceMesh) return;
+  const mat = stockMaterial(id);
+  mat.userData.setBlank(stock.shape, stock.dia * 0.5);
+  workpieceMesh.material = mat;
 }
+
+/** Standalone mesh of slices i0..i1 (a parted-off piece), in workpiece space. */
+export function createPieceMesh(i0, i1) {
+  const geom = createGeometry(i1 - i0, makeColumns());
+  writeGeometry(geom, i0, i1);
+  return makeMesh(geom);
+}
+

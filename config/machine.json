@@ -1,30 +1,21 @@
 {
   "_about": "Dimensions, travel limits and collision safety margins. 1 unit = 1 cm.",
   "stock": {
-    "diameter": { "min": 2, "max": 15, "step": 0.5, "default": 8 },
-    "length": { "min": 5, "max": 25, "step": 0.5, "default": 20 },
-    "minCoreRadius": 0.25
+    "diameter": {"min": 2, "max": 15, "step": 0.5, "default": 8},
+    "length": {"min": 5, "max": 25, "step": 0.5, "default": 20}
   },
-  "mesh": { "slices": 250, "radialSegments": 48, "creaseAngleDeg": 45 },
+  "mesh": {"slices": 400, "radialSegments": 48, "creaseAngleDeg": 45},
   "travel": {
-    "carriageZ": { "min": 0, "max": 28, "step": 0.005, "default": 6 },
-    "crossSlideRadius": { "min": 0, "max": 10, "step": 0.005, "default": 5.5 },
-    "tailstockSlide": { "min": 0, "max": 22, "step": 0.1, "default": 14.5 },
-    "quill": { "min": 0, "max": 5, "step": 0.05, "default": 2 },
-    "chisel": { "maxRadius": 10.5 }
+    "carriageZ": {"min": 0, "max": 28, "step": 0.005, "default": 6},
+    "crossSlideRadius": {"min": 0, "max": 10, "step": 0.005, "default": 5.5},
+    "tailstockSlide": {"min": 0, "max": 22, "step": 0.1, "default": 14.5},
+    "quill": {"min": 0, "max": 5, "step": 0.05, "default": 2},
+    "chisel": {"maxRadius": 10.5}
   },
-  "chuck": {
-    "faceplateRadius": 4.5,
-    "bodyRadius": 4.9,
-    "jawDepth": 1.2,
-    "jawWidth": 1.1,
-    "jawMaxHeight": 2.0,
-    "jawMinHeight": 0.9,
-    "jawPreferredOuterRadius": 6.3
-  },
+  "chuck": {"faceplateRadius": 4.5},
   "carriage": {
     "saddleWidth": 7.4,
-    "saddleInnerRadius": 6.36,
+    "saddleInnerRadius": 7.55,
     "toolpostWidth": 2.6,
     "crossSlideWidth": 4.6,
     "toolpostSetback": 1.5
@@ -51,6 +42,35 @@
     "crossSlideClearance": 1.2,
     "tailstockBehindStockEnd": 5.5,
     "quill": 2,
-    "homePose": { "carriageZ": 6, "crossSlideRadius": 10, "tailstockSlide": 22, "quill": 0 }
-  }
+    "homePose": {"carriageZ": 6, "crossSlideRadius": 10, "tailstockSlide": 22, "quill": 0}
+  },
+  "workholding": {
+    "_about": "Choices in the Workholding list. maxStockDia = largest blank (cm) the device can hold.",
+    "faceplate": {"label": "Faceplate", "maxStockDia": 15},
+    "3jaw": {"label": "3-Jaw Chuck", "maxStockDia": 12.5},
+    "4jaw": {"label": "4-Jaw Chuck", "maxStockDia": 12.5},
+    "collet": {"label": "ER32 Collet", "maxStockDia": 2},
+    "spur": {"label": "Spur Drive", "maxStockDia": 15, "woodOnly": true}
+  },
+  "steadyRest": {"halfWidth": 0.9, "min": 3, "max": 18, "step": 0.5, "default": 10},
+  "parting": {
+    "_about": "Radii/walls (cm) thinner than these cut the stock off. Pieces longer than minPieceLength fall into the chip pan.",
+    "severRadius": 0.06,
+    "severWall": 0.04,
+    "minPieceLength": 0.6,
+    "maxPieces": 3,
+    "minBoreWall": 0.08
+  },
+  "boring": {"minBoreRadius": 0.35, "maxRadialBite": 0.4},
+  "gears": {
+    "_about": "Belt/gear range: top RPM and torque multiplier.",
+    "low": {"label": "LO", "maxRpm": 1100, "torqueFactor": 2.2},
+    "high": {"label": "HI", "maxRpm": 3000, "torqueFactor": 1.0}
+  },
+  "guard": {
+    "_about": "interlock: spindle cannot run while the chuck guard is open.",
+    "interlockDefault": false,
+    "startOpen": false
+  },
+  "offcutGravity": 60
 }

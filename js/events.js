@@ -1,5 +1,13 @@
 // Lets the simulation tell the UI about changes without importing it.
 export const events = {
   /** The simulation moved a slider-controlled position (collision block, Back Off...). */
-  poseChanged() {}
+  poseChanged() {},
+  /** Feed, threading or power changed from inside the simulation. */
+  machineChanged() {},
+  /** The workpiece was replaced, severed, restored or loaded. */
+  stockChanged() {},
+  /** Short informational message. */
+  notify(_text) {},
+  /** A crash, stall or other halt was raised. */
+  halted() {}
 };

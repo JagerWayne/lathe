@@ -42,29 +42,6 @@ function createBrushedMetalTexture() {
   return tex;
 }
 
-// End faces: growth rings (wood) or facing-cut swirl (metal), used with planar cap UVs
-function createEndFaceTexture(isWood) {
-  const c = document.createElement('canvas');
-  c.width = 512; c.height = 512;
-  const ctx = c.getContext('2d');
-  ctx.fillStyle = isWood ? '#d3a46c' : '#d4dbe4';
-  ctx.fillRect(0, 0, 512, 512);
-  const step = isWood ? 11 : 3;
-  for (let r = 4; r < 370; r += step) {
-    const v = 170 + Math.floor(Math.random() * 70);
-    ctx.strokeStyle = isWood
-      ? `rgba(110, 62, 28, ${0.25 + Math.random() * 0.45})`
-      : `rgb(${v},${v + 4},${v + 10})`;
-    ctx.lineWidth = isWood ? 1.5 + Math.random() * 4 : 1.5;
-    ctx.beginPath();
-    ctx.arc(256 + (isWood ? 7 : 0), 256, r + (isWood ? Math.random() * 3 : 0), 0, Math.PI * 2);
-    ctx.stroke();
-  }
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
 const woodTex = createWoodTexture();
 const metalTex = createBrushedMetalTexture();
 
@@ -80,9 +57,3 @@ export const matBrass = surface('brass');
 export const matCarbide = surface('carbide');
 export const matHandleWood = surface('handleWood', { map: woodTex });
 export const matBench = surface('bench');
-
-// [side, end caps] material pairs, indexed by state.material
-export const STOCK_MATERIALS = {
-  wood: [surface('stockWood', { map: woodTex }), surface('stockWoodEnd', { map: createEndFaceTexture(true) })],
-  metal: [surface('stockMetal', { map: metalTex }), surface('stockMetalEnd', { map: createEndFaceTexture(false) })]
-};

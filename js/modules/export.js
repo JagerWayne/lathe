@@ -5,6 +5,7 @@ const EXPORT_SOLID_EPS = 1e-3;      // cm; walls/radii thinner than this count a
 const PROJECT_APP_ID = 'lathe-simulator';
 const PROJECT_VERSION = 1;
 // Safety limits for untrusted project files (not user preferences).
+const PROJECT_EXTRAS = ['rough', 'heat', 'knurl', 'thread', 'threadIn'];
 const PROJECT_MAX_CHARS = 2000000;
 const PROJECT_MAX_SLICES = 4096;
 const PROJECT_MAX_RADIUS = 50;      // cm
@@ -68,7 +69,7 @@ function exportSolidRuns(outer, inner, L) {
 }
 
 /** Binary STL (millimetres), revolved about +X, outward normals. */
-export function buildSTL(outer, inner, L, radialSegments = 48) {
+export function buildSTL(outer, inner, L, radialSegments = 48, maxOuterRadius = null) {
   if (!outer || outer.length < 2) throw new Error('buildSTL: need at least 2 slices');
   if (inner && inner.length !== outer.length) throw new Error('buildSTL: outer/inner length mismatch');
   if (!(L > 0) || !Number.isFinite(L)) throw new Error('buildSTL: length must be > 0');
@@ -82,14 +83,16 @@ export function buildSTL(outer, inner, L, radialSegments = 48) {
   }
 
   const tris = [];   // flat mm coordinates, 9 per triangle
-  const ring = (x, r) => {
+  // maxOuterRadius(x, theta) clips outer surfaces (square/hex/live-edge blanks).
+  const ring = (x, r, clip = false) => {
     const pts = new Array(segs);
     const X = Math.fround(x * 10);
     if (r === 0) {
       pts.fill([X, 0, 0]);
     } else {
       for (let j = 0; j < segs; j++) {
-        pts[j] = [X, Math.fround(cos[j] * r * 10), Math.fround(sin[j] * r * 10)];
+        const rj = clip && maxOuterRadius ? Math.min(r, maxOuterRadius(x, (j / segs) * Math.PI * 2)) : r;
+        pts[j] = [X, Math.fround(cos[j] * rj * 10), Math.fround(sin[j] * rj * 10)];
       }
     }
     return pts;
@@ -109,7 +112,7 @@ export function buildSTL(outer, inner, L, radialSegments = 48) {
   };
 
   for (const run of exportSolidRuns(outer, inner, L)) {
-    const outerRings = run.map((s) => ring(s.x, s.ro));
+    const outerRings = run.map((s) => ring(s.x, s.ro, true));
     const innerRings = run.map((s, i) => (s.tip ? outerRings[i] : ring(s.xi, s.ri)));
     const last = run.length - 1;
     for (let s = 0; s < last; s++) {
@@ -187,6 +190,11 @@ function projectFields(src) {
   for (let i = 0; i < inner.length; i++) inner[i] = Math.min(inner[i], outer[i]);
 
   const out = { outer, inner, length: projectLength(src.length, 'length') };
+  for (const key of PROJECT_EXTRAS) {
+    if (src[key] === undefined || src[key] === null) continue;
+    out[key] = projectProfile(src[key], key);
+    if (out[key].length !== outer.length) throw new Error(`Invalid project: ${key} length mismatch`);
+  }
   for (const key of ['stockDia', 'stockLen']) {
     if (src[key] !== undefined && src[key] !== null) out[key] = projectLength(src[key], key);
   }
@@ -206,6 +214,7 @@ export function serializeProject(obj) {
   const p = projectFields(obj);
   p.outer = Array.from(p.outer);
   p.inner = Array.from(p.inner);
+  for (const key of PROJECT_EXTRAS) if (p[key]) p[key] = Array.from(p[key]);
   return JSON.stringify({ app: PROJECT_APP_ID, version: PROJECT_VERSION, ...p });
 }
 
@@ -229,11 +238,16 @@ export function createUndoStack(limit = 50) {
   const max = Math.max(1, Math.floor(limit) || 50);
   let past = [];
   let future = [];
-  const copy = (s) => ({
-    outer: Float32Array.from(s.outer),
-    inner: s.inner ? Float32Array.from(s.inner) : new Float32Array(s.outer.length),
-    length: s.length
-  });
+  const copy = (s) => {
+    const out = {
+      outer: Float32Array.from(s.outer),
+      inner: s.inner ? Float32Array.from(s.inner) : new Float32Array(s.outer.length),
+      length: s.length
+    };
+    for (const key of PROJECT_EXTRAS) if (s[key]) out[key] = Float32Array.from(s[key]);
+    if (s.end !== undefined) out.end = s.end;
+    return out;
+  };
   const keep = (list, s) => {
     list.push(copy(s));
     if (list.length > max) list.shift();

@@ -7,6 +7,10 @@ import * as THREE from 'three';
 const VERT_PARS = /* glsl */`
 attribute float aRough;
 attribute float aHeat;
+attribute float aKnurl;
+attribute float aThread;
+varying float vKnurl;
+varying float vThread;
 varying vec3 vLPos;
 varying vec3 vLNrm;
 varying float vRough;
@@ -17,6 +21,8 @@ vLPos = position;
 vLNrm = normal;
 vRough = aRough;
 vHeat = aHeat;
+vKnurl = aKnurl;
+vThread = aThread;
 `;
 
 const FRAG_PARS = /* glsl */`
@@ -24,6 +30,8 @@ varying vec3 vLPos;
 varying vec3 vLNrm;
 varying float vRough;
 varying float vHeat;
+varying float vKnurl;
+varying float vThread;
 uniform vec3 uColor, uColor2, uEpoxy, uScorch;
 uniform vec3 uHeat[4];
 uniform vec3 uBark[2];
@@ -50,6 +58,29 @@ float liveEdgeR(float th, float x, float R) {
   float n = 0.0;
   for (int i = 0; i < LATHE_HARMONICS; i++) n += uHarm[i].x * sin(uHarm[i].y * th + uHarm[i].z * x + uHarm[i].w);
   return R * (uLive.x + uLive.y * n);
+}
+
+// 0..1 groove depth of knurl diamonds (vKnurl 1), spiral flutes (2) and threads
+float lGroove(out float depth) {
+  float th = atan(vLPos.z, vLPos.y), rr = length(vLPos.yz), g = 0.0;
+  depth = 0.0;
+  if (vThread > 0.0005) {
+    float ph = vLPos.x / vThread - th / 6.2831853;
+    g = abs(fract(ph) - 0.5) * 2.0;
+    depth = vThread * LATHE_THREAD;
+    g = mix(0.5, g, lfade(vLPos.x, vThread));
+  } else if (vKnurl > 1.5) {
+    float ph = vLPos.x / LATHE_SPIRAL + th * 8.0 / 6.2831853;
+    g = abs(fract(ph) - 0.5) * 2.0;
+    depth = LATHE_KDEPTH;
+  } else if (vKnurl > 0.5) {
+    float n = max(1.0, floor(6.2831853 * rr / LATHE_KNURL + 0.5));
+    float a = vLPos.x / LATHE_KNURL, b = th * n / 6.2831853;
+    g = max(abs(fract(a + b) - 0.5), abs(fract(a - b) - 0.5)) * 2.0;
+    depth = LATHE_KDEPTH;
+    g = mix(0.6, g, lfade(vLPos.x, LATHE_KNURL * 0.6));
+  }
+  return g;
 }
 
 // temper colours: straw -> bronze -> purple -> blue
@@ -148,12 +179,21 @@ diffuseColor.rgb = plast;
 `;
 
 // Tool-mark bump from screen-space derivatives (no UVs or tangents needed).
+const GROOVE_COLOR = /* glsl */`
+{
+  float gd; float g = lGroove(gd);
+  if (gd > 0.0) diffuseColor.rgb *= 1.12 - 0.5 * g;
+}
+`;
+
 const BUMP = /* glsl */`
 {
   float bc = mix(vLPos.x, length(vLPos.yz), smoothstep(0.6, 0.9, abs(normalize(vLNrm).x)));
   float amp = clamp(vRough, 0.0, 1.0) * LATHE_BUMP;
   float hgt = amp * (abs(fract(bc / LATHE_PITCH) - 0.5) * 2.0 * lfade(bc, LATHE_PITCH) +
                      0.5 * (lnoise(vLPos * 17.0) - 0.5) * lfade(vLPos.x, 0.1));
+  float gd; float g = lGroove(gd);
+  hgt -= g * gd;
   vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition);
   vec3 r1 = cross(sy, normal), r2 = cross(normal, sx);
   float det = dot(sx, r1);
@@ -288,7 +328,11 @@ export function createMaterialsKit(config) {
       ...mat.defines,
       LATHE_BUMP: glslFloat(shader.bumpDepth[kind]),
       LATHE_PITCH: glslFloat(shader.toolMarkPitch),
-      LATHE_HARMONICS: live.harmonics.length
+      LATHE_HARMONICS: live.harmonics.length,
+      LATHE_KNURL: glslFloat(shader.knurlPitch),
+      LATHE_KDEPTH: glslFloat(shader.knurlDepth),
+      LATHE_THREAD: glslFloat(shader.threadDepthRatio),
+      LATHE_SPIRAL: glslFloat(shader.spiralPitch)
     };
     if (m.clear) mat.defines.LATHE_CLEAR = '';
 
@@ -305,7 +349,7 @@ roughnessFactor = mix(roughnessFactor, 0.95, lBark);`;
         .replace('#include <begin_vertex>', '#include <begin_vertex>\n' + VERT_MAIN);
       program.fragmentShader = program.fragmentShader
         .replace('#include <common>', '#include <common>\n' + FRAG_PARS)
-        .replace('#include <color_fragment>', '#include <color_fragment>\n' + colorChunk)
+        .replace('#include <color_fragment>', '#include <color_fragment>\n' + colorChunk + GROOVE_COLOR)
         .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n' + roughChunk)
         .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + BUMP);
     };
@@ -485,7 +529,7 @@ roughnessFactor = mix(roughnessFactor, 0.95, lBark);`;
    * doc_mm is the radial engagement depth of the cut (not per-frame removal),
    * feed is mm/rev.
    */
-  function spindleLoad({ materialId, doc_mm = 0, diaMm = 0, rpm = 0, feed = phys.defaultFeed }) {
+  function spindleLoad({ materialId, doc_mm = 0, diaMm = 0, rpm = 0, feed = phys.defaultFeed, torqueFactor = 1 }) {
     const speed = Math.abs(rpm);
     if (speed < 1) return 0;
     const [idleLo, idleHi] = phys.idleLoad;
@@ -496,7 +540,7 @@ roughnessFactor = mix(roughnessFactor, 0.95, lBark);`;
     const force = m.kc * doc_mm * Math.max(0.02, feed);   // N
     const power = force * vc / 60;                        // W
     const torque = force * diaMm / 2000;                  // N*m
-    let load = 100 * Math.max(power / phys.motorWatts, torque / phys.motorTorqueNm);
+    let load = 100 * Math.max(power / phys.motorWatts, torque / (phys.motorTorqueNm * torqueFactor));
     load *= 1 + phys.overDocPenalty * Math.max(0, doc_mm / m.maxDOC - 1);
     load *= 1 + phys.overSpeedPenalty * THREE.MathUtils.clamp(vc / m.vc[1] - 1, 0, 2);
     return Math.min(phys.maxLoad, idle + load);

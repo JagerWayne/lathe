@@ -1,120 +1,310 @@
-// Swept-path material removal from the previous to the current tool position.
+// Material removal: swept tool paths (outside and bore), sanding, knurling,
+// drilling and cutting off.
 import { CONFIG } from '../config.js';
-import { SLICES, SEGMENTS, MIN_CORE_RADIUS, MIN_CUT_RPM, CHUCK_FACE_X, SPINDLE_Y, JAW_DEPTH } from '../constants.js';
-import { state, getToolWorldX } from '../state.js';
-import { profileRadii, getSliceSpacing } from '../workpiece/profile.js';
+import { SLICES, MIN_CUT_RPM, CHUCK_FACE_X, SPINDLE_Y } from '../constants.js';
+import { state, stock, getToolWorldX } from '../state.js';
+import {
+  profileRadii, innerRadii, roughness, heat, knurl, thread, threadIn, getSliceSpacing, truncateAt, blankLimit
+} from '../workpiece/profile.js';
 import { markWorkpieceDirty } from '../workpiece/mesh.js';
-import { spawnParticles } from '../particles.js';
-import { getMountedToolSpec, getChiselShape, getCutHalfWidth, toolProfileRadius } from './tools.js';
+import { dropPiece } from '../workpiece/offcuts.js';
+import { chuckEnvelope } from '../machine/spindle.js';
+import { getDrill, getTailTipWorldX } from '../machine/tailstock.js';
+import { kit, materialDef, isWood } from '../kit.js';
+import { chips } from './chips.js';
+import { events } from '../events.js';
+import { beginEdit } from './history.js';
+import { getMountedToolSpec, getChiselSpec, forEachToolSlice } from './tools.js';
 
 const rates = CONFIG.physics.cutting;
+const { finish, sanding, heat: heatCfg, chatter: chatterCfg, knurl: knurlCfg, feed: feedCfg } = CONFIG.physics;
+const { parting } = CONFIG.machine;
+const EPS = 0.0008;
 
-// ---- Swept-path cutting ---------------------------------------------------
-const sweepTarget = new Float32Array(SLICES);   // lowest desired radius this frame
-let prevMounted = null;                         // { x, z } tool tip last frame
+// ---- Swept-path bookkeeping -------------------------------------------------
+const sweepTarget = new Float32Array(SLICES);
+let prevMounted = null;                         // tool tip last frame
 let prevManual = null;
-let manualStrokePending = false;                // flush the last segment after release
+let manualStrokePending = false;
+let chipTimer = 0;
+let lastContact = null;                         // { i, r } of this frame's deepest cut
 
 export function resetCutSweep() {
   prevMounted = null;
   prevManual = null;
 }
 
+/** Slices under the workholding cannot be reached. */
+const firstFree = () => (chuckEnvelope.reach > 0 ? Math.floor(chuckEnvelope.reach / getSliceSpacing()) + 1 : 0);
+
+const surfaceSpeed = (r) => kit.surfaceSpeed(r * 20, state.currentRPM);
+
+/** Feed in mm/rev used for finish and load. */
+export function feedPerRev() {
+  if (state.threading.engaged) return state.threading.pitch;
+  return state.feed.dir ? state.feed.rate : feedCfg.defaultRate;
+}
+
+function finishFor(base, radius, depthMm, feed) {
+  const def = materialDef(state.material);
+  let r = base + Math.max(0, feed - 0.1) * finish.feedPenalty;
+  const vc = surfaceSpeed(radius);
+  if (vc < def.vc[0]) r += finish.slowSpeedPenalty * (1 - vc / def.vc[0]);   // tear-out
+  if (depthMm > def.maxDOC) r += finish.overDocPenalty;
+  r += state.chatter > chatterCfg.threshold ? state.chatter * 0.4 : 0;
+  return Math.min(1, Math.max(0, r));
+}
+
+function addHeat(i, radius, depthMm, dt) {
+  const def = materialDef(state.material);
+  const over = surfaceSpeed(radius) / def.vc[1] - 1;
+  const deep = depthMm / def.maxDOC - 1;
+  const excess = Math.max(0, over) + Math.max(0, deep);
+  if (excess <= 0 || def.materialClass === 'metal-nonferrous') return;
+  const cool = state.coolant ? heatCfg.coolantFactor : 1;
+  heat[i] = Math.min(1, heat[i] + excess * heatCfg.gainPerSecond * cool * Math.max(dt, 0.016) * 4);
+}
+
+/** Cut off everything right of the first slice with no wall left. */
+function severIfThrough(lo, hi) {
+  const spacing = getSliceSpacing();
+  for (let i = Math.max(1, firstFree(), lo); i <= Math.min(stock.end, hi); i++) {
+    const thinSolid = profileRadii[i] <= parting.severRadius;
+    const thinWall = innerRadii[i] > 0 && profileRadii[i] - innerRadii[i] <= parting.severWall;
+    if (!thinSolid && !thinWall) continue;
+    const end = i - 1;
+    let start = i;
+    while (start < stock.end && (profileRadii[start] <= parting.severRadius ||
+      (innerRadii[start] > 0 && profileRadii[start] - innerRadii[start] <= parting.severWall))) start++;
+    const length = (stock.end - start) * spacing;
+    if (length >= parting.minPieceLength) {
+      dropPiece(start, stock.end);
+      events.notify(`Parted off: ${(length * 10).toFixed(1)} mm piece`);
+    }
+    truncateAt(Math.max(1, end));
+    markWorkpieceDirty();
+    events.stockChanged();
+    return;
+  }
+}
+
 /**
  * Cuts along the segment (x0,z0)->(x1,z1) in world coordinates. Each slice's
- * lowest desired radius is found first; the depth limit is applied once.
+ * target radius is found first; the depth limit is applied once.
+ * opts: { profile, internal, maxStep, finish, dt, thread }
  */
-export function applyCutting(x0, z0, x1, z1, widthCm, shapeType, maxCutStep, dt) {
-  state.lastDOC = 0;
-  if (Math.abs(state.currentRPM) < MIN_CUT_RPM) return;
-
+function applyCutting(x0, z0, x1, z1, opts) {
+  const { profile, internal, maxStep, dt } = opts;
   const spacing = getSliceSpacing();
-  const halfW = getCutHalfWidth(widthCm);
-  const steps = Math.min(2000, Math.max(1, Math.ceil(Math.max(Math.abs(x1 - x0), Math.abs(z1 - z0)) / spacing)));
-  // Material under the chuck jaws cannot be reached
-  const firstFree = state.chuckType === '3jaw' ? Math.floor(JAW_DEPTH / spacing) + 1 : 0;
-
-  sweepTarget.fill(Infinity);
+  const steps = Math.min(3000, Math.max(1, Math.ceil(Math.max(Math.abs(x1 - x0), Math.abs(z1 - z0)) / spacing)));
+  const first = firstFree();
+  sweepTarget.fill(internal ? -Infinity : Infinity);
   let lo = SLICES;
   let hi = -1;
   for (let n = 0; n <= steps; n++) {
     const t = n / steps;
     const localX = x0 + (x1 - x0) * t - CHUCK_FACE_X;
     const tipR = z0 + (z1 - z0) * t;
-    const iMin = Math.max(firstFree, Math.floor((localX - halfW) / spacing));
-    const iMax = Math.min(SEGMENTS, Math.ceil((localX + halfW) / spacing));
-    for (let i = iMin; i <= iMax; i++) {
-      const dx = Math.abs(i * spacing - localX);
-      const r = shapeType === 'sand' ? tipR : toolProfileRadius(shapeType, tipR, dx, halfW);
-      if (r < sweepTarget[i]) sweepTarget[i] = r;
+    forEachToolSlice(profile, localX, tipR, spacing, first, stock.end, (i, r) => {
+      if (internal ? r > sweepTarget[i] : r < sweepTarget[i]) sweepTarget[i] = r;
       if (i < lo) lo = i;
       if (i > hi) hi = i;
-    }
+    });
   }
   if (hi < 0) return;
 
-  let removedMax = 0;
-  let removedAt = 0;
+  const material = materialDef(state.material);
   const rpmFactor = Math.min(rates.maxRpmFactor, Math.abs(state.currentRPM) / rates.referenceRpm);
-  const material = CONFIG.physics.materials[state.material];
-  const stepLimit = maxCutStep * rpmFactor * material.cutRate * Math.min(dt * rates.passesPerSecond, 1.0);
-  const remove = (i, newR) => {
-    const delta = profileRadii[i] - newR;
-    profileRadii[i] = newR;
+  const stepLimit = maxStep * rpmFactor * material.rate * Math.min(dt * rates.passesPerSecond, 1.0);
+  const feed = feedPerRev();
+  let removedMax = 0;
+  for (let i = lo; i <= hi; i++) {
+    const target = sweepTarget[i];
+    if (!Number.isFinite(target)) continue;
+    const arr = internal ? innerRadii : profileRadii;
+    let want = internal ? Math.min(target, profileRadii[i] - parting.minBoreWall) : Math.max(0, target);
+    // Only the part of a flat/bark blank that reaches this radius is really cut
+    // A bar whose tip is outside the work is not in the bore at all
+    if (internal && (innerRadii[i] <= 0 || target >= profileRadii[i])) continue;
+    if (internal ? want <= arr[i] + EPS : want >= arr[i] - EPS) continue;
+    if (state.chatter > chatterCfg.threshold) {
+      const wave = 1 + Math.sin((i * spacing * Math.PI * 2) / chatterCfg.wavelengthCm);
+      want += (internal ? -1 : 1) * wave * chatterCfg.rippleCm * state.chatter;
+    }
+    const depth = Math.abs(arr[i] - want);
+    if (depth < EPS) continue;
+    beginEdit();
+    const amount = Math.min(depth, Math.max(stepLimit, EPS));
+    arr[i] += internal ? amount : -amount;
+    if (!internal && arr[i] < parting.severRadius && want <= parting.severRadius) arr[i] = 0;
+    const depthMm = depth * 10;
+    state.engagement = Math.max(state.engagement, depthMm);
+    roughness[i] = finishFor(opts.finish, arr[i], depthMm, feed);
+    addHeat(i, arr[i], depthMm, dt);
+    knurl[i] = 0;
+    (internal ? threadIn : thread)[i] = opts.thread || 0;
     markWorkpieceDirty();
-    if (Math.abs(delta) > removedMax) {
-      removedMax = Math.abs(delta);
-      removedAt = i;
-    }
-  };
-
-  if (shapeType === 'sand') {
-    // Sandpaper smooths and gently reduces surface roughness
-    for (let i = Math.max(1, lo); i <= Math.min(SLICES - 2, hi); i++) {
-      if (sweepTarget[i] <= profileRadii[i] + rates.sandpaperReach) {
-        const avg = (profileRadii[i - 1] + profileRadii[i] + profileRadii[i + 1]) / 3;
-        const smoothed = Math.max(MIN_CORE_RADIUS, avg - rates.sandpaperRemovalPerPass * rpmFactor);
-        if (Math.abs(profileRadii[i] - smoothed) > 0.0005) remove(i, smoothed);
-      }
-    }
-  } else {
-    for (let i = lo; i <= hi; i++) {
-      const desiredR = sweepTarget[i];
-      if (profileRadii[i] > desiredR + 0.002) {
-        remove(i, profileRadii[i] - Math.min(profileRadii[i] - desiredR, stepLimit));
-      }
+    if (amount > removedMax) {
+      removedMax = amount;
+      lastContact = { i, r: arr[i] };
     }
   }
+  state.lastDOC = Math.max(state.lastDOC, removedMax * 10);
 
-  state.lastDOC = removedMax * 10; // mm
-  if (removedMax > 0.001) {
-    spawnParticles(CHUCK_FACE_X + removedAt * spacing, SPINDLE_Y, Math.max(0.4, profileRadii[removedAt]),
-      material.chipsPerFrame, state.material === 'metal');
+  // A thread tool on the half-nut marks its helix even on a spring pass
+  if (opts.thread) {
+    for (let i = lo; i <= hi; i++) {
+      const r = internal ? innerRadii[i] : profileRadii[i];
+      if (Math.abs(sweepTarget[i] - r) < 0.02) (internal ? threadIn : thread)[i] = opts.thread;
+    }
+    markWorkpieceDirty();
+  }
+  if (!internal && removedMax > 0) severIfThrough(lo, hi);
+}
+
+/** Sandpaper smooths the surface; knurl and spiral wheels press a texture into it. */
+function applySurface(x, z, profile, dt, kind) {
+  const spacing = getSliceSpacing();
+  const grit = sanding.grits.find((g) => g.id === state.grit) ?? sanding.grits[0];
+  const rpmFactor = Math.min(rates.maxRpmFactor, Math.abs(state.currentRPM) / rates.referenceRpm);
+  let touched = false;
+  forEachToolSlice(profile, x - CHUCK_FACE_X, z, spacing, firstFree(), stock.end, (i) => {
+    const r = profileRadii[i];
+    if (kind === 'sand') {
+      if (z > r + rates.sandpaperReach) return;
+      beginEdit();
+      if (i > 0 && i < stock.end && grit.removal > 0) {
+        const avg = (profileRadii[i - 1] + r + profileRadii[i + 1]) / 3;
+        profileRadii[i] = Math.max(0, r + (avg - r) * 0.5 - grit.removal * rpmFactor * dt * 6);
+      }
+      // Coarser than the surface scratches it, finer polishes toward the grit
+      roughness[i] += (grit.finish - roughness[i]) * Math.min(1, dt * 3 * rpmFactor);
+      knurl[i] = 0;
+    } else {
+      if (z > r + 0.02 || r - z > knurlCfg.maxPressCm) return;
+      beginEdit();
+      knurl[i] = kind === 'spiral' ? 2 : 1;
+    }
+    touched = true;
+    lastContact = { i, r: profileRadii[i] };
+  });
+  if (touched) {
+    state.engagement = Math.max(state.engagement, kind === 'sand' ? 0.05 : 0.4);
+    markWorkpieceDirty();
+  }
+  return touched;
+}
+
+/** Bore radius a drill leaves `d` cm behind its point. */
+function drillRadiusAt(profile, d) {
+  const R = profile.radiusMm;
+  for (let k = 24; k > 0; k--) {
+    const r = (R * k) / 24;
+    if (profile.edgeOffset(r) <= d * 10) return r / 10;
+  }
+  return 0;
+}
+
+export function drillAllowed() {
+  return state.tailTool !== 'forstner' || isWood(state.material);
+}
+
+function updateDrilling() {
+  const drill = getDrill();
+  if (!drill || !drillAllowed()) return;
+  const spacing = getSliceSpacing();
+  const tip = getTailTipWorldX() - CHUCK_FACE_X;
+  const depth = drill.lengthMm / 10;
+  let cut = 0;
+  for (let i = Math.max(firstFree(), Math.ceil(tip / spacing)); i <= stock.end; i++) {
+    const d = i * spacing - tip;
+    if (d > depth) break;
+    const r = Math.min(drillRadiusAt(drill.profile, d), profileRadii[i] - parting.minBoreWall);
+    if (r <= innerRadii[i] + EPS) continue;
+    beginEdit();
+    cut = Math.max(cut, r - innerRadii[i]);
+    innerRadii[i] = r;
+    roughness[i] = Math.max(roughness[i], finish.boreRoughness);
+    threadIn[i] = 0;
+    lastContact = { i, r };
+    markWorkpieceDirty();
+  }
+  if (cut > 0) {
+    state.engagement = Math.max(state.engagement, Math.min(cut * 10, drill.diaMm / 2));
+    state.lastDOC = Math.max(state.lastDOC, cut * 10);
   }
 }
 
+function emitChips(dt, dust) {
+  chipTimer -= dt;
+  if (!lastContact || chipTimer > 0) return;
+  chipTimer = rates.chipInterval;
+  const { i, r } = lastContact;
+  state.sparking = kit.shouldSpark({
+    materialId: state.material, diaMm: r * 20, rpm: state.currentRPM, doc_mm: state.engagement
+  }) && !state.coolant;
+  chips.spawn(CHUCK_FACE_X + i * getSliceSpacing(), SPINDLE_Y, Math.max(0.2, r), rates.chipsPerFrame,
+    state.material, state.currentRPM, state.direction,
+    { dust, sparks: state.sparking, heat: heat[i] });
+}
+
 export function updateCutting(dt) {
+  state.lastDOC = 0;
+  lastContact = null;
+  const spinning = Math.abs(state.currentRPM) >= MIN_CUT_RPM;
+  let dust = false;
   if (state.carvingMode === 'mounted') {
     const tool = getMountedToolSpec();
     const now = { x: getToolWorldX(), z: state.carriageZ };
     const from = prevMounted || now;
-    applyCutting(from.x, from.z, now.x, now.z, tool.width, tool.shape, tool.maxStep, dt);
+    if (spinning) {
+      if (tool.knurl) {
+        applySurface(now.x, now.z, tool.profile, dt, 'knurl');
+      } else {
+        applyCutting(from.x, from.z, now.x, now.z, {
+          profile: tool.profile, internal: tool.internal, maxStep: tool.maxStep, finish: tool.finish, dt,
+          thread: tool.threading && state.threading.engaged ? state.threading.pitch / 10 : 0
+        });
+      }
+    }
     prevMounted = now;
     prevManual = null;
-    return;
-  }
-  prevMounted = null;
-  if (state.isManualDragging || manualStrokePending) {
-    const now = { x: state.manualWorldX, z: state.manualWorldZ };
-    const from = prevManual || now;
-    applyCutting(from.x, from.z, now.x, now.z,
-      state.chiselWidthMm * 0.1, getChiselShape(), state.chiselDepthMm * 0.1, dt);
-    prevManual = state.isManualDragging ? now : null;
-    manualStrokePending = false;
   } else {
-    prevManual = null;
-    state.lastDOC = 0;
+    prevMounted = null;
+    if (state.isManualDragging || manualStrokePending) {
+      const tool = getChiselSpec();
+      const now = { x: state.manualWorldX, z: state.manualWorldZ };
+      const from = prevManual || now;
+      if (spinning) {
+        if (tool.abrasive) {
+          applySurface(now.x, now.z, tool.profile, dt, 'sand');
+          dust = true;
+        } else if (tool.texture) {
+          applySurface(now.x, now.z, tool.profile, dt, 'spiral');
+          dust = true;
+        } else {
+          applyCutting(from.x, from.z, now.x, now.z, {
+            profile: tool.profile, internal: false, maxStep: state.chiselDepthMm * 0.1, finish: tool.finish, dt
+          });
+        }
+      }
+      prevManual = state.isManualDragging ? now : null;
+      manualStrokePending = false;
+    } else {
+      prevManual = null;
+    }
   }
+  if (spinning) updateDrilling();
+
+  // Turning a flat or bark blank: the tool only touches part of each revolution
+  if (lastContact) {
+    const { i, r } = lastContact;
+    let min = Infinity;
+    for (let k = 0; k < 8; k++) min = Math.min(min, blankLimit((k * Math.PI) / 4 + 0.1, i * getSliceSpacing()));
+    state.interrupted = r > min + 0.01;
+  }
+  emitChips(dt, dust);
+  return lastContact;
 }
 
 /** Call when a new manual stroke begins, so it is never joined to the previous one. */

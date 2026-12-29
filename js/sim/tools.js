@@ -1,57 +1,81 @@
-// Tool sizes (config/tools.json) and the edge shape each tool leaves in the stock.
+// Active tool shapes, from config/tools.json through the hardware factory.
 import { CONFIG } from '../config.js';
-import { MIN_CORE_RADIUS } from '../constants.js';
 import { state } from '../state.js';
-import { profileRadii, getSliceSpacing } from '../workpiece/profile.js';
-import { SEGMENTS } from '../constants.js';
+import { hardware } from '../kit.js';
 
-const { physics, tools } = CONFIG;
+const { tools } = CONFIG;
+const cache = new Map();
 
-/** tools.json entry for a mounted tool key: { sizes, labels, unit } */
-export function getToolDefinition(key) {
-  return tools.mountedTools[key] ?? tools.mountedTools[tools.mountedToolAliases?.[key]];
+export function toolDefinition(key) {
+  const k = tools.mountedToolAliases?.[key] ?? key;
+  const def = tools.mountedTools[k];
+  return def.mirrorOf ? { ...tools.mountedTools[def.mirrorOf], ...def } : def;
 }
 
-/** Active mounted tool: { shape, width (cm), maxStep (cm per pass) } */
+export function selectedSize(key = state.mountedTool) {
+  const def = toolDefinition(key);
+  if (!def.sizes?.length) return undefined;
+  const chosen = state.mountedSize[key];
+  return def.sizes.includes(chosen) ? chosen : def.defaultSize ?? def.sizes[0];
+}
+
+/** Active mounted tool: outline, cutting profile and mounting data. */
 export function getMountedToolSpec() {
   const key = state.mountedTool;
-  const def = getToolDefinition(key);
-  const size = def.sizes[Math.min(state.mountedSizeIdx, def.sizes.length - 1)];
-  const width = def.unit === 'R'
-    ? Math.max(physics.toolWidth.minRoundNoseWidth, size * physics.toolWidth.cmPerNoseRadiusUnit)
-    : size * 0.1;
-  return { shape: physics.cutShapes[key], width, maxStep: physics.cutting.mountedMaxDepthPerPass };
-}
-
-export function getChiselShape() {
-  return physics.cutShapes[state.manualChisel];
-}
-
-export function getCutHalfWidth(widthCm) {
-  return Math.max(getSliceSpacing(), widthCm * 0.5);
-}
-
-/** Radius a tool whose tip is at tipR leaves at axial distance dx from its centre. */
-export function toolProfileRadius(shape, tipR, dx, halfW) {
-  const norm = Math.min(1, dx / halfW);
-  let r = tipR;
-  if (shape === 'vee') r += dx * physics.cutShapes.veeSlope;
-  else if (shape === 'round') r += norm * norm * halfW * physics.cutShapes.roundNose;
-  else if (shape === 'angled') r += norm * halfW * physics.cutShapes.angled;
-  return Math.max(MIN_CORE_RADIUS, r);
-}
-
-/** True if the mounted tool, at this pose, overlaps the stock by more than `tolerance`. */
-export function toolOverlapsStock(pose, tolerance) {
-  const tool = getMountedToolSpec();
-  const spacing = getSliceSpacing();
-  const halfW = getCutHalfWidth(tool.width);
-  const localX = pose.carriageX;               // tool world X - CHUCK_FACE_X
-  const iMin = Math.max(0, Math.floor((localX - halfW) / spacing));
-  const iMax = Math.min(SEGMENTS, Math.ceil((localX + halfW) / spacing));
-  for (let i = iMin; i <= iMax; i++) {
-    const r = toolProfileRadius(tool.shape, pose.carriageZ, Math.abs(i * spacing - localX), halfW);
-    if (profileRadii[i] - r > tolerance) return true;
+  const size = selectedSize(key);
+  const id = `${key}:${size}`;
+  if (!cache.has(id)) {
+    const def = toolDefinition(key);
+    const shape = hardware.getMountedToolShape(key, { size });
+    const internal = !!def.internal;
+    cache.set(id, {
+      key, size, internal,
+      knurl: !!def.knurl,
+      threading: key.startsWith('thread'),
+      name: def.name,
+      outline: shape.outline,
+      profile: shape.profile,
+      finish: def.finish ?? 0.5,
+      reach: def.reachCm ?? CONFIG.machine.carriage.toolpostSetback,
+      postOffset: def.postOffsetCm ?? 0,
+      // Lowest point of a bar below its tip (cm), for the bore fit check
+      bodyLow: -Math.min(...shape.outline.map((p) => p[1])) / 10,
+      maxStep: CONFIG.physics.cutting.mountedMaxDepthPerPass
+    });
   }
-  return false;
+  return cache.get(id);
+}
+
+const chiselCache = new Map();
+export function getChiselSpec() {
+  const key = state.manualChisel;
+  const id = `${key}:${state.chiselWidthMm}`;
+  if (!chiselCache.has(id)) {
+    const shape = hardware.getManualToolShape(key, { widthMm: state.chiselWidthMm });
+    const def = tools.manualTools[key];
+    chiselCache.set(id, {
+      key,
+      name: def.name,
+      outline: shape.outline,
+      profile: shape.profile,
+      abrasive: !!def.abrasive,
+      texture: def.texture,
+      finish: def.finish ?? 0.5
+    });
+  }
+  return chiselCache.get(id);
+}
+
+/** Calls fn(i, radius) for each slice under an external profile whose tip is at (localX, tipR). */
+export function forEachToolSlice(profile, localX, tipR, spacing, first, last, fn) {
+  const lo = Math.max(first, Math.ceil((localX + profile.xMin / 10) / spacing - 1e-6));
+  const hi = Math.min(last, Math.floor((localX + profile.xMax / 10) / spacing + 1e-6));
+  const near = Math.round(localX / spacing);
+  const visit = (i) => {
+    const dx = Math.min(profile.xMax, Math.max(profile.xMin, (i * spacing - localX) * 10));
+    const off = profile.edgeOffset(dx);
+    if (Number.isFinite(off)) fn(i, tipR + off / 10);
+  };
+  for (let i = lo; i <= hi; i++) visit(i);
+  if ((near < lo || near > hi) && near >= first && near <= last) visit(near);
 }

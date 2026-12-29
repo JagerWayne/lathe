@@ -2,134 +2,438 @@
   "_units": "World dimensions are cm (1 unit). Outlines and tool sizes are mm as [x, z] with the tip at [0,0]: +x toward tailstock, +z toward operator. Angles are degrees.",
   "axisY": 12,
   "faceX": 4.5,
-
   "materials": {
-    "red":           { "color": "#dc2626", "roughness": 0.36, "metalness": 0.15 },
-    "yellow":        { "color": "#facc15", "roughness": 0.34, "metalness": 0.12 },
-    "black":         { "color": "#181a20", "roughness": 0.65, "metalness": 0.35 },
-    "anodized":      { "color": "#242832", "roughness": 0.48, "metalness": 0.62 },
-    "steel":         { "color": "#cbd5e1", "roughness": 0.28, "metalness": 0.88 },
-    "darkSteel":     { "color": "#64748b", "roughness": 0.38, "metalness": 0.82 },
-    "brass":         { "color": "#d4a348", "roughness": 0.32, "metalness": 0.85 },
-    "carbide":       { "color": "#f5b942", "roughness": 0.22, "metalness": 0.92 },
-    "handleWood":    { "color": "#9a5b2c", "roughness": 0.65, "metalness": 0.05 },
-    "castIron":      { "color": "#3b424d", "roughness": 0.55, "metalness": 0.6 },
-    "hss":           { "color": "#aab4c2", "roughness": 0.2,  "metalness": 0.95 },
-    "green":         { "color": "#16a34a", "roughness": 0.4,  "metalness": 0.1 },
-    "hoseBlue":      { "color": "#2563eb", "roughness": 0.45, "metalness": 0.05 },
-    "hoseOrange":    { "color": "#f97316", "roughness": 0.45, "metalness": 0.05 },
-    "abrasive":      { "color": "#b45309", "roughness": 1,    "metalness": 0 },
-    "polycarbonate": { "color": "#bfe3ff", "roughness": 0.08, "metalness": 0, "transparent": true, "opacity": 0.2, "doubleSide": true, "depthWrite": false }
-  },
-
-  "mountedTools": {
-    "turnRH": {
-      "name": "RH Turning", "unit": "mm", "sizes": [], "labels": [], "model": "insertHolder", "shape": "polygon",
-      "outline": [[-1, 40], [-1, 10], [-0.1, 0.45], [0, 0], [0.6, 0], [7, 2.2], [7, 40]],
-      "insert": [[0, 0], [0.6, 0], [5.5, 1.7], [4.6, 6.6], [-0.62, 6], [-0.1, 0.45]],
-      "screw": [0.22, 0.38], "shankThickness": 0.8
-    },
-    "turnLH": { "name": "LH Turning", "mirrorOf": "turnRH" },
-    "facing": {
-      "name": "Facing", "unit": "mm", "sizes": [], "labels": [], "model": "insertHolder", "shape": "polygon",
-      "outline": [[0, 0], [8, 3], [8, 40], [1.2, 40], [1.2, 14]],
-      "insert": [[0, 0], [5.4, 2], [5.8, 7], [0.6, 7]],
-      "screw": [0.3, 0.38], "shankThickness": 0.8
-    },
-    "parting": {
-      "name": "Parting Blade", "unit": "mm", "sizes": [2, 3, 5], "labels": ["2 mm", "3 mm", "5 mm"], "defaultSize": 3,
-      "model": "blade", "shape": "blade", "bladeLengthMm": 20, "bladeHeight": 0.9,
-      "holder": { "width": 0.85, "height": 1.0, "from": 2.0, "to": 4.4 }
-    },
-    "boring": {
-      "name": "Boring Bar", "unit": "mm", "sizes": [], "labels": [], "model": "bar", "shape": "polygon", "internal": true,
-      "outline": [[-1, -7], [-1, -1], [0, 0], [0.5, 0], [5, -1.6], [40, -1.6], [40, -7]],
-      "barThickness": 0.5, "holderReach": 4.4
-    },
-    "form": {
-      "name": "Round-Nose Form", "unit": "mm", "sizes": [4, 6, 10], "labels": ["4 mm", "6 mm", "10 mm"], "defaultSize": 6,
-      "model": "ground", "shape": "round", "lengthMm": 22, "bladeHeight": 0.6,
-      "shank": { "width": 0.85, "height": 0.85, "from": 2.2, "to": 4.4 }
-    },
-    "threadExt": {
-      "name": "60° Thread (ext)", "unit": "mm", "sizes": [2, 4], "labels": ["60° 2 mm", "60° 4 mm"], "defaultSize": 4,
-      "model": "threadExternal", "shape": "vee", "includedAngle": 60, "extraHalfWidthMm": 1, "lengthMm": 30,
-      "bladeHeight": 0.35, "shank": { "width": 0.8, "height": 0.8, "from": 2.6, "to": 4.4 }
-    },
-    "threadInt": {
-      "name": "60° Thread (int)", "unit": "mm", "sizes": [2, 4], "labels": ["60° 2 mm", "60° 4 mm"], "defaultSize": 4,
-      "model": "bar", "shape": "vee", "internal": true, "includedAngle": 60, "extraHalfWidthMm": 1,
-      "barLengthMm": 40, "barWidthMm": 3, "barThickness": 0.5, "holderReach": 4.4
-    },
-    "knurl": {
-      "name": "Knurling", "unit": "mm", "sizes": [], "labels": [], "model": "knurl", "shape": "polygon", "knurl": true,
-      "outline": [[-4, 16], [-4, 0], [4, 0], [4, 16]], "teeth": 24
-    },
-    "hss": {
-      "name": "HSS Roughing", "unit": "mm", "sizes": [2, 4, 6], "labels": ["2 mm", "4 mm", "6 mm"], "defaultSize": 4,
-      "model": "ground", "shape": "ground", "noseSag": 0.6, "lengthMm": 24, "bladeHeight": 0.6,
-      "shank": { "width": 0.85, "height": 0.85, "from": 2.4, "to": 4.4 }
-    },
-    "carbide": {
-      "name": "Carbide Insert", "unit": "R", "sizes": [0.4, 0.8], "labels": ["R0.4", "R0.8"], "defaultSize": 0.8,
-      "model": "rhombic", "shape": "rhombic", "includedAngle": 80, "halfWidthMm": 4.1, "insertThickness": 0.3,
-      "holder": [[-4, 40], [-4, 7], [0, 12], [4, 7], [4, 40]], "shankThickness": 0.8
+    "red": {"color": "#dc2626", "roughness": 0.36, "metalness": 0.15},
+    "yellow": {"color": "#facc15", "roughness": 0.34, "metalness": 0.12},
+    "black": {"color": "#181a20", "roughness": 0.65, "metalness": 0.35},
+    "anodized": {"color": "#242832", "roughness": 0.48, "metalness": 0.62},
+    "steel": {"color": "#cbd5e1", "roughness": 0.28, "metalness": 0.88},
+    "darkSteel": {"color": "#64748b", "roughness": 0.38, "metalness": 0.82},
+    "brass": {"color": "#d4a348", "roughness": 0.32, "metalness": 0.85},
+    "carbide": {"color": "#f5b942", "roughness": 0.22, "metalness": 0.92},
+    "handleWood": {"color": "#9a5b2c", "roughness": 0.65, "metalness": 0.05},
+    "castIron": {"color": "#3b424d", "roughness": 0.55, "metalness": 0.6},
+    "hss": {"color": "#aab4c2", "roughness": 0.2, "metalness": 0.95},
+    "green": {"color": "#16a34a", "roughness": 0.4, "metalness": 0.1},
+    "hoseBlue": {"color": "#2563eb", "roughness": 0.45, "metalness": 0.05},
+    "hoseOrange": {"color": "#f97316", "roughness": 0.45, "metalness": 0.05},
+    "abrasive": {"color": "#b45309", "roughness": 1, "metalness": 0},
+    "polycarbonate": {
+      "color": "#bfe3ff",
+      "roughness": 0.08,
+      "metalness": 0,
+      "transparent": true,
+      "opacity": 0.2,
+      "doubleSide": true,
+      "depthWrite": false
     }
   },
-  "mountedToolAliases": { "vtool": "threadExt" },
-
+  "mountedTools": {
+    "turnRH": {
+      "name": "RH Turning",
+      "unit": "mm",
+      "sizes": [],
+      "labels": [],
+      "model": "insertHolder",
+      "shape": "polygon",
+      "outline": [
+        [-1, 40],
+        [-1, 10],
+        [-0.1, 0.45],
+        [0, 0],
+        [0.6, 0],
+        [7, 2.2],
+        [7, 40]
+      ],
+      "insert": [
+        [0, 0],
+        [0.6, 0],
+        [5.5, 1.7],
+        [4.6, 6.6],
+        [-0.62, 6],
+        [-0.1, 0.45]
+      ],
+      "screw": [0.22, 0.38],
+      "shankThickness": 0.8,
+      "finish": 0.35
+    },
+    "turnLH": {"name": "LH Turning", "mirrorOf": "turnRH"},
+    "facing": {
+      "name": "Facing",
+      "unit": "mm",
+      "sizes": [],
+      "labels": [],
+      "model": "insertHolder",
+      "shape": "polygon",
+      "outline": [
+        [0, 0],
+        [8, 3],
+        [8, 40],
+        [1.2, 40],
+        [1.2, 14]
+      ],
+      "insert": [
+        [0, 0],
+        [5.4, 2],
+        [5.8, 7],
+        [0.6, 7]
+      ],
+      "screw": [0.3, 0.38],
+      "shankThickness": 0.8,
+      "finish": 0.35,
+      "reachCm": 5.2
+    },
+    "parting": {
+      "name": "Parting Blade",
+      "unit": "mm",
+      "sizes": [2, 3, 5],
+      "labels": ["2 mm", "3 mm", "5 mm"],
+      "defaultSize": 3,
+      "model": "blade",
+      "shape": "blade",
+      "bladeLengthMm": 20,
+      "bladeHeight": 0.9,
+      "holder": {"width": 0.85, "height": 1.0, "from": 2.0, "to": 4.4},
+      "finish": 0.55,
+      "reachCm": 5.2
+    },
+    "boring": {
+      "name": "Boring Bar",
+      "unit": "mm",
+      "sizes": [],
+      "labels": [],
+      "model": "bar",
+      "shape": "polygon",
+      "internal": true,
+      "outline": [
+        [-1, -7],
+        [-1, -1],
+        [0, 0],
+        [0.5, 0],
+        [5, -1.6],
+        [60, -1.6],
+        [60, -7]
+      ],
+      "barThickness": 0.5,
+      "holderReach": 4.4,
+      "finish": 0.45,
+      "postOffsetCm": 6.5
+    },
+    "form": {
+      "name": "Round-Nose Form",
+      "unit": "mm",
+      "sizes": [4, 6, 10],
+      "labels": ["4 mm", "6 mm", "10 mm"],
+      "defaultSize": 6,
+      "model": "ground",
+      "shape": "round",
+      "lengthMm": 22,
+      "bladeHeight": 0.6,
+      "shank": {"width": 0.85, "height": 0.85, "from": 2.2, "to": 4.4},
+      "finish": 0.4
+    },
+    "threadExt": {
+      "name": "60° Thread (ext)",
+      "unit": "mm",
+      "sizes": [2, 4],
+      "labels": ["60° 2 mm", "60° 4 mm"],
+      "defaultSize": 4,
+      "model": "threadExternal",
+      "shape": "vee",
+      "includedAngle": 60,
+      "extraHalfWidthMm": 1,
+      "lengthMm": 30,
+      "bladeHeight": 0.35,
+      "shank": {"width": 0.8, "height": 0.8, "from": 2.6, "to": 4.4},
+      "finish": 0.5
+    },
+    "threadInt": {
+      "name": "60° Thread (int)",
+      "unit": "mm",
+      "sizes": [2, 4],
+      "labels": ["60° 2 mm", "60° 4 mm"],
+      "defaultSize": 4,
+      "model": "bar",
+      "shape": "vee",
+      "internal": true,
+      "includedAngle": 60,
+      "extraHalfWidthMm": 1,
+      "barLengthMm": 60,
+      "barWidthMm": 3,
+      "barThickness": 0.5,
+      "holderReach": 4.4,
+      "finish": 0.5,
+      "postOffsetCm": 6.5
+    },
+    "knurl": {
+      "name": "Knurling",
+      "unit": "mm",
+      "sizes": [],
+      "labels": [],
+      "model": "knurl",
+      "shape": "polygon",
+      "knurl": true,
+      "outline": [
+        [-4, 16],
+        [-4, 0],
+        [4, 0],
+        [4, 16]
+      ],
+      "teeth": 24,
+      "finish": 0.5
+    },
+    "hss": {
+      "name": "HSS Roughing",
+      "unit": "mm",
+      "sizes": [2, 4, 6],
+      "labels": ["2 mm", "4 mm", "6 mm"],
+      "defaultSize": 4,
+      "model": "ground",
+      "shape": "ground",
+      "noseSag": 0.6,
+      "lengthMm": 24,
+      "bladeHeight": 0.6,
+      "shank": {"width": 0.85, "height": 0.85, "from": 2.4, "to": 4.4},
+      "finish": 0.65
+    },
+    "carbide": {
+      "name": "Carbide Insert",
+      "unit": "R",
+      "sizes": [0.4, 0.8],
+      "labels": ["R0.4", "R0.8"],
+      "defaultSize": 0.8,
+      "model": "rhombic",
+      "shape": "rhombic",
+      "includedAngle": 80,
+      "halfWidthMm": 4.1,
+      "insertThickness": 0.3,
+      "holder": [
+        [-4, 40],
+        [-4, 7],
+        [0, 12],
+        [4, 7],
+        [4, 40]
+      ],
+      "shankThickness": 0.8,
+      "finish": 0.15
+    }
+  },
+  "mountedToolAliases": {"vtool": "threadExt"},
   "manualTools": {
-    "skew":      { "name": "Skew Chisel",       "widthMm": 8,  "front": "skew",     "skewAngle": 25, "model": "flat",   "thickness": 0.32 },
-    "roughing":  { "name": "Roughing Gouge",    "widthMm": 15, "front": "parabola", "sag": 0.12,     "model": "gouge",  "fluteDepth": 1.0 },
-    "spindle":   { "name": "Spindle Gouge",     "widthMm": 8,  "front": "ellipse",  "noseRatio": 1.2, "model": "gouge", "fluteDepth": 0.85 },
-    "detail":    { "name": "Detail Gouge",      "widthMm": 6,  "front": "ellipse",  "noseRatio": 2.2, "model": "gouge", "fluteDepth": 0.6 },
-    "bowl":      { "name": "Bowl Gouge",        "widthMm": 10, "front": "ellipse",  "noseRatio": 0.8, "model": "gouge", "fluteDepth": 1.25 },
-    "scraper":   { "name": "Round-Nose Scraper","widthMm": 10, "front": "ellipse",  "noseRatio": 1.0, "model": "flat",  "thickness": 0.45 },
-    "diamond":   { "name": "Diamond Parting",   "widthMm": 4,  "front": "vee",      "slope": 0.8,     "model": "flat",  "thickness": 0.7 },
-    "spiral":    { "name": "Spiraling Wheel",   "widthMm": 6,  "front": "flat",     "model": "spiral", "backMm": 8,  "wheelRadius": 0.52, "teeth": 18, "texture": "spiral" },
-    "sandpaper": { "name": "Sandpaper",         "widthMm": 12, "front": "flat",     "model": "paper",  "backMm": 14, "abrasive": true }
+    "skew": {
+      "name": "Skew Chisel",
+      "widthMm": 8,
+      "front": "skew",
+      "skewAngle": 25,
+      "model": "flat",
+      "thickness": 0.32,
+      "finish": 0.3
+    },
+    "roughing": {
+      "name": "Roughing Gouge",
+      "widthMm": 15,
+      "front": "parabola",
+      "sag": 0.12,
+      "model": "gouge",
+      "fluteDepth": 1.0,
+      "finish": 0.75
+    },
+    "spindle": {
+      "name": "Spindle Gouge",
+      "widthMm": 8,
+      "front": "ellipse",
+      "noseRatio": 1.2,
+      "model": "gouge",
+      "fluteDepth": 0.85,
+      "finish": 0.45
+    },
+    "detail": {
+      "name": "Detail Gouge",
+      "widthMm": 6,
+      "front": "ellipse",
+      "noseRatio": 2.2,
+      "model": "gouge",
+      "fluteDepth": 0.6,
+      "finish": 0.35
+    },
+    "bowl": {
+      "name": "Bowl Gouge",
+      "widthMm": 10,
+      "front": "ellipse",
+      "noseRatio": 0.8,
+      "model": "gouge",
+      "fluteDepth": 1.25,
+      "finish": 0.6
+    },
+    "scraper": {
+      "name": "Round-Nose Scraper",
+      "widthMm": 10,
+      "front": "ellipse",
+      "noseRatio": 1.0,
+      "model": "flat",
+      "thickness": 0.45,
+      "finish": 0.4
+    },
+    "diamond": {
+      "name": "Diamond Parting",
+      "widthMm": 4,
+      "front": "vee",
+      "slope": 0.8,
+      "model": "flat",
+      "thickness": 0.7,
+      "finish": 0.5
+    },
+    "spiral": {
+      "name": "Spiraling Wheel",
+      "widthMm": 6,
+      "front": "flat",
+      "model": "spiral",
+      "backMm": 8,
+      "wheelRadius": 0.52,
+      "teeth": 18,
+      "texture": "spiral",
+      "finish": 0.6
+    },
+    "sandpaper": {
+      "name": "Sandpaper",
+      "widthMm": 12,
+      "front": "flat",
+      "model": "paper",
+      "backMm": 14,
+      "abrasive": true,
+      "finish": 0.3
+    }
   },
-  "manual": { "bladeLengthMm": 75, "handleStart": 7.3, "handleRadius": 0.95, "handleLength": 9.5, "ferruleRadius": 0.62, "ferruleLength": 1.2 },
-
+  "manual": {
+    "bladeLengthMm": 75,
+    "handleStart": 7.3,
+    "handleRadius": 0.95,
+    "handleLength": 9.5,
+    "ferruleRadius": 0.62,
+    "ferruleLength": 1.2
+  },
   "tailstockTools": {
-    "center":   { "name": "Center Drill", "diaMm": 6.3, "minDiaMm": 2, "maxDiaMm": 10, "pointAngle": 118, "pilotRatio": 0.4, "countersinkAngle": 60, "shankMm": 8 },
-    "twist":    { "name": "Twist Drill",  "diaMm": 8, "minDiaMm": 3, "maxDiaMm": 16, "sizes": [3, 4, 5, 6, 8, 10, 12, 14, 16], "pointAngle": 118, "baseLengthMm": 28, "lengthPerDia": 2.6 },
-    "forstner": { "name": "Forstner Bit", "diaMm": 25, "minDiaMm": 10, "maxDiaMm": 40, "spurMm": 1.5, "rimDepthMm": 3, "lengthMm": 40, "headLengthMm": 12, "shankRadius": 0.4, "stickOut": 3.6 }
+    "center": {
+      "name": "Center Drill",
+      "diaMm": 6.3,
+      "minDiaMm": 2,
+      "maxDiaMm": 10,
+      "pointAngle": 118,
+      "pilotRatio": 0.4,
+      "countersinkAngle": 60,
+      "shankMm": 8
+    },
+    "twist": {
+      "name": "Twist Drill",
+      "diaMm": 8,
+      "minDiaMm": 3,
+      "maxDiaMm": 16,
+      "sizes": [3, 4, 5, 6, 8, 10, 12, 14, 16],
+      "pointAngle": 118,
+      "baseLengthMm": 28,
+      "lengthPerDia": 2.6
+    },
+    "forstner": {
+      "name": "Forstner Bit",
+      "diaMm": 25,
+      "minDiaMm": 10,
+      "maxDiaMm": 40,
+      "spurMm": 1.5,
+      "rimDepthMm": 3,
+      "lengthMm": 40,
+      "headLengthMm": 12,
+      "shankRadius": 0.4,
+      "stickOut": 3.6
+    }
   },
-  "drillChuck": { "bodyRadius": 1.45, "keyRingRadius": 1.55, "arborLength": 0.6, "frontX": -3.0, "teeth": 24 },
-
-  "toolRest": { "length": 8, "gap": 0.35, "barRadius": 0.28, "belowCenter": 0.7, "railZ": 6.4, "bedTopY": 6 },
-
-  "chuckGuard": { "radius": 8.2, "startAngle": 5, "endAngle": 112, "openAngle": -105, "fromX": -13.0, "toX": -8.0, "bracketX": -13.45, "speed": 9 },
-
+  "drillChuck": {"bodyRadius": 1.45, "keyRingRadius": 1.55, "arborLength": 0.6, "frontX": -3.0, "teeth": 24},
+  "toolRest": {"length": 8, "gap": 0.35, "barRadius": 0.28, "belowCenter": 0.7, "railZ": 6.4, "bedTopY": 6},
+  "chuckGuard": {
+    "radius": 8.2,
+    "startAngle": 5,
+    "endAngle": 112,
+    "openAngle": -105,
+    "fromX": -13.0,
+    "toX": -8.0,
+    "bracketX": -13.45,
+    "speed": 9
+  },
   "controlPanel": {
-    "position": [-19.6, 13.2, 8.36], "size": [9.6, 9.0, 0.5], "screen": [7.3, 2.9], "screenY": 2.4,
-    "rpmStep": 5, "knobSweep": 270, "digitColor": "#4ade80", "ghostColor": "rgba(74,222,128,0.12)", "screenColor": "#06140c",
-    "startGlow": "#0f7a33", "stopGlow": "#5a0a0a"
+    "position": [-19.6, 13.2, 8.36],
+    "size": [9.6, 9.0, 0.5],
+    "screen": [7.3, 2.9],
+    "screenY": 2.4,
+    "rpmStep": 5,
+    "knobSweep": 270,
+    "digitColor": "#4ade80",
+    "ghostColor": "rgba(74,222,128,0.12)",
+    "screenColor": "#06140c",
+    "startGlow": "#0f7a33",
+    "stopGlow": "#5a0a0a"
   },
-
-  "scales": { "faceColor": "#d7dee8", "inkColor": "#10141c" },
-  "collar": { "radius": 0.85, "thickness": 0.55, "divisions": 50 },
+  "scales": {"faceColor": "#d7dee8", "inkColor": "#10141c"},
+  "collar": {"radius": 0.85, "thickness": 0.55, "divisions": 50},
   "apron": {
-    "plate": [6.6, 4.6, 0.8], "plateY": 4.0, "plateZ": 9.85, "wheelX": -1.2, "wheelY": 3.6, "wheelZ": 11.4,
-    "wheelRadius": 1.65, "radPerCm": 2.0, "collar": { "radius": 0.8, "thickness": 0.45, "divisions": 50 }
+    "plate": [6.6, 4.6, 0.8],
+    "plateY": 4.0,
+    "plateZ": 10.85,
+    "wheelX": -1.2,
+    "wheelY": 3.6,
+    "wheelZ": 12.4,
+    "wheelRadius": 1.65,
+    "radPerCm": 2.0,
+    "collar": {"radius": 0.8, "thickness": 0.45, "divisions": 50}
   },
   "compound": {
-    "position": [0, 10.75, 2.8], "minAngle": -45, "maxAngle": 45, "discRadius": 2.9, "slide": [2.8, 0.3, 4.6],
-    "collar": { "radius": 0.45, "thickness": 0.35, "divisions": 25 }
+    "position": [0, 10.75, 2.8],
+    "minAngle": -45,
+    "maxAngle": 45,
+    "discRadius": 1.7,
+    "slide": [2.2, 0.3, 3.4],
+    "collar": {"radius": 0.45, "thickness": 0.35, "divisions": 25}
   },
-
   "coolant": {
-    "path": [[-2.6, 10.7, 4.4], [-3.8, 12.6, 3.6], [-3.7, 14.6, 2.2], [-2.4, 14.9, 1.1], [-1.3, 14.0, 0.6]],
-    "segments": 18, "segmentRadius": 0.36, "accentEvery": 6,
-    "mist": { "count": 90, "color": "#bfe9ff", "opacity": 0.5, "dropRadius": 0.07, "speed": 2.2, "spread": 0.55 }
+    "path": [
+      [-2.6, 10.7, 4.4],
+      [-3.8, 12.6, 3.6],
+      [-3.7, 14.6, 2.2],
+      [-2.4, 14.9, 1.1],
+      [-1.3, 14.0, 0.6]
+    ],
+    "segments": 18,
+    "segmentRadius": 0.36,
+    "accentEvery": 6,
+    "mist": {"count": 90, "color": "#bfe9ff", "opacity": 0.5, "dropRadius": 0.07, "speed": 2.2, "spread": 0.55}
   },
-
   "workholding": {
-    "jawChuck": { "bodyRadius": 4.8, "bodyLength": 2.8, "jawDepth": 0.7, "jawWidth": 1.1, "jawHeight": 2.2, "minJawHeight": 0.5, "maxSwingRadius": 7.7, "lipDepth": 0.5, "lipHeight": 0.5 },
-    "collet": { "bodyRadius": 2.6, "nutRadius": 2.45, "boreRadius": 1.72, "minStockRadius": 0.15, "maxStockRadius": 1.0, "slots": 8 },
-    "spurDrive": { "bodyRadius": 1.4, "prongs": 4, "prongRadius": 0.85, "fullSizeStockRadius": 1.6, "minScale": 0.4 },
-    "faceplateScrews": { "count": 4, "minCircle": 2.4, "maxCircle": 3.6, "circleRatio": 0.75, "headRadius": 0.38 },
-    "steadyRest": { "ringRadius": 9.4, "ringTube": 0.45, "startAngle": -35, "sweepAngle": 250, "rollerAngles": [90, 210, 330], "rollerRadius": 0.6 }
+    "jawChuck": {
+      "bodyRadius": 4.8,
+      "bodyLength": 2.8,
+      "jawDepth": 0.8,
+      "jawWidth": 1.1,
+      "jawHeight": 2.0,
+      "minJawHeight": 0.9,
+      "maxSwingRadius": 6.3,
+      "lipDepth": 0.4,
+      "lipHeight": 0.5
+    },
+    "collet": {
+      "bodyRadius": 2.6,
+      "nutRadius": 2.45,
+      "boreRadius": 1.72,
+      "minStockRadius": 0.15,
+      "maxStockRadius": 1.0,
+      "slots": 8
+    },
+    "spurDrive": {"bodyRadius": 1.4, "prongs": 4, "prongRadius": 0.85, "fullSizeStockRadius": 1.6, "minScale": 0.4},
+    "faceplateScrews": {"count": 4, "minCircle": 2.4, "maxCircle": 3.6, "circleRatio": 0.75, "headRadius": 0.38},
+    "steadyRest": {
+      "ringRadius": 9.4,
+      "ringTube": 0.45,
+      "startAngle": -35,
+      "sweepAngle": 250,
+      "rollerAngles": [90, 210, 330],
+      "rollerRadius": 0.6
+    }
   }
 }

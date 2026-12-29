@@ -8,7 +8,7 @@
     "reset": { "label": "Reset", "position": [16, 30, 44], "target": [0, 11, 0] }
   },
   "pip": {
-    "cameraHeight": 38, "focusZ": 2.0, "halfHeight": 7.5, "splitHalfHeight": 9.5,
+    "cameraHeight": 38, "clipAboveY": 20.5, "focusZ": 2.0, "halfHeight": 7.5, "splitHalfHeight": 9.5,
     "gridColor": "rgba(255,255,255,0.12)", "rulerColor": "rgba(250,204,21,0.75)",
     "centerlineColor": "rgba(250, 204, 21, 0.55)", "crosshairColor": "#ef4444",
     "toolColor": "rgba(250, 204, 21, 0.85)", "footerColor": "rgba(13, 16, 22, 0.82)", "textColor": "#F8FAFC"

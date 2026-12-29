@@ -1,25 +1,32 @@
-// Per-frame simulation step: spindle, collisions, part positions and cutting.
+// Per-frame simulation step: spindle, feed, collisions, part positions, cutting, load.
 import { CONFIG } from '../config.js';
 import { CHUCK_FACE_X, SPINDLE_Y, MIN_CUT_RPM } from '../constants.js';
-import { state, stock, getTailstockWorldX, getLiveCenterTipWorldX, getToolWorldX } from '../state.js';
+import { state, stock, getToolWorldX } from '../state.js';
 import { matAnodized } from '../scene/surfaces.js';
 import { bedLeadscrew } from '../machine/frame.js';
 import { spindleGroup } from '../machine/spindle.js';
-import { carriageGroup, crossSlideGroup, crossLeadscrew, crossWheel, mountedToolGroup } from '../machine/carriage.js';
-import { tailstockGroup, tailHandwheel, quillGroup, liveCenter } from '../machine/tailstock.js';
-import { manualToolGroup, chiselBlade } from '../machine/chisel.js';
-import { workpieceMesh, flushWorkpieceGeometry } from '../workpiece/mesh.js';
-import { toolOverlapsStock } from './tools.js';
 import {
-  readPose, getSpindleDemandRPM, isSpindleStopped, raiseCollision, enforceCollisions, updateCollisionFlash
+  carriageGroup, crossSlideGroup, crossLeadscrew, crossWheel, crossCollar, apron, compound, coolantHose
+} from '../machine/carriage.js';
+import { liveCenter, getDrill, getTailTipWorldX, updateTailstock } from '../machine/tailstock.js';
+import { manualToolGroup, getChiselModel } from '../machine/chisel.js';
+import { updateExtras, toolRest } from '../machine/extras.js';
+import { workpieceMesh, flushWorkpieceGeometry } from '../workpiece/mesh.js';
+import { updatePieces } from '../workpiece/offcuts.js';
+import {
+  readPose, getSpindleDemandRPM, isSpindleStopped, raiseCollision, enforceCollisions,
+  updateCollisionFlash, toolOverlapsStock
 } from './collision.js';
 import { updateCutting } from './cutting.js';
+import { updateFeed, stopFeed } from './feed.js';
+import { updateLoad, loadSag } from './load.js';
+import { chips } from './chips.js';
 
 const { spindle } = CONFIG.physics;
 
 export function updateMachineTransforms(dt) {
-  // Spindle RPM ramp-up / ramp-down
-  const desired = getSpindleDemandRPM();
+  // Spindle RPM ramp-up / ramp-down, sagging under load
+  const desired = getSpindleDemandRPM() * (1 - loadSag());
   const accel = state.estop ? spindle.estopRpmPerSec : spindle.accelRpmPerSec;
   const wasTurning = Math.abs(state.currentRPM) >= MIN_CUT_RPM;
   if (state.currentRPM < desired) {
@@ -27,6 +34,7 @@ export function updateMachineTransforms(dt) {
   } else if (state.currentRPM > desired) {
     state.currentRPM = Math.max(desired, state.currentRPM - accel * dt);
   }
+  if (getSpindleDemandRPM() === 0) stopFeed();
 
   // Spindle coasting to a halt with the tool still touching
   if (wasTurning && isSpindleStopped() && state.collisionEnabled &&
@@ -37,39 +45,52 @@ export function updateMachineTransforms(dt) {
     });
   }
 
-  enforceCollisions();
+  updateFeed(dt);
+  if (enforceCollisions()) stopFeed('Feed stopped');
 
   const radPerSec = (state.currentRPM * Math.PI * 2) / 60;
   spindleGroup.rotation.x += radPerSec * dt;
-  if (workpieceMesh) workpieceMesh.rotation.x += radPerSec * dt;
+  workpieceMesh.rotation.x += radPerSec * dt;
 
-  // Tailstock position & quill
-  tailstockGroup.position.x = getTailstockWorldX();
-  quillGroup.position.x = -state.quillExt;
-  tailHandwheel.rotation.x = state.quillExt * 2.8;
-
+  updateTailstock();
   // Spin live center if touching stock end
-  if (getLiveCenterTipWorldX() <= CHUCK_FACE_X + stock.len + 0.05) {
+  if (!getDrill() && getTailTipWorldX() <= CHUCK_FACE_X + stock.len + 0.05) {
     liveCenter.rotation.x += radPerSec * dt;
   }
 
-  // Carriage & Cross-Slide
+  const mounted = state.carvingMode === 'mounted';
+  const { handwheels } = CONFIG.ui;
+  carriageGroup.visible = mounted;
   carriageGroup.position.x = getToolWorldX();
   crossSlideGroup.position.z = state.carriageZ;
-  bedLeadscrew.rotation.x = state.carriageX * 2.5;
-  crossLeadscrew.rotation.z = state.carriageZ * 3.0;
-  crossWheel.rotation.y = state.carriageZ * 3.0;
+  bedLeadscrew.rotation.x = state.carriageX * Math.PI * 2 / handwheels.carriageCmPerRev;
+  const crossAngle = -state.carriageZ * Math.PI * 2 / handwheels.crossCmPerRev;
+  crossLeadscrew.rotation.z = crossAngle;
+  crossWheel.rotation.z = crossAngle;
+  crossCollar.userData.spin(crossAngle);
+  apron.userData.setTravel(state.carriageX);
+  compound.userData.setAngle(state.compoundAngle);
+  coolantHose.userData.update(dt);
 
-  // Tool visibility
-  mountedToolGroup.visible = (state.carvingMode === 'mounted');
-  manualToolGroup.visible = (state.carvingMode === 'manual');
-  if (state.carvingMode === 'manual') {
-    manualToolGroup.position.set(state.manualWorldX, SPINDLE_Y, state.manualWorldZ);
-    chiselBlade.scale.x = (state.chiselWidthMm * 0.1) / 0.8;
+  manualToolGroup.visible = !mounted;
+  if (!mounted) {
+    const z = state.manualWorldZ;
+    manualToolGroup.position.set(state.manualWorldX, SPINDLE_Y, z);
+    // Lay the blade down onto the tool rest
+    const reach = Math.max(0.5, (toolRest.userData.barZ ?? z + 1) - z);
+    manualToolGroup.rotation.x = Math.atan(Math.min(0.5, 0.55 / reach));
+    const wheel = getChiselModel()?.userData.wheel;
+    if (wheel && state.isManualDragging) wheel.rotation.x -= radPerSec * dt;
   }
+  updateExtras(dt);
 
-  updateCutting(dt);
+  const contact = updateCutting(dt);
+  updateLoad(dt, contact);
   flushWorkpieceGeometry();
 
+  coolantHose.userData.setMist(mounted && state.coolant && Math.abs(state.currentRPM) >= MIN_CUT_RPM);
+
+  chips.update(dt);
+  updatePieces(dt);
   updateCollisionFlash(dt);
 }

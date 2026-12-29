@@ -23,39 +23,42 @@
   <!-- Top Status Bar -->
   <header id="top-bar">
     <div class="readout-strip">
-      <div class="pill">
-        <span class="pill-label">RPM</span>
-        <span class="pill-val accent" id="hud-rpm">0</span>
-      </div>
-      <div class="pill">
-        <span class="pill-label">Stock Ø</span>
-        <span class="pill-val" id="hud-dia">80.0mm</span>
-      </div>
-      <div class="pill">
-        <span class="pill-label" id="hud-x-label">X Ø mm</span>
-        <span class="pill-val" id="hud-x">110.00</span>
-      </div>
-      <div class="pill">
-        <span class="pill-label">Z mm</span>
-        <span class="pill-val" id="hud-z">60.00</span>
-      </div>
+      <div class="pill"><span class="pill-label">RPM</span><span class="pill-val accent" id="hud-rpm">0</span></div>
+      <div class="pill"><span class="pill-label">Stock Ø</span><span class="pill-val" id="hud-dia">80.0mm</span></div>
+      <div class="pill"><span class="pill-label" id="hud-x-label">X Ø mm</span><span class="pill-val" id="hud-x">110.00</span></div>
+      <div class="pill"><span class="pill-label">Z mm</span><span class="pill-val" id="hud-z">60.00</span></div>
     </div>
-
     <div class="top-actions">
       <button class="icon-btn active" id="btn-pip" title="Toggle Top-Down PiP">PiP</button>
       <button class="icon-btn active" id="btn-light" title="Toggle Work Light">LED</button>
-      <button class="icon-btn estop" id="btn-estop" title="Emergency Stop">STOP</button>
+      <button class="icon-btn estop" id="btn-estop" title="Emergency Stop (Space)">STOP</button>
     </div>
   </header>
 
-  <!-- Freehand Carving Banner -->
+  <div id="load-meter" role="meter" aria-label="Spindle load" aria-valuemin="0" aria-valuemax="100">
+    <span>LOAD</span>
+    <div class="load-track"><div id="load-fill"></div></div>
+    <b id="load-val">0%</b>
+    <em id="load-flag"></em>
+  </div>
+
   <div id="carve-banner">FREEHAND CARVE: Drag across workpiece (3D or PiP)</div>
+
+  <div id="measure-panel" hidden></div>
+  <div id="info-toast" role="status"></div>
 
   <!-- Top-Down Precision PiP Container -->
   <div id="pip-frame">
     <canvas id="pip-hud"></canvas>
     <div class="pip-badge">TOP-DOWN 2D</div>
     <button class="pip-cycle-btn" id="btn-pip-cycle" title="Resize PiP">⤢</button>
+  </div>
+
+  <div id="float-bar">
+    <button class="icon-btn" id="btn-undo" title="Undo (Ctrl+Z)" aria-label="Undo">↶</button>
+    <button class="icon-btn" id="btn-redo" title="Redo (Ctrl+Y)" aria-label="Redo">↷</button>
+    <button class="icon-btn" id="btn-measure" title="Caliper: tap the workpiece">⌀?</button>
+    <button class="icon-btn" id="btn-mute" title="Sound on / off">🔊</button>
   </div>
 
   <!-- Collision Alert Toast -->
@@ -67,69 +70,59 @@
     <button class="backoff-btn" id="btn-backoff">Back Off</button>
   </div>
 
-  <!-- Native-Style Bottom Sheet Control Panel -->
   <section id="bottom-sheet" class="snap-peek" aria-label="Lathe Controls">
-    <div id="sheet-handle-area">
-      <div id="sheet-handle-pill"></div>
-    </div>
+    <div id="sheet-handle-area"><div id="sheet-handle-pill"></div></div>
 
     <nav class="tab-bar">
       <button class="tab-btn active" data-tab="machine">Machine</button>
       <button class="tab-btn" data-tab="controls">Controls</button>
       <button class="tab-btn" data-tab="tools">Tools</button>
-      <button class="tab-btn" data-tab="view">Safety/View</button>
+      <button class="tab-btn" data-tab="view">View</button>
+      <button class="tab-btn" data-tab="project">Project</button>
     </nav>
 
     <div class="sheet-body">
-      <!-- TAB 1: MACHINE -->
       <div class="tab-panel active" id="tab-machine">
         <div class="card">
-          <div class="card-title">
-            <span>Spindle Drive</span>
-            <span id="spindle-rec-label" style="color:var(--yellow)">Wood: 0–3000 RPM</span>
-          </div>
+          <div class="card-title"><span>Spindle Drive</span><span id="spindle-rec-label" class="hint"></span></div>
           <div class="row">
             <button class="btn" id="btn-power">Power: OFF</button>
             <button class="btn" id="btn-dir">Dir: FWD ↻</button>
+            <button class="btn" id="btn-gear">Gear: HI</button>
           </div>
           <div class="slider-group">
-            <div class="slider-header">
-              <span>Target Speed</span>
-              <span class="val" id="val-rpm">1200 RPM</span>
-            </div>
-            <input type="range" id="rng-rpm" />
+            <div class="slider-header"><span>Target Speed</span><span class="val" id="val-rpm">1200 RPM</span></div>
+            <input type="range" id="rng-rpm" aria-label="Target speed" />
           </div>
         </div>
 
         <div class="card">
-          <div class="card-title"><span>Workpiece & Chuck</span></div>
-          <div class="row">
-            <button class="btn active" id="btn-mat-wood">Wood</button>
-            <button class="btn" id="btn-mat-metal">Metal</button>
-          </div>
-          <div class="row">
-            <button class="btn active" id="btn-chuck-faceplate">Faceplate</button>
-            <button class="btn" id="btn-chuck-3jaw">3-Jaw Chuck</button>
+          <div class="card-title"><span>Material</span></div>
+          <select id="sel-material" aria-label="Material"></select>
+          <div class="card-title"><span>Blank Shape</span></div>
+          <div class="chip-row" id="shape-chips"></div>
+          <div class="slider-group">
+            <div class="slider-header"><span>Stock Diameter (Ø)</span><span class="val" id="val-stock-dia">8.0 cm</span></div>
+            <input type="range" id="rng-stock-dia" aria-label="Stock diameter" />
           </div>
           <div class="slider-group">
-            <div class="slider-header">
-              <span>Stock Diameter (Ø)</span>
-              <span class="val" id="val-stock-dia">8.0 cm</span>
-            </div>
-            <input type="range" id="rng-stock-dia" />
-          </div>
-          <div class="slider-group">
-            <div class="slider-header">
-              <span>Stock Length</span>
-              <span class="val" id="val-stock-len">20.0 cm</span>
-            </div>
-            <input type="range" id="rng-stock-len" />
+            <div class="slider-header"><span>Stock Length</span><span class="val" id="val-stock-len">20.0 cm</span></div>
+            <input type="range" id="rng-stock-len" aria-label="Stock length" />
           </div>
           <button class="btn primary" id="btn-reset-stock">Reset Stock Blank</button>
         </div>
+
+        <div class="card">
+          <div class="card-title"><span>Workholding</span></div>
+          <div class="chip-row" id="chuck-chips"></div>
+          <button class="btn" id="btn-rest">Steady Rest: OFF</button>
+          <div class="slider-group" id="rest-group" hidden>
+            <div class="slider-header"><span>Rest position from chuck</span><span class="val" id="val-rest"></span></div>
+            <input type="range" id="rng-rest" aria-label="Steady rest position" />
+          </div>
+        </div>
       </div>
 
-      <!-- TAB 2: CONTROLS -->
       <div class="tab-panel" id="tab-controls">
         <div class="card">
           <div class="card-title"><span>Digital Readout (mm)</span></div>
@@ -146,51 +139,72 @@
         </div>
 
         <div class="card">
-          <div class="card-title"><span>Carriage Z (Longitudinal)</span></div>
-          <div class="slider-header">
-            <span>Z Position</span>
-            <span class="val" id="val-carriage">60.00 mm</span>
-          </div>
+          <div class="card-title"><span>Carriage Z (Longitudinal)</span><button class="chip small" id="btn-step">Step 0.1</button></div>
+          <div class="slider-header"><span>Z Position</span><span class="val" id="val-carriage">60.00 mm</span></div>
           <div class="jog-row">
-            <button class="step-btn" data-jog="carriage" data-delta="-0.1">-0.1</button>
+            <button class="step-btn" data-jog="carriage" data-dir="-1">−</button>
             <input type="range" id="rng-carriage" aria-label="Carriage Z" />
-            <button class="step-btn" data-jog="carriage" data-delta="0.1">+0.1</button>
+            <button class="step-btn" data-jog="carriage" data-dir="1">+</button>
           </div>
-        </div>
-
-        <div class="card">
-          <div class="card-title"><span>Cross-Slide X (Radial)</span></div>
-          <div class="slider-header">
-            <span id="cross-slider-label">X Diameter Ø</span>
-            <span class="val" id="val-cross">110.00 mm</span>
-          </div>
+          <div class="slider-header"><span id="cross-slider-label">X Diameter Ø</span><span class="val" id="val-cross">110.00 mm</span></div>
           <div class="jog-row">
-            <button class="step-btn" data-jog="cross" data-delta="-0.1">-0.1</button>
+            <button class="step-btn" data-jog="cross" data-dir="-1">−</button>
             <input type="range" id="rng-cross" aria-label="Cross-slide X" />
-            <button class="step-btn" data-jog="cross" data-delta="0.1">+0.1</button>
+            <button class="step-btn" data-jog="cross" data-dir="1">+</button>
+          </div>
+          <div class="hint">Keys: arrows / WASD jog, Shift = micro-step, Space = E-stop. The 3D handwheels can be dragged.</div>
+        </div>
+
+        <div class="card">
+          <div class="card-title"><span>Power Feed</span><span id="feed-status" class="hint"></span></div>
+          <div class="row">
+            <button class="btn active" id="btn-feed-axis">Axis: Z</button>
+            <button class="btn" data-feed="-1" id="btn-feed-neg">◀ Left</button>
+            <button class="btn" data-feed="0">Stop</button>
+            <button class="btn" data-feed="1" id="btn-feed-pos">Right ▶</button>
+          </div>
+          <div class="chip-row" id="feed-chips"></div>
+          <div class="row">
+            <button class="btn" id="btn-limit-z">Set Z stop</button>
+            <button class="btn" id="btn-limit-x">Set X stop</button>
+            <button class="btn" id="btn-limit-clear">Clear</button>
           </div>
         </div>
 
         <div class="card">
-          <div class="card-title"><span>Tailstock & Live Center</span></div>
+          <div class="card-title"><span>Threading Half-Nut (pitch mm)</span></div>
+          <div class="chip-row" id="pitch-chips"></div>
+          <button class="btn" id="btn-halfnut">Engage Half-Nut</button>
+          <div class="hint">Pick a 60° thread tool, set the depth, then engage. FWD cuts toward the chuck.</div>
+        </div>
+
+        <div class="card">
+          <div class="card-title"><span>Compound Rest</span></div>
           <div class="slider-group">
-            <div class="slider-header">
-              <span>Tailstock Bed Slide</span>
-              <span class="val" id="val-ts-x">14.5 cm</span>
-            </div>
-            <input type="range" id="rng-ts-x" />
+            <div class="slider-header"><span>Swivel angle (from bed)</span><span class="val" id="val-compound">0°</span></div>
+            <input type="range" id="rng-compound" aria-label="Compound angle" />
+          </div>
+          <div class="row">
+            <button class="btn" data-compound="-1">◀ Feed compound</button>
+            <button class="btn" data-compound="1">Feed back ▶</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title"><span>Tailstock</span></div>
+          <div class="chip-row" id="tail-chips"></div>
+          <div class="chip-row" id="bit-chips"></div>
+          <div class="slider-group">
+            <div class="slider-header"><span>Tailstock Bed Slide</span><span class="val" id="val-ts-x">14.5 cm</span></div>
+            <input type="range" id="rng-ts-x" aria-label="Tailstock slide" />
           </div>
           <div class="slider-group">
-            <div class="slider-header">
-              <span>Quill Extension</span>
-              <span class="val" id="val-quill">2.0 cm</span>
-            </div>
-            <input type="range" id="rng-quill" />
+            <div class="slider-header"><span>Quill Extension</span><span class="val" id="val-quill">2.0 cm</span></div>
+            <input type="range" id="rng-quill" aria-label="Quill extension" />
           </div>
         </div>
       </div>
 
-      <!-- TAB 3: TOOLS -->
       <div class="tab-panel" id="tab-tools">
         <div class="card">
           <div class="card-title"><span>Cutting Mode</span></div>
@@ -199,35 +213,28 @@
             <button class="btn" id="btn-mode-manual">Manual Carving</button>
           </div>
         </div>
-
         <div class="card" id="mounted-tools-card">
-          <div class="card-title"><span>Mounted Cutting Tools</span></div>
+          <div class="card-title"><span>Quick-Change Tools</span></div>
           <div class="tool-grid" id="mounted-tool-grid"></div>
-          <div class="card-title" style="margin-top:4px"><span>Tip Size</span></div>
+          <div class="card-title" id="size-title"><span>Tip Size</span></div>
           <div class="chip-row" id="tool-size-chips"></div>
+          <button class="btn" id="btn-coolant">Coolant: OFF</button>
         </div>
-
         <div class="card" id="manual-tools-card" style="display:none">
-          <div class="card-title"><span>Handheld Carving Chisels</span></div>
+          <div class="card-title"><span>Handheld Turning Tools</span></div>
           <div class="tool-grid" id="manual-tool-grid"></div>
+          <div class="chip-row" id="grit-chips"></div>
           <div class="slider-group">
-            <div class="slider-header">
-              <span>Blade Width</span>
-              <span class="val" id="val-chisel-w">8 mm</span>
-            </div>
-            <input type="range" id="rng-chisel-w" />
+            <div class="slider-header"><span>Blade Width</span><span class="val" id="val-chisel-w">8 mm</span></div>
+            <input type="range" id="rng-chisel-w" aria-label="Blade width" />
           </div>
           <div class="slider-group">
-            <div class="slider-header">
-              <span>Max Depth / Pass</span>
-              <span class="val" id="val-chisel-d">1.5 mm</span>
-            </div>
-            <input type="range" id="rng-chisel-d" />
+            <div class="slider-header"><span>Max Depth / Pass</span><span class="val" id="val-chisel-d">1.5 mm</span></div>
+            <input type="range" id="rng-chisel-d" aria-label="Depth per pass" />
           </div>
         </div>
       </div>
 
-      <!-- TAB 4: SAFETY / VIEW -->
       <div class="tab-panel" id="tab-view">
         <div class="card">
           <div class="card-title"><span>Safety & Lighting</span></div>
@@ -235,8 +242,11 @@
             <button class="btn active" id="btn-collision-toggle">Collision Guard: ON</button>
             <button class="btn active" id="btn-light-toggle2">Work LED: ON</button>
           </div>
+          <div class="row">
+            <button class="btn" id="btn-guard">Chuck Guard: DOWN</button>
+            <button class="btn" id="btn-interlock">Interlock: OFF</button>
+          </div>
         </div>
-
         <div class="card">
           <div class="card-title"><span>Camera Presets</span></div>
           <div class="row">
@@ -246,7 +256,6 @@
             <button class="btn" data-cam="reset">Reset</button>
           </div>
         </div>
-
         <div class="card">
           <div class="card-title"><span>Top-Down PiP Size</span></div>
           <div class="row">
@@ -255,6 +264,27 @@
             <button class="btn" data-pip="expanded">Expanded</button>
             <button class="btn" data-pip="split">Split</button>
           </div>
+        </div>
+      </div>
+
+      <div class="tab-panel" id="tab-project">
+        <div class="card">
+          <div class="card-title"><span>Blueprint Challenge</span></div>
+          <select id="sel-blueprint" aria-label="Blueprint"></select>
+          <div class="row">
+            <button class="btn primary" id="btn-bp-start">Start (new blank)</button>
+            <button class="btn" id="btn-bp-stop">Stop</button>
+          </div>
+          <div id="bp-score" class="score">No challenge running.</div>
+        </div>
+        <div class="card">
+          <div class="card-title"><span>Files</span></div>
+          <div class="row">
+            <button class="btn" id="btn-save">Save project</button>
+            <button class="btn" id="btn-load">Load project</button>
+          </div>
+          <button class="btn" id="btn-stl">Export STL (mm)</button>
+          <input type="file" id="file-input" accept=".json,application/json" hidden />
         </div>
       </div>
     </div>

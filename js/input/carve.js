@@ -1,7 +1,8 @@
 // Freehand carving: pointer input on the 3D view and on the PiP.
 import * as THREE from 'three';
 import { CONFIG } from '../config.js';
-import { CHUCK_FACE_X, SPINDLE_Y, MIN_CORE_RADIUS, JAW_DEPTH } from '../constants.js';
+import { CHUCK_FACE_X, SPINDLE_Y } from '../constants.js';
+import { chuckEnvelope } from '../machine/spindle.js';
 import { state, stock } from '../state.js';
 import { canvas, camera, controls, pipCam } from '../scene/renderer.js';
 import { beginManualSweep, flushManualSweep } from '../sim/cutting.js';
@@ -12,9 +13,9 @@ const pointerNDC = new THREE.Vector2();
 const intersectPt = new THREE.Vector3();
 
 export function setChiselTarget(worldX, worldZ) {
-  const minX = CHUCK_FACE_X + (state.chuckType === '3jaw' ? JAW_DEPTH + 0.1 : 0.2);
+  const minX = CHUCK_FACE_X + Math.max(0.2, chuckEnvelope.reach + 0.1);
   state.manualWorldX = THREE.MathUtils.clamp(worldX, minX, CHUCK_FACE_X + stock.len - 0.1);
-  state.manualWorldZ = THREE.MathUtils.clamp(worldZ, MIN_CORE_RADIUS, CONFIG.machine.travel.chisel.maxRadius);
+  state.manualWorldZ = THREE.MathUtils.clamp(worldZ, 0, CONFIG.machine.travel.chisel.maxRadius);
 }
 
 function startManualStroke() {
@@ -37,7 +38,7 @@ function project3DPointerToCarve(clientX, clientY) {
 let activeTouchCount = 0;
 canvas.addEventListener('pointerdown', (e) => {
   activeTouchCount++;
-  if (state.carvingMode === 'manual' && activeTouchCount === 1) {
+  if (state.carvingMode === 'manual' && !state.measuring && activeTouchCount === 1) {
     if (project3DPointerToCarve(e.clientX, e.clientY)) {
       // Lock orbit if user starts dragging near the workpiece envelope
       if (state.manualWorldZ < stock.dia * 0.5 + 3.0) {
@@ -81,7 +82,7 @@ function projectPiPPointerToCarve(clientX, clientY) {
 
 pipFrame.addEventListener('pointerdown', (e) => {
   if (e.target.id === 'btn-pip-cycle') return;
-  if (state.carvingMode === 'manual') {
+  if (state.carvingMode === 'manual' && !state.measuring) {
     startManualStroke();
     pipFrame.setPointerCapture(e.pointerId);
     projectPiPPointerToCarve(e.clientX, e.clientY);

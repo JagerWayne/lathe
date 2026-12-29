@@ -2,12 +2,15 @@
 // Importing modules wait on the top-level await, so CONFIG is always complete.
 
 const FILES = {
-  machine: ['stock', 'mesh', 'travel', 'chuck', 'carriage', 'tailstock', 'safety', 'reset'],
-  physics: ['spindle', 'materials', 'cutting', 'toolWidth', 'cutShapes', 'chisel', 'particles'],
-  appearance: ['theme', 'scene', 'environment', 'lights', 'surfaces', 'grid', 'collisionFlash'],
+  machine: ['stock', 'mesh', 'travel', 'chuck', 'workholding', 'carriage', 'tailstock', 'safety', 'reset', 'parting', 'gears'],
+  physics: ['spindle', 'cutting', 'chisel', 'feed', 'threading', 'finish', 'sanding', 'heat', 'load', 'chatter'],
+  appearance: ['theme', 'scene', 'environment', 'lights', 'surfaces', 'grid', 'collisionFlash', 'ghost'],
   view: ['camera', 'presets', 'pip'],
-  ui: ['defaults', 'jogStepMm', 'mountedTools', 'chisels'],
-  tools: ['mountedTools']
+  ui: ['defaults', 'jogStepMm', 'microStepMm', 'handwheels', 'mountedTools', 'chisels'],
+  tools: ['materials', 'mountedTools', 'manualTools', 'tailstockTools', 'workholding'],
+  materials: ['materials', 'shader', 'blankShapes', 'chips', 'physics'],
+  audio: ['materials', 'motor', 'cutting', 'clank'],
+  blueprints: ['toleranceMm', 'blueprints']
 };
 
 /** Full-page message for anything that stops the app from starting. */

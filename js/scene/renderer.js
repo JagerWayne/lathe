@@ -44,7 +44,8 @@ controls.maxPolarAngle = THREE.MathUtils.degToRad(view.camera.maxPolarAngleDeg);
 controls.update();
 
 // Secondary Top-Down Orthographic Camera (PiP)
-export const pipCam = new THREE.OrthographicCamera(-10, 10, 7.5, -7.5, 0.5, 80);
+// The near plane hides the lamp and anything else hanging above the work
+export const pipCam = new THREE.OrthographicCamera(-10, 10, 7.5, -7.5, view.pip.cameraHeight - view.pip.clipAboveY, 80);
 pipCam.position.set(0, view.pip.cameraHeight, 0);
 pipCam.up.set(0, 0, -1);
 pipCam.lookAt(0, SPINDLE_Y, 0);

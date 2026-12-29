@@ -1,13 +1,13 @@
 {
-  "_about": "Spindle speeds, cutting rates, tool cut shapes, chips. 'metal' and 'wood' are the two stock materials.",
+  "_about": "Spindle, cutting, feed, finish, heat and load. Materials themselves are in materials.json.",
   "spindle": {
-    "minRpm": 0, "maxRpm": 3000, "rpmStep": 25, "defaultRpm": 1200,
-    "accelRpmPerSec": 1400, "estopRpmPerSec": 4800,
+    "minRpm": 0,
+    "maxRpm": 3000,
+    "rpmStep": 25,
+    "defaultRpm": 1200,
+    "accelRpmPerSec": 1400,
+    "estopRpmPerSec": 4800,
     "stoppedBelowRpm": 35
-  },
-  "materials": {
-    "wood":  { "label": "Wood", "cutRate": 1.0, "maxRecommendedRpm": 3000, "speedHint": "Wood: 0–3000 RPM", "chipsPerFrame": 3 },
-    "metal": { "label": "Metal", "cutRate": 0.45, "maxRecommendedRpm": 1200, "fallbackRpm": 1000, "speedHint": "Metal: ≤1200 RPM Rec.", "chipsPerFrame": 4 }
   },
   "cutting": {
     "mountedMaxDepthPerPass": 0.25,
@@ -15,22 +15,49 @@
     "maxRpmFactor": 1.6,
     "passesPerSecond": 24,
     "sandpaperReach": 0.15,
-    "sandpaperRemovalPerPass": 0.008
-  },
-  "toolWidth": { "cmPerNoseRadiusUnit": 0.35, "minRoundNoseWidth": 0.2 },
-  "cutShapes": {
-    "_about": "Which edge shape each tool leaves: flat, round, angled, vee or sand. roundNose/angled = edge rise as a fraction of half width; veeSlope = tan of the flank angle.",
-    "hss": "flat", "carbide": "round", "parting": "flat", "vtool": "vee",
-    "skew": "angled", "spindle": "round", "bowl": "round", "sandpaper": "sand",
-    "roundNose": 0.55, "angled": 0.25, "veeSlope": 1.732
+    "chipsPerFrame": 1,
+    "chipInterval": 0.05
   },
   "chisel": {
-    "width": { "min": 3, "max": 15, "step": 1, "default": 8 },
-    "depth": { "min": 0.5, "max": 5, "step": 0.25, "default": 1.5 }
+    "width": {"min": 3, "max": 15, "step": 1, "default": 8},
+    "depth": {"min": 0.5, "max": 5, "step": 0.25, "default": 1.5}
   },
-  "particles": {
-    "max": 220, "gravity": 36,
-    "wood":  { "life": [0.45, 0.9], "color": "#e6be8a", "stretch": 1.0 },
-    "metal": { "life": [0.22, 0.47], "color": "#ffb703", "stretch": 2.2 }
-  }
+  "feed": {
+    "ratesMmPerRev": [0.05, 0.1, 0.15, 0.2, 0.3, 0.4],
+    "defaultRate": 0.1,
+    "maxCmPerSec": 4
+  },
+  "threading": {
+    "pitchesMm": [0.5, 1, 1.5, 2],
+    "defaultPitch": 1.5
+  },
+  "finish": {
+    "_about": "Surface roughness 0 (mirror) .. 1 (rough). Tool base values are \"finish\" in tools.json.",
+    "blank": {"wood": 0.85, "soft": 0.85, "metal-nonferrous": 0.45, "metal-ferrous": 0.6, "plastic": 0.55},
+    "feedPenalty": 1.2,
+    "slowSpeedPenalty": 0.25,
+    "overDocPenalty": 0.3,
+    "boreRoughness": 0.7
+  },
+  "sanding": {
+    "defaultGrit": "180",
+    "grits": [
+      {"id": "80", "label": "80", "finish": 0.7, "removal": 0.014},
+      {"id": "180", "label": "180", "finish": 0.45, "removal": 0.008},
+      {"id": "400", "label": "400", "finish": 0.22, "removal": 0.003},
+      {"id": "1200", "label": "1200", "finish": 0.08, "removal": 0.001},
+      {"id": "wax", "label": "Wax", "finish": 0.0, "removal": 0.0}
+    ]
+  },
+  "heat": {"gainPerSecond": 0.9, "coolantFactor": 0.15},
+  "load": {
+    "smoothingSeconds": 0.2,
+    "holdSeconds": 0.35,
+    "stallPercent": 100,
+    "stallSeconds": 0.6,
+    "sagStartPercent": 70,
+    "maxSag": 0.3
+  },
+  "chatter": {"threshold": 0.25, "rippleCm": 0.012, "wavelengthCm": 0.35},
+  "knurl": {"maxPressCm": 0.15}
 }

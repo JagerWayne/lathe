@@ -348,8 +348,8 @@ export function createHardware(config, { materials = {} } = {}) {
         const xEnd = shape.profile.xMax / 10;
         const ends = shape.outline.filter(([x]) => Math.abs(x - shape.profile.xMax) < 1e-6).map((p) => p[1] / 10);
         const zMid = (ends[0] + ends[1]) / 2;
-        block(0.8, 0.7, zMid - 0.2, 3.6, xEnd + 0.4, -0.35);
-        block(xEnd + 1.8, 0.8, 2.0, def.holderReach - 0.8, (xEnd - 0.2) / 2);
+        // clamp block at the far end only, so nothing runs alongside the work
+        block(0.9, 0.8, zMid - 0.3, def.holderReach, xEnd + 0.45, -0.4);
         hwCyl(g, mat('steel'), 'x', 0.3, 0.3, 0.7, xEnd + 0.45, -0.3, zMid, 14);
         break;
       }

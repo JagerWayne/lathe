@@ -1,18 +1,26 @@
 // Entry point: applies the theme, builds the machine and runs the frame loop.
 import * as THREE from 'three';
 import { CONFIG } from './config.js';
-import { state, stock, dro, getToolWorldX } from './state.js';
+import { state, stock, dro } from './state.js';
 import { renderer, scene, camera, controls } from './scene/renderer.js';
 import './machine/frame.js';
-import { buildWorkpieceMesh, workpieceMesh, markWorkpieceDirty } from './workpiece/mesh.js';
-import { profileRadii, sliceIndexAt } from './workpiece/profile.js';
-import { updateParticles } from './particles.js';
+import { buildWorkpieceMesh, workpieceMesh, markWorkpieceDirty, flushWorkpieceGeometry } from './workpiece/mesh.js';
+import { profileRadii, innerRadii, roughness, knurl, thread } from './workpiece/profile.js';
 import { getCollision, readPose, backOff } from './sim/collision.js';
 import { updateMachineTransforms } from './sim/update.js';
+import { history } from './sim/history.js';
+import { currentScore } from './project/blueprint.js';
+import { stlBuffer, projectText } from './project/files.js';
 import './ui/sheet.js';
 import { initPanels } from './ui/panels.js';
-import { updateDro } from './ui/dro.js';
+import { updateScore, loadProjectText } from './ui/project.js';
+import { updateHud } from './ui/hud.js';
 import { renderPiP } from './ui/pip.js';
+import { updateMeasure, measureAt } from './input/measure.js';
+import './input/handwheels.js';
+import './input/keyboard.js';
+import { updateSound, audio } from './sound.js';
+import { events } from './events.js';
 
 for (const [name, value] of Object.entries(CONFIG.appearance.theme)) {
   document.documentElement.style.setProperty(`--${name}`, value);
@@ -21,20 +29,24 @@ for (const [name, value] of Object.entries(CONFIG.appearance.theme)) {
 buildWorkpieceMesh();
 initPanels();
 
+const showHalt = events.halted;
+events.halted = () => {
+  showHalt();
+  audio.clank();
+};
+
 // Handle for tests, debugging and add-ons
 window.latheSim = {
-  config: CONFIG, state, stock, dro, camera, controls, scene,
-  profileRadii,
+  config: CONFIG, state, stock, dro, camera, controls, scene, renderer, history,
+  profileRadii, innerRadii, roughness, knurl, thread,
   get workpieceMesh() { return workpieceMesh; },
-  markWorkpieceDirty,
-  getCollision, readPose, backOff
+  markWorkpieceDirty, flushWorkpieceGeometry,
+  getCollision, readPose, backOff, currentScore, stlBuffer, projectText, loadProjectText, measureAt
 };
 
 const timer = typeof THREE.Timer === 'function' ? new THREE.Timer() : null;
 let fallbackLast = performance.now();
-
-const hudRpm = document.getElementById('hud-rpm');
-const hudDia = document.getElementById('hud-dia');
+let frame = 0;
 
 function handleResize() {
   const w = window.innerWidth;
@@ -61,25 +73,19 @@ function animate(now) {
 
   controls.update();
   updateMachineTransforms(dt);
-  updateParticles(dt);
 
-  // Main 3D viewport render
-  const w = window.innerWidth;
-  const h = window.innerHeight;
   renderer.setScissorTest(false);
-  renderer.setViewport(0, 0, w, h);
+  renderer.setViewport(0, 0, window.innerWidth, window.innerHeight);
   renderer.clear();
   renderer.render(scene, camera);
-
-  // Secondary Top-Down Orthographic PiP render
   renderPiP();
 
-  // Update compact Top HUD readouts
-  hudRpm.textContent = `${Math.round(Math.abs(state.currentRPM))}${state.direction < 0 && state.currentRPM !== 0 ? 'R' : ''}`;
-  const activeX = state.carvingMode === 'manual' ? state.manualWorldX : getToolWorldX();
-  const idx = sliceIndexAt(activeX);
-  hudDia.textContent = `${(idx >= 0 ? profileRadii[idx] * 20 : stock.dia * 10).toFixed(1)}mm`;
-  updateDro();
+  updateHud();
+  updateSound();
+  if (frame++ % 20 === 0) {
+    updateScore();
+    updateMeasure();
+  }
 }
 
 requestAnimationFrame(animate);

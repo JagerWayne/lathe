@@ -1,29 +1,54 @@
 {
-  "_about": "What the app starts with, and which tools appear in the Tools tab. Tool sizes come from tools.json.",
+  "_about": "What the app starts with, step sizes, and which tools appear in the Tools tab. Tool sizes come from tools.json.",
   "defaults": {
-    "material": "wood",
+    "material": "maple",
     "chuck": "faceplate",
     "spindleDirection": 1,
     "carvingMode": "mounted",
     "mountedTool": "hss",
-    "mountedSizeIndex": 1,
     "chisel": "skew",
     "collisionGuard": true,
     "workLight": true,
     "pipMode": "compact",
-    "droDiameterMode": true
+    "droDiameterMode": true,
+    "blankShape": "round",
+    "tailstockTool": "live",
+    "gear": "high",
+    "muted": false
   },
   "jogStepMm": 0.1,
   "mountedTools": [
-    { "key": "hss",     "name": "HSS Roughing",   "subtitle": "Turning / Gouge" },
-    { "key": "carbide", "name": "Carbide Insert", "subtitle": "Precision Finish" },
-    { "key": "parting", "name": "Parting Blade",  "subtitle": "Grooving / Cutoff" },
-    { "key": "vtool",   "name": "60° V-Tool",     "subtitle": "Threading / Boring" }
+    {"key": "turnRH", "name": "RH Turning", "subtitle": "Feeds toward chuck"},
+    {"key": "turnLH", "name": "LH Turning", "subtitle": "Feeds away from chuck"},
+    {"key": "facing", "name": "Facing", "subtitle": "Square & shorten end"},
+    {"key": "hss", "name": "HSS Roughing", "subtitle": "Stock removal"},
+    {"key": "carbide", "name": "Carbide Insert", "subtitle": "Fine finish"},
+    {"key": "parting", "name": "Parting Blade", "subtitle": "Groove / cut off"},
+    {"key": "form", "name": "Round-Nose Form", "subtitle": "Fillets & coves"},
+    {"key": "boring", "name": "Boring Bar", "subtitle": "Enlarge a hole"},
+    {"key": "threadExt", "name": "60° Thread Ext", "subtitle": "Use half-nut"},
+    {"key": "threadInt", "name": "60° Thread Int", "subtitle": "Inside a bore"},
+    {"key": "knurl", "name": "Knurling", "subtitle": "Press grip texture"}
   ],
   "chisels": [
-    { "key": "skew",      "name": "Skew Chisel",     "subtitle": "Crisp shearing cuts" },
-    { "key": "spindle",   "name": "Spindle Gouge",   "subtitle": "Coves & beads" },
-    { "key": "bowl",      "name": "Bowl Gouge",      "subtitle": "Deep hogging" },
-    { "key": "sandpaper", "name": "Sandpaper Block", "subtitle": "Smooth profile" }
-  ]
+    {"key": "skew", "name": "Skew Chisel", "subtitle": "Crisp shearing cuts"},
+    {"key": "roughing", "name": "Roughing Gouge", "subtitle": "Square to round"},
+    {"key": "spindle", "name": "Spindle Gouge", "subtitle": "Coves & beads"},
+    {"key": "detail", "name": "Detail Gouge", "subtitle": "Fine beads"},
+    {"key": "bowl", "name": "Bowl Gouge", "subtitle": "Deep hogging"},
+    {"key": "scraper", "name": "Round Scraper", "subtitle": "Smoothing curves"},
+    {"key": "diamond", "name": "Diamond Parting", "subtitle": "V grooves, cut off"},
+    {"key": "spiral", "name": "Spiraling Wheel", "subtitle": "Texture"},
+    {"key": "sandpaper", "name": "Sandpaper", "subtitle": "Grits & wax"}
+  ],
+  "microStepMm": 0.05,
+  "undoLimit": 40,
+  "undoStrokeGapMs": 700,
+  "handwheels": {
+    "_about": "Travel in cm for one full turn when dragging a 3D handwheel.",
+    "carriageCmPerRev": 2.5,
+    "crossCmPerRev": 0.5,
+    "quillCmPerRev": 1.0
+  },
+  "stlRadialSegments": 48
 }
