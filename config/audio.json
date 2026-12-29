@@ -1,0 +1,51 @@
+{
+  "masterVolume": 0.8,
+  "noiseSeconds": 2,
+  "materials": {
+    "wood":             { "freq": 1400, "q": 0.9, "level": 0.55, "grainHz": 34,  "roughness": 0.45, "ring": 0,     "squealOffsetHz": 0 },
+    "soft":             { "freq": 800,  "q": 0.7, "level": 0.40, "grainHz": 22,  "roughness": 0.30, "ring": 0,     "squealOffsetHz": 0 },
+    "metal-nonferrous": { "freq": 3800, "q": 2.5, "level": 0.45, "grainHz": 70,  "roughness": 0.20, "ring": 0.015, "squealOffsetHz": 900 },
+    "metal-ferrous":    { "freq": 5600, "q": 4.0, "level": 0.55, "grainHz": 110, "roughness": 0.25, "ring": 0.03,  "squealOffsetHz": 900 },
+    "plastic":          { "freq": 2300, "q": 1.4, "level": 0.35, "grainHz": 16,  "roughness": 0.35, "ring": 0,     "squealOffsetHz": 0 }
+  },
+  "defaultMaterial": "wood",
+  "motor": {
+    "baseHz": 28,
+    "hzPerRpm": 0.045,
+    "loadSag": 0.12,
+    "partials": [
+      { "wave": "sawtooth", "ratio": 1,    "level": 0.5 },
+      { "wave": "triangle", "ratio": 2.01, "level": 0.35 },
+      { "wave": "square",   "ratio": 3.02, "level": 0.08 }
+    ],
+    "filterHz": 180,
+    "filterHzPerRpm": 0.5,
+    "filterHzPerLoad": 500,
+    "level": 0.10,
+    "levelPerSpeed": 0.08,
+    "levelPerLoad": 0.06,
+    "fullVolumeRpm": 300,
+    "topRpm": 3000
+  },
+  "belt": { "filterHz": 140, "filterHzPerRpm": 0.25, "q": 1.2, "level": 0.05, "levelPerSpeed": 0.10 },
+  "cutting": {
+    "minRpm": 30,
+    "baseAmount": 0.3,
+    "fullDocMm": 2,
+    "amountPerLoad": 0.3,
+    "ringPitchRatio": 0.62,
+    "hitsPerRev": 4,
+    "interruptedDepth": 0.55
+  },
+  "chatter": { "level": 0.16, "baseHz": 1700, "hzPerRpm": 0.4, "detune": 1.014, "q": 12, "vibratoHz": 11, "vibratoDepthHz": 60 },
+  "clank": {
+    "cooldownSec": 0.15,
+    "partials": [
+      { "hz": 310,  "level": 0.35, "decaySec": 0.45 },
+      { "hz": 830,  "level": 0.25, "decaySec": 0.35 },
+      { "hz": 1910, "level": 0.18, "decaySec": 0.25 },
+      { "hz": 3370, "level": 0.10, "decaySec": 0.18 }
+    ],
+    "noise": { "level": 0.9, "decaySec": 0.08, "highpassHz": 900 }
+  }
+}

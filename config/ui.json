@@ -1,0 +1,29 @@
+{
+  "_about": "What the app starts with, and which tools appear in the Tools tab. Tool sizes come from tools.json.",
+  "defaults": {
+    "material": "wood",
+    "chuck": "faceplate",
+    "spindleDirection": 1,
+    "carvingMode": "mounted",
+    "mountedTool": "hss",
+    "mountedSizeIndex": 1,
+    "chisel": "skew",
+    "collisionGuard": true,
+    "workLight": true,
+    "pipMode": "compact",
+    "droDiameterMode": true
+  },
+  "jogStepMm": 0.1,
+  "mountedTools": [
+    { "key": "hss",     "name": "HSS Roughing",   "subtitle": "Turning / Gouge" },
+    { "key": "carbide", "name": "Carbide Insert", "subtitle": "Precision Finish" },
+    { "key": "parting", "name": "Parting Blade",  "subtitle": "Grooving / Cutoff" },
+    { "key": "vtool",   "name": "60° V-Tool",     "subtitle": "Threading / Boring" }
+  ],
+  "chisels": [
+    { "key": "skew",      "name": "Skew Chisel",     "subtitle": "Crisp shearing cuts" },
+    { "key": "spindle",   "name": "Spindle Gouge",   "subtitle": "Coves & beads" },
+    { "key": "bowl",      "name": "Bowl Gouge",      "subtitle": "Deep hogging" },
+    { "key": "sandpaper", "name": "Sandpaper Block", "subtitle": "Smooth profile" }
+  ]
+}

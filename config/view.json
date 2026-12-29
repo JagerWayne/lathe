@@ -1,0 +1,16 @@
+{
+  "_about": "Cameras, camera presets and the top-down picture-in-picture (PiP).",
+  "camera": { "fov": 40, "near": 0.2, "far": 350, "minDistance": 12, "maxDistance": 120, "maxPolarAngleDeg": 88.2, "damping": 0.08, "startPreset": "iso" },
+  "presets": {
+    "iso":   { "label": "Iso",   "position": [16, 30, 44], "target": [0, 11, 0] },
+    "front": { "label": "Front", "position": [0, 16, 48],  "target": [0, 11, 0] },
+    "chuck": { "label": "Chuck", "position": [8, 20, 22],  "target": [-9, 12, 0] },
+    "reset": { "label": "Reset", "position": [16, 30, 44], "target": [0, 11, 0] }
+  },
+  "pip": {
+    "cameraHeight": 38, "focusZ": 2.0, "halfHeight": 7.5, "splitHalfHeight": 9.5,
+    "gridColor": "rgba(255,255,255,0.12)", "rulerColor": "rgba(250,204,21,0.75)",
+    "centerlineColor": "rgba(250, 204, 21, 0.55)", "crosshairColor": "#ef4444",
+    "toolColor": "rgba(250, 204, 21, 0.85)", "footerColor": "rgba(13, 16, 22, 0.82)", "textColor": "#F8FAFC"
+  }
+}

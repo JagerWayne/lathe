@@ -1,0 +1,36 @@
+{
+  "_about": "Spindle speeds, cutting rates, tool cut shapes, chips. 'metal' and 'wood' are the two stock materials.",
+  "spindle": {
+    "minRpm": 0, "maxRpm": 3000, "rpmStep": 25, "defaultRpm": 1200,
+    "accelRpmPerSec": 1400, "estopRpmPerSec": 4800,
+    "stoppedBelowRpm": 35
+  },
+  "materials": {
+    "wood":  { "label": "Wood", "cutRate": 1.0, "maxRecommendedRpm": 3000, "speedHint": "Wood: 0–3000 RPM", "chipsPerFrame": 3 },
+    "metal": { "label": "Metal", "cutRate": 0.45, "maxRecommendedRpm": 1200, "fallbackRpm": 1000, "speedHint": "Metal: ≤1200 RPM Rec.", "chipsPerFrame": 4 }
+  },
+  "cutting": {
+    "mountedMaxDepthPerPass": 0.25,
+    "referenceRpm": 900,
+    "maxRpmFactor": 1.6,
+    "passesPerSecond": 24,
+    "sandpaperReach": 0.15,
+    "sandpaperRemovalPerPass": 0.008
+  },
+  "toolWidth": { "cmPerNoseRadiusUnit": 0.35, "minRoundNoseWidth": 0.2 },
+  "cutShapes": {
+    "_about": "Which edge shape each tool leaves: flat, round, angled, vee or sand. roundNose/angled = edge rise as a fraction of half width; veeSlope = tan of the flank angle.",
+    "hss": "flat", "carbide": "round", "parting": "flat", "vtool": "vee",
+    "skew": "angled", "spindle": "round", "bowl": "round", "sandpaper": "sand",
+    "roundNose": 0.55, "angled": 0.25, "veeSlope": 1.732
+  },
+  "chisel": {
+    "width": { "min": 3, "max": 15, "step": 1, "default": 8 },
+    "depth": { "min": 0.5, "max": 5, "step": 0.25, "default": 1.5 }
+  },
+  "particles": {
+    "max": 220, "gravity": 36,
+    "wood":  { "life": [0.45, 0.9], "color": "#e6be8a", "stretch": 1.0 },
+    "metal": { "life": [0.22, 0.47], "color": "#ffb703", "stretch": 2.2 }
+  }
+}
