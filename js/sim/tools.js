@@ -2,6 +2,7 @@
 import { CONFIG } from '../config.js';
 import { state } from '../state.js';
 import { hardware } from '../kit.js';
+import { makeProfile } from '../modules/hardware.js';
 
 const { tools } = CONFIG;
 const cache = new Map();
@@ -23,21 +24,51 @@ export function selectedSize(key = state.mountedTool) {
 export function getMountedToolSpec() {
   const key = state.mountedTool;
   const size = selectedSize(key);
-  const id = `${key}:${size}`;
+  const angle = toolDefinition(key).internal ? 0 : state.compoundAngle;   // bars stay parallel to the bed
+  const id = `${key}:${size}:${angle}`;
   if (!cache.has(id)) {
     const def = toolDefinition(key);
     const shape = hardware.getMountedToolShape(key, { size });
     const internal = !!def.internal;
+    const reach = def.reachCm ?? CONFIG.machine.carriage.toolpostSetback;
+    const postOffset = def.postOffsetCm ?? 0;
+
+    // Swivel the tool about the vertical axis through its tip (same sense as rotation.y),
+    // then push it back so that its deepest point is still at the tip radius.
+    const a = angle * Math.PI / 180;
+    const cos = Math.cos(a);
+    const sin = Math.sin(a);
+    const turn = ([x, z]) => [x * cos + z * sin, z * cos - x * sin];
+    let { outline, profile } = shape;
+    let shiftMm = 0;
+    if (angle) {
+      const turned = outline.map(turn);
+      shiftMm = -Math.min(...turned.map((p) => p[1]));
+      outline = turned.map(([x, z]) => [x, z + shiftMm]);
+      // Width keeps the value of the unturned cutting edge (load and readouts)
+      profile = makeProfile(outline, { internal, knurl: !!def.knurl, widthMm: shape.profile.widthMm });
+    }
+    const body = hardware.getMountedToolBody(key, { size, setback: CONFIG.machine.carriage.toolpostSetback });
+    const boxes = body.boxes.map(([x0, x1, z0, z1]) =>
+      [[x0, z0], [x1, z0], [x1, z1], [x0, z1]].map((p) => turn(p)).map(([x, z]) => [x, z + shiftMm / 10]));
+    // Compound / tool post centre relative to the tip (cm)
+    const extra = reach - CONFIG.machine.carriage.toolpostSetback;
+    const [px, pz] = turn([postOffset, CONFIG.tools.compound.position[2] + extra]);
+
     cache.set(id, {
-      key, size, internal,
+      key, size, internal, angle,
+      shift: shiftMm / 10,
+      postCentre: { x: px, z: pz + shiftMm / 10 },
       knurl: !!def.knurl,
+      boxes,                       // holder and extension corners [x, z] in cm
+      extension: body.extension,
       threading: key.startsWith('thread'),
       name: def.name,
-      outline: shape.outline,
-      profile: shape.profile,
+      outline,
+      profile,
       finish: def.finish ?? 0.5,
-      reach: def.reachCm ?? CONFIG.machine.carriage.toolpostSetback,
-      postOffset: def.postOffsetCm ?? 0,
+      reach,
+      postOffset,
       // Lowest point of a bar below its tip (cm), for the bore fit check
       bodyLow: -Math.min(...shape.outline.map((p) => p[1])) / 10,
       maxStep: CONFIG.physics.cutting.mountedMaxDepthPerPass

@@ -13,9 +13,26 @@ const pointerNDC = new THREE.Vector2();
 const intersectPt = new THREE.Vector3();
 
 export function setChiselTarget(worldX, worldZ) {
-  const minX = CHUCK_FACE_X + Math.max(0.2, chuckEnvelope.reach + 0.1);
-  state.manualWorldX = THREE.MathUtils.clamp(worldX, minX, CHUCK_FACE_X + stock.len - 0.1);
+  const half = state.chiselWidthMm / 20;
+  const minX = CHUCK_FACE_X + Math.max(0.2, chuckEnvelope.reach + half + 0.05);
+  const maxX = CHUCK_FACE_X + stock.len - 0.1;
+  let x = THREE.MathUtils.clamp(worldX, minX, maxX);
+  if (state.steadyRest.on) x = clearOfSteadyRest(x, half, minX, maxX);
+  state.manualWorldX = x;
   state.manualWorldZ = THREE.MathUtils.clamp(worldZ, 0, CONFIG.machine.travel.chisel.maxRadius);
+}
+
+/** Keeps the chisel, its handle and the tool rest out of the steady rest. */
+function clearOfSteadyRest(x, half, minX, maxX) {
+  const restX = CHUCK_FACE_X + state.steadyRest.pos;
+  const { halfWidth } = CONFIG.machine.steadyRest;
+  const margin = halfWidth + Math.max(half, CONFIG.tools.manual.handleRadius) + 0.05;
+  if (Math.abs(x - restX) >= margin) return x;
+  // The tool rest needs about 5 cm between the chuck and the steady rest
+  const leftOk = restX - margin >= minX && restX - halfWidth - (CHUCK_FACE_X + chuckEnvelope.reach + 0.1) >= 4.9;
+  const rightOk = restX + margin <= maxX;
+  if (leftOk && (x < restX || !rightOk)) return restX - margin;
+  return rightOk ? restX + margin : x;
 }
 
 function startManualStroke() {

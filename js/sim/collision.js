@@ -96,6 +96,63 @@ function barCollision(pose, tool) {
   return null;
 }
 
+// ---- Swivelled footprints: [x, z] in cm from the tool tip (z = radial) ------
+const compoundCfg = CONFIG.tools.compound;
+
+/** Points along the edges of a polygon, close enough together to catch a shoulder. */
+function perimeter(corners) {
+  const pts = [];
+  corners.forEach(([ax, az], i) => {
+    const [bx, bz] = corners[(i + 1) % corners.length];
+    const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 0.15));
+    for (let k = 0; k < n; k++) pts.push([ax + (bx - ax) * (k / n), az + (bz - az) * (k / n)]);
+  });
+  return pts;
+}
+
+/** Rectangle from u0..u1 (along the slide direction at `deg`) and -v..v across it. */
+function swivelRect(centre, deg, u0, u1, v) {
+  const a = THREE.MathUtils.degToRad(deg);
+  const c = Math.cos(a);
+  const s = Math.sin(a);
+  return perimeter([[u0, -v], [u1, -v], [u1, v], [u0, v]]
+    .map(([p, q]) => [centre.x + p * c + q * s, centre.z - p * s + q * c]));
+}
+
+/** Compound feed screw and hand knob, which stick out past the post toward the tailstock. */
+const handlePoints = (tool) => swivelRect(tool.postCentre, state.compoundAngle,
+  compoundCfg.slide[2] / 2, compoundCfg.slide[2] / 2 + 0.9, 0.65);
+
+/** Outline of the compound's swivel disc, which is wider than the tool post. */
+const discPoints = ({ postCentre: c }) => perimeter(Array.from({ length: 16 }, (_, i) =>
+  [c.x + compoundCfg.discRadius * Math.cos(i * Math.PI / 8), c.z + compoundCfg.discRadius * Math.sin(i * Math.PI / 8)]));
+
+/** True if a part at local x, radius r is in the plane of the steady rest and outside the work. */
+function inSteadyRest(local, r) {
+  if (!state.steadyRest.on || Math.abs(local - state.steadyRest.pos) >= rest.halfWidth) return false;
+  return r > maxRadiusBetween(state.steadyRest.pos - 0.1, state.steadyRest.pos + 0.1) - 0.03;
+}
+
+/**
+ * First obstacle any of the points is inside:
+ * 'headstock' | 'chuck' | 'tailstock' | 'rest' | 'shoulder' | null.
+ * The cutting tool itself passes `tool`, since it is meant to touch the work.
+ */
+function pointsHit(points, pose, tool = false) {
+  for (const [x, z] of points) {
+    const wx = CHUCK_FACE_X + pose.carriageX + x;
+    const r = pose.carriageZ + z;
+    if (wx < safety.headstockFaceX) return 'headstock';
+    if (hitsChuck(wx, r)) return 'chuck';
+    const tr = tailstockRadiusAt(wx, pose);
+    if (tr >= 0 && r < tr + safety.tailstockClearance) return 'tailstock';
+    const local = pose.carriageX + x;
+    if (inSteadyRest(local, r)) return 'rest';
+    if (!tool && maxRadiusBetween(local - 0.08, local + 0.08) > r + 0.03) return 'shoulder';
+  }
+  return null;
+}
+
 /** null when clear, else { kind, part, title, msg, mat } */
 export function getCollision(pose) {
   const hit = (kind, part, title, msg, mat) => ({ kind, part, title, msg, mat });
@@ -154,23 +211,64 @@ export function getCollision(pose) {
     }
   }
 
-  const toolHalfW = Math.max(0.2, Math.min(1, tool.profile.widthMm / 20));
-  if (!tool.internal && hitsChuck(toolX + tool.profile.xMin / 10, tipR)) {
+  // A bar lying outside the work cannot reach past the steady rest's rollers
+  if (tool.internal && state.steadyRest.on) {
+    const local = pose.carriageX;
+    const restR = maxRadiusBetween(state.steadyRest.pos - 0.1, state.steadyRest.pos + 0.1);
+    if (local < state.steadyRest.pos + rest.halfWidth && local + tool.profile.xMax / 10 > state.steadyRest.pos - rest.halfWidth &&
+        tipR > restR - 0.03 && (tipR - tool.bodyLow < restR + 1.2 || tipR > 8.9)) {   // rollers or ring
+      return hit('rest', 'tool', 'BAR ↔ STEADY REST', 'The boring bar hit the steady rest.', matSteel);
+    }
+  }
+
+  // With the post swivelled, the tool and post are tested along their turned outlines
+  const turned = tool.angle !== 0;
+  if (!tool.internal && !turned && hitsChuck(toolX + tool.profile.xMin / 10, tipR)) {
     return hit('chuck', 'tool', 'TOOL ↔ CHUCK CRASH', 'Tool tip entered the chuck envelope.', matSteel);
   }
   if (tool.internal && hitsChuck(toolX, tipR)) {
     return hit('chuck', 'tool', 'BAR ↔ CHUCK CRASH', 'Boring bar reached the chuck.', matSteel);
   }
-  if (hitsChuck(postX - TOOLPOST_HALF_W, tipR + tool.reach)) {
+  if (!turned && hitsChuck(postX - TOOLPOST_HALF_W, tipR + tool.reach)) {
     return hit('chuck', 'toolpost', 'TOOLPOST ↔ CHUCK CRASH', 'Toolpost hit the spinning chuck.', matSteel);
   }
 
-  const crossR = Math.hypot(1.25, tipR + 1.4 + extra);
+  const assemblies = [['toolpost', handlePoints(tool)]];
+  if (turned) {
+    assemblies.unshift(['toolpost',
+      swivelRect(tool.postCentre, tool.angle, -TOOLPOST_HALF_W, TOOLPOST_HALF_W, TOOLPOST_HALF_W)
+        .concat(discPoints(tool))]);
+  }
+  // A boring bar works inside the bore and has its own checks below
+  if (!tool.internal) {
+    assemblies.unshift(['tool', perimeter(tool.outline.map(([x, z]) => [x / 10, z / 10]))
+      .concat(...tool.boxes.map(perimeter))]);
+  }
+  for (const [part, points] of assemblies) {
+    const what = pointsHit(points, pose, part === 'tool');
+    if (what === 'headstock') return hit('headstock', part, 'TOOL ↔ HEADSTOCK', `The ${part} hit the headstock.`, matRed);
+    if (what === 'rest') return hit('rest', part, 'TOOL ↔ STEADY REST', `The ${part} hit the steady rest.`, matSteel);
+    if (what === 'chuck') return hit('chuck', part, 'TOOLPOST ↔ CHUCK CRASH', `The ${part} hit the spinning chuck.`, matSteel);
+    if (what === 'tailstock') return hit('tailstock', part, 'TOOL ↔ TAILSTOCK CRASH', `The ${part} hit the tailstock.`, matYellow);
+    if (what === 'shoulder') {
+      return hit('shoulder', part, 'TOOLPOST ↔ SHOULDER', 'The post or compound ran into the workpiece.', matSteel);
+    }
+  }
+
+  const crossR = Math.hypot(1.25, tipR + 1.4 + extra + tool.shift);
+  // The slide spans from its usual place to under the swivelled compound
+  const crossX = toolX + (tool.postOffset + tool.postCentre.x) / 2 + CROSS_SLIDE_HALF_W - TOOLPOST_HALF_W;
+  const crossHalfW = CROSS_SLIDE_HALF_W + Math.abs(tool.postCentre.x - tool.postOffset) / 2;
+  if (crossX - crossHalfW < safety.headstockFaceX) {
+    return hit('headstock', 'cross-slide', 'TOOL ↔ HEADSTOCK', 'The cross-slide hit the headstock.', matRed);
+  }
+  if (hitsChuck(crossX - crossHalfW, crossR)) {
+    return hit('chuck', 'cross-slide', 'CROSS-SLIDE ↔ CHUCK CRASH', 'The cross-slide hit the spinning chuck.', matSteel);
+  }
   const parts = [
-    ['toolpost', TOOLPOST_HALF_W, tipR + tool.reach, postX],
-    ['cross-slide', CROSS_SLIDE_HALF_W, crossR, postX]
+    ['cross-slide', crossHalfW, crossR, crossX]
   ];
-  if (!tool.internal) parts.unshift(['tool', toolHalfW, tipR, toolX]);
+  if (!turned) parts.unshift(['toolpost', TOOLPOST_HALF_W, tipR + tool.reach, postX]);
   for (const [part, halfW, innerR, cx] of parts) {
     const r = tailstockRadiusAt(cx + halfW, pose);
     if (r >= 0 && innerR < r + safety.tailstockClearance) {
@@ -178,7 +276,8 @@ export function getCollision(pose) {
     }
   }
   if (tool.internal) {
-    const r = tailstockRadiusAt(toolX + tool.profile.xMax / 10, pose);
+    const farX = Math.max(...tool.boxes.flat().map(([x]) => x));   // clamp block
+    const r = tailstockRadiusAt(toolX + farX, pose);
     if (r >= 0 && tipR - tool.bodyLow < r) {
       return hit('tailstock', 'tool', 'BAR ↔ TAILSTOCK CRASH', 'The boring bar hit the tailstock.', matYellow);
     }
@@ -186,7 +285,6 @@ export function getCollision(pose) {
 
   // Toolpost and cross-slide against shoulders of the workpiece
   for (const [part, halfW, innerR, cx] of parts) {
-    if (part === 'tool') continue;
     const local = cx - CHUCK_FACE_X;
     if (maxRadiusBetween(local - halfW, local + halfW) > innerR + 0.03) {
       return hit('shoulder', part, 'TOOLPOST ↔ SHOULDER', `The ${part} ran into the workpiece. Take shallower steps.`, matSteel);
@@ -209,6 +307,36 @@ export function getCollision(pose) {
     return hit('contact', 'tool', 'NON-SPINNING CONTACT', 'Spindle is stopped! Start spindle before feeding tool.', matAnodized);
   }
   return null;
+}
+
+/**
+ * Swivels toward `deg` one degree at a time and stops before the tool, post or
+ * compound would end up inside something. Returns the angle reached.
+ */
+export function setCompoundAngle(deg) {
+  const pose = readPose();
+  const step = Math.sign(deg - state.compoundAngle);
+  // A machine already in contact (stopped mid-cut, say) must not lock the swivel
+  const alreadyHit = !!getCollision(pose);
+  const alreadyIn = toolOverlapsStock(pose, 0.01);
+  while (state.compoundAngle !== deg) {
+    const previous = state.compoundAngle;
+    state.compoundAngle = Math.abs(deg - previous) <= 1 ? deg : previous + step;
+    if (!state.collisionEnabled || state.carvingMode !== 'mounted') continue;
+    const clash = (!alreadyHit && getCollision(pose)) ||
+      (!alreadyIn && toolOverlapsStock(pose, 0.01) && {
+        kind: 'contact', part: 'tool', title: 'SWIVEL BLOCKED',
+        msg: 'The tool would swing into the work. Back off first.', mat: matSteel
+      });
+    if (clash) {
+      state.compoundAngle = previous;
+      // Nothing moved, so report it without latching a halt on the machine
+      events.notify(`Swivel blocked: ${clash.msg}`);
+      break;
+    }
+  }
+  resetCutSweep();
+  return state.compoundAngle;
 }
 
 let collisionKind = null;
@@ -322,7 +450,7 @@ export function resolvePose(start) {
     else if (c.kind === 'contact') moved = retract();
     else if (c.kind === 'bore') moved = right();
     else if (c.kind === 'tailstock') moved = retract() || left() || openTailstock();
-    else if (c.kind === 'rest') moved = right();
+    else if (c.kind === 'rest' || c.kind === 'headstock') moved = right() || retract();
     else moved = retract() || right();
     if (!moved) break;
   }

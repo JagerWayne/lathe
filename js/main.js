@@ -12,6 +12,7 @@ import { history } from './sim/history.js';
 import { currentScore } from './project/blueprint.js';
 import { stlBuffer, projectText } from './project/files.js';
 import './ui/sheet.js';
+import { applyPreset, refitOnResize } from './scene/fit.js';
 import { initPanels } from './ui/panels.js';
 import { updateScore, loadProjectText } from './ui/project.js';
 import { updateHud } from './ui/hud.js';
@@ -55,6 +56,7 @@ function handleResize() {
   camera.updateProjectionMatrix();
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, CONFIG.appearance.scene.maxPixelRatio));
   renderer.setSize(w, h, false);
+  refitOnResize();
 }
 window.addEventListener('resize', handleResize);
 window.addEventListener('orientationchange', () => setTimeout(handleResize, 120));
@@ -88,4 +90,7 @@ function animate(now) {
   }
 }
 
+// Frame the start view once the parts are in their places
+updateMachineTransforms(0);
+applyPreset(CONFIG.view.camera.startPreset);
 requestAnimationFrame(animate);

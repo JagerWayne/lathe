@@ -2,10 +2,24 @@
   "_about": "Cameras, camera presets and the top-down picture-in-picture (PiP).",
   "camera": { "fov": 40, "near": 0.2, "far": 350, "minDistance": 12, "maxDistance": 120, "maxPolarAngleDeg": 88.2, "damping": 0.08, "startPreset": "iso" },
   "presets": {
-    "iso":   { "label": "Iso",   "position": [16, 30, 44], "target": [0, 11, 0] },
-    "front": { "label": "Front", "position": [0, 16, 48],  "target": [0, 11, 0] },
+    "iso":   { "fit": true, "portraitSearch": true, "label": "Iso",   "position": [16, 30, 44], "target": [0, 11, 0] },
+    "front": { "fit": true, "label": "Front", "position": [0, 16, 48],  "target": [0, 11, 0] },
     "chuck": { "label": "Chuck", "position": [8, 20, 22],  "target": [-9, 12, 0] },
-    "reset": { "label": "Reset", "position": [16, 30, 44], "target": [0, 11, 0] }
+    "reset": { "fit": true, "portraitSearch": true, "label": "Reset", "position": [16, 30, 44], "target": [0, 11, 0] }
+  },
+  "fit": {
+    "_about": "Presets with fit: true frame the whole lathe in the space between top bar and bottom sheet. On upright screens, presets with portraitSearch pick the azimuth/elevation (degrees, 0 = front, + = from the tailstock end) that shows it largest.",
+    "portrait": { "azimuthDeg": [44, 68], "elevationDeg": [32, 48], "stepDeg": 4 },
+    "marginPx": 6,
+    "maxHeight": 25,
+    "minHeightFraction": 0.3,
+    "wideOverlayFraction": 0.6,
+    "sidePanelFraction": 0.25,
+    "searchMaxDistance": 600,
+    "referenceDistance": 55,
+    "maxDistanceFactor": 1.4,
+    "farPadding": 220,
+    "untouchedTolerance": 0.5
   },
   "pip": {
     "cameraHeight": 38, "clipAboveY": 20.5, "focusZ": 2.0, "halfHeight": 7.5, "splitHalfHeight": 9.5,

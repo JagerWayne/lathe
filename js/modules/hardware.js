@@ -21,7 +21,7 @@ const DEG = Math.PI / 180;
  *   external: offset >= 0, cut radius = tipRadius + offset; Infinity outside the tool
  *   internal: offset <= 0, bore radius = tipRadius + offset; -Infinity outside the tool
  */
-function makeProfile(outline, extra = {}) {
+export function makeProfile(outline, extra = {}) {
   const xs = outline.map((p) => p[0]);
   const xMin = Math.min(...xs);
   const xMax = Math.max(...xs);
@@ -325,7 +325,8 @@ export function createHardware(config, { materials = {} } = {}) {
       }
       case 'blade':
         hwExtrude(g, mat('hss'), shape.outline, def.bladeHeight);
-        shankBlock(def.holder);
+        // no wider than the blade, so it can follow it into the groove
+        shankBlock({ ...def.holder, width: Math.min(def.holder.width, shape.profile.widthMm / 10) });
         break;
       case 'ground':
         hwExtrude(g, mat('hss'), shape.outline, def.bladeHeight);
@@ -373,6 +374,36 @@ export function createHardware(config, { materials = {} } = {}) {
     }
     Object.assign(g.userData, shape);
     return g;
+  }
+
+  /**
+   * Solid parts of a mounted tool beyond its outline, as [x0, x1, z0, z1] in cm from
+   * the tip: holder blocks and the extension that reaches a post set further back.
+   */
+  function getMountedToolBody(key, opts = {}) {
+    const shape = getMountedToolShape(key, opts);
+    const { def } = mountedDef(key);
+    const boxes = [];
+    const centred = (x, w, z0, z1) => boxes.push([x - w / 2, x + w / 2, z0, z1]);
+    const bladeW = shape.profile.widthMm / 10;
+    if (def.model === 'blade') centred(0, Math.min(def.holder.width, bladeW), def.holder.from, def.holder.to);
+    if (def.model === 'ground' || def.model === 'threadExternal') centred(0, def.shank.width, def.shank.from, def.shank.to);
+    if (def.model === 'knurl') centred(0, 1.2, 0.5, 4.4);
+    if (def.model === 'bar') {
+      const xEnd = shape.profile.xMax / 10;
+      const ends = shape.outline.filter(([x]) => Math.abs(x - shape.profile.xMax) < 1e-6).map((p) => p[1] / 10);
+      boxes.push([xEnd, xEnd + 0.9, (ends[0] + ends[1]) / 2 - 0.3, def.holderReach]);
+    }
+    let extension = null;
+    const reach = def.reachCm ?? opts.setback;
+    const extra = reach - opts.setback;
+    if (extra > 0) {
+      const narrow = def.model === 'blade' ? Math.min(0.85, bladeW) : 0.85;
+      extension = def.extension ?? { x: def.internal ? def.postOffsetCm ?? 0 : 0, width: def.internal ? 0.9 : narrow };
+      extension = { ...extension, z0: 4.4, z1: 4.4 + extra };
+      centred(extension.x, extension.width, extension.z0, extension.z1);
+    }
+    return { boxes, extension };
   }
 
   /* ---------------------------------------------------------------- manual woodturning tools */
@@ -513,14 +544,24 @@ export function createHardware(config, { materials = {} } = {}) {
     hwCyl(base, steel, 'x', 0.16, 0.16, 1.8, 1.8, bed + 1.8, 0, 10);
     hwMesh(base, new THREE.SphereGeometry(0.35, 12, 10), mat('yellow'), 2.8, bed + 1.8, 0);
     const arm = hwBox(g, iron, 2.4, 0.9, 1, 0, bed + 0.5, 0);
-    hwBox(g, iron, 3.4, 0.9, 3.6, 0, bed + 0.45, c.railZ);           // clamp foot on the front rail
-    hwCyl(g, steel, 'y', 0.4, 0.4, 0.8, 0, bed + 1.2, c.railZ, 6);
+    const footZ = c.railZ + c.foot.offsetZ; // kept outboard of Ø150 stock
+    const foot = hwBox(g, iron, 3.4, 0.9, c.foot.depth, 0, bed + 0.45, footZ); // clamp foot on the front rail
+    const nut = hwCyl(g, steel, 'y', 0.4, 0.4, 0.8, 0, bed + 1.2, footZ, 6);
+    const [barMesh, web] = top.children;
 
     g.userData.topY = topY;
-    g.userData.update = (toolX, stockRadius) => {
+    /** xMin..xMax: room along the bed (chuck, steady rest) the rest must stay inside. */
+    g.userData.update = (toolX, stockRadius, xMin = -Infinity, xMax = Infinity) => {
       const barZ = stockRadius + c.gap + br;
       const postZ = barZ + 0.45;
-      g.position.x = toolX;
+      const length = THREE.MathUtils.clamp(xMax - xMin, 1, c.length);
+      const barX = Math.max(xMin + length / 2, Math.min(toolX, xMax - length / 2));
+      // boss and foot need 1.7 cm on the left and 3.2 cm (lock lever) on the right
+      const postX = Math.max(xMin + 1.7, Math.min(barX, xMax - 3.2));
+      g.position.x = barX;
+      barMesh.scale.x = web.scale.x = length / c.length;
+      for (const m of [top.children[2], top.children[3], base, arm, foot, nut]) m.userData.x0 ??= m.position.x;
+      for (const m of [top.children[2], top.children[3], base, arm, foot, nut]) m.position.x = m.userData.x0 + postX - barX;
       top.position.z = barZ;
       base.position.z = postZ;
       // arm reaches from under the post back to the clamp foot on the rail
@@ -785,21 +826,25 @@ export function createHardware(config, { materials = {} } = {}) {
     const R = c.discRadius;
     const disc = hwCyl(g, dark, 'y', R, R, 0.14, 0, 0.07, 0, 48);
     disc.material = [dark, scaleMat, dark];
-    for (const s of [-1, 1]) hwBox(g, mat('red'), 0.45, 0.06, 0.09, s * (R + 0.2), 0.14, 0);
+    for (const s of [-1, 1]) hwBox(g, mat('red'), 0.45, 0.06, 0.09, s * (R - 0.1), 0.14, 0);
 
     const top = new THREE.Group();
     g.add(top);
     const [w, h, d] = c.slide;
+    // At 0° the slide lies along the bed with its handle toward the tailstock
+    const slide = new THREE.Group();
+    slide.rotation.y = c.slideRestDeg * DEG;
+    top.add(slide);
     hwCyl(top, mat('yellow'), 'y', R - 1.0, R - 1.0, 0.14, 0, 0.21, 0, 36);
-    hwBox(top, mat('yellow'), w, h, d, 0, 0.2, 0);
-    hwBox(top, dark, w / 2, 0.1, d + 0.1, 0, 0.32, 0);
-    hwBox(top, mat('red'), 0.1, 0.06, 0.8, w / 2 + 0.15, 0.17, 0);
-    hwCyl(top, mat('steel'), 'z', 0.2, 0.2, 1.4, 0, 0.3, d / 2 + 0.6, 10);
+    hwBox(slide, mat('yellow'), w, h, d, 0, 0.2, 0);
+    hwBox(slide, dark, w / 2, 0.1, d + 0.1, 0, 0.32, 0);
+    hwBox(top, mat('red'), 0.1, 0.06, 0.8, w / 2 + 0.15, 0.17, 0); // index mark stays on the scale side
+    hwCyl(slide, mat('steel'), 'z', 0.2, 0.2, 0.8, 0, 0.3, d / 2 + 0.3, 10);
     const collar = createMicrometerCollar(c.collar);
-    collar.position.set(0, 0.3, d / 2 + 0.45);
-    top.add(collar);
-    hwCyl(top, mat('black'), 'z', 0.65, 0.65, 0.35, 0, 0.3, d / 2 + 1.2, 20);
-    hwCyl(top, mat('steel'), 'z', 0.14, 0.14, 0.7, 0, 0.75, d / 2 + 1.7, 8);
+    collar.position.set(0, 0.3, d / 2 + 0.25);
+    slide.add(collar);
+    hwCyl(slide, mat('black'), 'z', 0.65, 0.65, 0.35, 0, 0.3, d / 2 + 0.65, 20);
+    hwCyl(slide, mat('steel'), 'z', 0.14, 0.14, 0.3, 0, 0.75, d / 2 + 0.75, 8);
 
     g.userData = {
       angle: 0,
@@ -823,6 +868,14 @@ export function createHardware(config, { materials = {} } = {}) {
     const curve = new THREE.CatmullRomCurve3(c.path.map((p) => new THREE.Vector3(...p)));
     const [bx, by, bz] = c.path[0];
     hwBox(g, mat('black'), 1.2, 0.8, 1.2, bx, by - 0.1, bz);
+    // Bracket: straight legs from the cross slide out to the hose base
+    for (let i = 1; i < c.bracket.length; i++) {
+      const a = new THREE.Vector3(...c.bracket[i - 1]);
+      const b = new THREE.Vector3(...c.bracket[i]);
+      const leg = hwBox(g, mat('black'), 0.4, 0.4, a.distanceTo(b) + 0.4, 0, 0, 0);
+      leg.position.copy(a).add(b).multiplyScalar(0.5);
+      leg.lookAt(b.clone().add(g.position));
+    }
     const up = new THREE.Vector3(0, 1, 0);
     for (let i = 0; i < c.segments; i++) {
       const t = i / (c.segments - 1);
@@ -1063,7 +1116,7 @@ export function createHardware(config, { materials = {} } = {}) {
     mountedToolKeys: Object.keys(config.mountedTools),
     manualToolKeys: Object.keys(config.manualTools),
     drillKeys: Object.keys(config.tailstockTools),
-    getMountedToolShape, getManualToolShape, getDrillShape,
+    getMountedToolShape, getMountedToolBody, getManualToolShape, getDrillShape,
     createMountedTool, createManualTool, createDrillChuck,
     createToolRest, createChuckGuard, createControlPanel,
     createMicrometerCollar, createApronHandwheel, createCompoundRest, createCoolantHose,

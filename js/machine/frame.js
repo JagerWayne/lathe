@@ -61,8 +61,8 @@ export const bedLeadscrew = addMesh(
   2, 4.4, 8.6, 0, 0, Math.PI / 2
 );
 // Leadscrew bearing blocks
-addMesh(bedGroup, new THREE.BoxGeometry(1.4, 2.0, 1.6), matAnodized, -18.5, 4.4, 8.6);
-addMesh(bedGroup, new THREE.BoxGeometry(1.4, 2.0, 1.6), matAnodized, 23.0, 4.4, 8.6);
+addMesh(bedGroup, new THREE.BoxGeometry(1.4, 1.0, 1.6), matAnodized, -18.5, 4.4, 8.6);
+addMesh(bedGroup, new THREE.BoxGeometry(1.4, 1.0, 1.6), matAnodized, 23.0, 4.4, 8.6);
 
 // --- 4B. HEADSTOCK (Left): 16 cm x 16 cm x 18 cm ---
 const headstockGroup = new THREE.Group();
@@ -93,8 +93,9 @@ beltMesh.scale.set(1, 1.01, 1.02);
 
 // Yellow accent side plate & rear raised spine
 addMesh(headstockGroup, new THREE.BoxGeometry(15.6, 1.2, 16.4), matYellow, 0, 0.6, 0);
-addMesh(headstockGroup, new THREE.BoxGeometry(12, 5.2, 3.6), matRed, 11, 2.6, -5.6);
-addMesh(headstockGroup, new THREE.BoxGeometry(12, 0.6, 3.8), matYellow, 11, 5.4, -5.6);
+// The spine stays low and to the rear, outside the swing of Ø150 stock
+addMesh(headstockGroup, new THREE.BoxGeometry(9.4, 1.6, 1.6), matRed, 9.7, 0.8, -7.2);
+addMesh(headstockGroup, new THREE.BoxGeometry(9.4, 0.3, 1.6), matYellow, 9.7, 1.75, -7.2);
 
 // Top 4 hex bolts on headstock
 const topBoltGeo = new THREE.CylinderGeometry(0.55, 0.55, 1.1, 6);

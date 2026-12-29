@@ -4,7 +4,7 @@ import { CONFIG } from '../config.js';
 import { state, stock, dro } from '../state.js';
 import { CHUCK_FACE_X } from '../constants.js';
 import { events } from '../events.js';
-import { camera, controls } from '../scene/renderer.js';
+import { applyPreset } from '../scene/fit.js';
 import { updateBlankPreview } from '../scene/preview.js';
 import { setWorkLight } from '../machine/lamp.js';
 import { updateChuckJaws } from '../machine/spindle.js';
@@ -16,7 +16,7 @@ import { buildWorkpieceMesh, setStockMaterial, markWorkpieceDirty, flushWorkpiec
 import { clearPieces } from '../workpiece/offcuts.js';
 import { toolDefinition, selectedSize } from '../sim/tools.js';
 import {
-  readPose, resolvePose, teleportTo, enforceCollisions, clearCollisionToast, backOff, retractClear
+  readPose, resolvePose, teleportTo, enforceCollisions, clearCollisionToast, backOff, setCompoundAngle, retractClear
 } from '../sim/collision.js';
 import { resetCutSweep, cancelManualSweep } from '../sim/cutting.js';
 import { stopFeed } from '../sim/feed.js';
@@ -186,6 +186,7 @@ export function setChuckType(type) {
   state.chuckType = type;
   updateChuckJaws();
   buildChuckChips();
+  retractClear();   // the new holder may reach where the tool is parked
   if (state.carvingMode === 'manual') setChiselTarget(state.manualWorldX, state.manualWorldZ);
   return true;
 }
@@ -346,7 +347,7 @@ on('btn-halfnut', () => {
 });
 
 on('rng-compound', () => {
-  state.compoundAngle = Number($('rng-compound').value);
+  $('rng-compound').value = setCompoundAngle(Number($('rng-compound').value));
   $('val-compound').textContent = `${state.compoundAngle}°`;
 }, 'input');
 for (const b of document.querySelectorAll('[data-compound]')) {
@@ -487,12 +488,7 @@ on('btn-pip-cycle', () => {
 });
 for (const b of document.querySelectorAll('[data-pip]')) b.addEventListener('click', () => setPiPMode(b.dataset.pip));
 for (const b of document.querySelectorAll('[data-cam]')) {
-  b.addEventListener('click', () => {
-    const preset = view.presets[b.dataset.cam];
-    camera.position.fromArray(preset.position);
-    controls.target.fromArray(preset.target);
-    controls.update();
-  });
+  b.addEventListener('click', () => applyPreset(b.dataset.cam));
 }
 
 // ---- Undo / redo ------------------------------------------------------------------

@@ -81,7 +81,8 @@
       "screw": [0.3, 0.38],
       "shankThickness": 0.8,
       "finish": 0.35,
-      "reachCm": 5.2
+      "reachCm": 5.2,
+      "extension": {"x": 0.46, "width": 0.68}
     },
     "parting": {
       "name": "Parting Blade",
@@ -347,14 +348,14 @@
     }
   },
   "drillChuck": {"bodyRadius": 1.45, "keyRingRadius": 1.55, "arborLength": 0.6, "frontX": -3.0, "teeth": 24},
-  "toolRest": {"length": 8, "gap": 0.35, "barRadius": 0.28, "belowCenter": 0.7, "railZ": 6.4, "bedTopY": 6},
+  "toolRest": {"length": 8, "gap": 0.35, "barRadius": 0.28, "belowCenter": 0.7, "railZ": 6.4, "bedTopY": 6, "foot": {"depth": 2.2, "offsetZ": 0.7}},
   "chuckGuard": {
     "radius": 8.2,
-    "startAngle": 5,
+    "startAngle": 20,
     "endAngle": 112,
     "openAngle": -105,
     "fromX": -13.0,
-    "toX": -8.0,
+    "toX": -8.4,
     "bracketX": -13.45,
     "speed": 9
   },
@@ -388,19 +389,23 @@
     "position": [0, 10.75, 2.8],
     "minAngle": -45,
     "maxAngle": 45,
-    "discRadius": 1.7,
-    "slide": [2.2, 0.3, 3.4],
+    "discRadius": 1.4,
+    "slide": [2.2, 0.3, 2.6],
+    "slideRestDeg": 90,
     "collar": {"radius": 0.45, "thickness": 0.35, "divisions": 25}
   },
   "coolant": {
+    "_about": "Cm, relative to the cross slide: +x tailstock side, z from the tool tip. Keep the hose high (or far out in z) so it clears Ø150 stock.",
     "path": [
-      [-2.6, 10.7, 4.4],
-      [-3.8, 12.6, 3.6],
-      [-3.7, 14.6, 2.2],
-      [-2.4, 14.9, 1.1],
-      [-1.3, 14.0, 0.6]
+      [3.0, 11.3, 8.4],
+      [3.2, 14.5, 8.4],
+      [3.3, 19.5, 6.4],
+      [3.0, 22.6, 3.4],
+      [2.3, 22.6, 1.6],
+      [1.7, 21.2, 0.9]
     ],
-    "segments": 18,
+    "bracket": [[1.6, 9.8, 5.2], [1.6, 9.8, 8.4], [3.0, 11.0, 8.4]],
+    "segments": 34,
     "segmentRadius": 0.36,
     "accentEvery": 6,
     "mist": {"count": 90, "color": "#bfe9ff", "opacity": 0.5, "dropRadius": 0.07, "speed": 2.2, "spread": 0.55}
@@ -426,7 +431,7 @@
       "slots": 8
     },
     "spurDrive": {"bodyRadius": 1.4, "prongs": 4, "prongRadius": 0.85, "fullSizeStockRadius": 1.6, "minScale": 0.4},
-    "faceplateScrews": {"count": 4, "minCircle": 2.4, "maxCircle": 3.6, "circleRatio": 0.75, "headRadius": 0.38},
+    "faceplateScrews": {"count": 4, "minCircle": 0.6, "maxCircle": 3.6, "circleRatio": 0.75, "headRadius": 0.38},
     "steadyRest": {
       "ringRadius": 9.4,
       "ringTube": 0.45,

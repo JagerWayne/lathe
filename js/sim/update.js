@@ -6,7 +6,7 @@ import { matAnodized } from '../scene/surfaces.js';
 import { bedLeadscrew } from '../machine/frame.js';
 import { spindleGroup } from '../machine/spindle.js';
 import {
-  carriageGroup, crossSlideGroup, crossLeadscrew, crossWheel, crossCollar, apron, compound, coolantHose
+  carriageGroup, crossSlideGroup, crossLeadscrew, crossWheel, crossCollar, apron, coolantHose, applySwivel
 } from '../machine/carriage.js';
 import { liveCenter, getDrill, getTailTipWorldX, updateTailstock } from '../machine/tailstock.js';
 import { manualToolGroup, getChiselModel } from '../machine/chisel.js';
@@ -21,6 +21,8 @@ import { updateCutting } from './cutting.js';
 import { updateFeed, stopFeed } from './feed.js';
 import { updateLoad, loadSag } from './load.js';
 import { chips } from './chips.js';
+import { getMountedToolSpec } from './tools.js';
+import { setChiselTarget } from '../input/carve.js';
 
 const { spindle } = CONFIG.physics;
 
@@ -61,7 +63,10 @@ export function updateMachineTransforms(dt) {
   const mounted = state.carvingMode === 'mounted';
   const { handwheels } = CONFIG.ui;
   carriageGroup.visible = mounted;
-  carriageGroup.position.x = getToolWorldX();
+  // The saddle sits under the tool post, which a boring bar holds off to one side
+  const { postOffset } = getMountedToolSpec();
+  carriageGroup.position.x = getToolWorldX() + postOffset;
+  crossSlideGroup.position.x = -postOffset;
   crossSlideGroup.position.z = state.carriageZ;
   bedLeadscrew.rotation.x = state.carriageX * Math.PI * 2 / handwheels.carriageCmPerRev;
   const crossAngle = -state.carriageZ * Math.PI * 2 / handwheels.crossCmPerRev;
@@ -69,11 +74,13 @@ export function updateMachineTransforms(dt) {
   crossWheel.rotation.z = crossAngle;
   crossCollar.userData.spin(crossAngle);
   apron.userData.setTravel(state.carriageX);
-  compound.userData.setAngle(state.compoundAngle);
+  applySwivel();
   coolantHose.userData.update(dt);
 
   manualToolGroup.visible = !mounted;
   if (!mounted) {
+    // Chuck, steady rest or chisel width may have changed since the last move
+    setChiselTarget(state.manualWorldX, state.manualWorldZ);
     const z = state.manualWorldZ;
     manualToolGroup.position.set(state.manualWorldX, SPINDLE_Y, z);
     // Lay the blade down onto the tool rest
