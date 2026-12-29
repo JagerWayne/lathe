@@ -352,8 +352,11 @@ on('rng-compound', () => {
 }, 'input');
 for (const b of document.querySelectorAll('[data-compound]')) {
   b.addEventListener('click', () => {
-    const d = (Number(b.dataset.compound) * ui.jogStepMm) / 10;
     const a = THREE.MathUtils.degToRad(state.compoundAngle);
+    // "Feed in" (-1) goes along the slide in whichever direction approaches the work.
+    // At 0 deg the slide lies along the bed, so it goes toward the headstock.
+    const flip = state.compoundAngle > 0 ? -1 : 1;
+    const d = (flip * Number(b.dataset.compound) * ui.jogStepMm) / 10;
     nudge('carriageX', d * Math.cos(a));
     nudge('carriageZ', -d * Math.sin(a));
   });
