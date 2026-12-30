@@ -32,11 +32,11 @@
     "_about": "Powered cutters on the tool post. sizes and discDia in mm; flute length = clamp(dia * fluteDias, fluteMinMm, fluteMaxMm); motor boxes in cm.",
     "fluteDias": 3, "fluteMinMm": 16, "fluteMaxMm": 30, "drillPointDeg": 118, "teeth": 4,
     "motor": {"radius": 0.9, "length": 2.2},
-    "endRadial": {"name": "Radial End Mill", "kind": "radial", "sizes": [3, 4, 6, 8, 10, 16, 20], "defaultSize": 6},
-    "endAxial": {"name": "Axial End Mill", "kind": "axial", "sizes": [3, 4, 6, 8, 10], "defaultSize": 6},
-    "drillRadial": {"name": "Radial Drill", "kind": "radial", "drill": true, "sizes": [2, 3, 4, 5, 6, 8], "defaultSize": 4},
-    "drillAxial": {"name": "Axial Drill", "kind": "axial", "drill": true, "sizes": [2, 3, 4, 5, 6, 8], "defaultSize": 4},
-    "gear": {"name": "Gear Cutter", "kind": "gear", "modules": [0.5, 1, 1.5, 2], "defaultSize": {"module": 1, "number": 3}}
+    "endRadial": {"name": "Radial End Mill", "use": "Mills flats and slots in the side of the bar. Feed in toward the centre.", "kind": "radial", "sizes": [3, 4, 6, 8, 10, 16, 20], "defaultSize": 6},
+    "endAxial": {"name": "Axial End Mill", "use": "Mills the end of the bar, cutter in line with it. Feed in along the axis.", "kind": "axial", "sizes": [3, 4, 6, 8, 10], "defaultSize": 6},
+    "drillRadial": {"name": "Radial Drill", "use": "Drills a hole across the side of the bar. Feed straight in.", "kind": "radial", "drill": true, "sizes": [2, 3, 4, 5, 6, 8], "defaultSize": 4},
+    "drillAxial": {"name": "Axial Drill", "use": "Drills a hole in the end of the bar. Feed straight in, along the axis.", "kind": "axial", "drill": true, "sizes": [2, 3, 4, 5, 6, 8], "defaultSize": 4},
+    "gear": {"name": "Gear Cutter", "use": "Cuts one tooth gap at a time. Feed in to depth, then divide for the next.", "kind": "gear", "modules": [0.5, 1, 1.5, 2], "defaultSize": {"module": 1, "number": 3}}
   },
   "mountedTools": {
     "turnRH": {
@@ -356,6 +356,7 @@
   "tailstockTools": {
     "center": {
       "name": "Center Drill",
+      "use": "Starts a centre hole in the end of the bar. Feed straight in, slowly.",
       "diaMm": 6.3,
       "minDiaMm": 2,
       "maxDiaMm": 10,
@@ -367,6 +368,7 @@
     },
     "twist": {
       "name": "Twist Drill",
+      "use": "Drills a hole in the end. Feed straight in, slowly, and clear the chips.",
       "diaMm": 8,
       "minDiaMm": 3,
       "maxDiaMm": 16,
@@ -377,6 +379,7 @@
     },
     "forstner": {
       "name": "Forstner Bit",
+      "use": "Makes a flat-bottomed hole. Feed straight in, gently.",
       "diaMm": 25,
       "minDiaMm": 10,
       "maxDiaMm": 40,

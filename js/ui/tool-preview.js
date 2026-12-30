@@ -101,10 +101,12 @@ const canvas = document.createElement('canvas');
 canvas.setAttribute('role', 'img');
 const caption = document.createElement('div');
 caption.className = 'tp-caption';
+const useLine = document.createElement('div');   // what the tool is for, and which way to feed
+useLine.className = 'tp-use';
 const dimLine = document.createElement('div');
 dimLine.className = 'tp-dims';
 stage.append(canvas);
-previewElement.append(caption, stage, dimLine);
+previewElement.append(caption, useLine, stage, dimLine);
 export const previewStage = stage;
 
 let view = null;                               // scene and camera, made on first use
@@ -131,9 +133,11 @@ function drop() {
   current = null;
 }
 
-/** Shows the tool described by `spec` ({kind, ...}); name is the caption. */
-export function showPreview(spec, name) {
+/** Shows the tool described by `spec` ({kind, ...}); name is the caption, use one line about it. */
+export function showPreview(spec, name, use = '') {
   caption.textContent = name;
+  useLine.textContent = use;
+  useLine.hidden = !use;
   canvas.setAttribute('aria-label', `3D view of ${name}`);
   const id = JSON.stringify(spec);
   if (current?.id === id) return;
