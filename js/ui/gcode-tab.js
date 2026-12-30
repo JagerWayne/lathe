@@ -103,6 +103,9 @@ async function replaceProgram(text, message, { freshBlank = false, sample = fals
   open(text, message, freshBlank);
 }
 
+/** A program the milling card wrote: it is kept like a sample, so the user's own program stays backed up. */
+export const loadWrittenProgram = (text, message) => replaceProgram(text, message, { sample: true });
+
 function open(text, message, freshBlank = false) {
   if (isBusy()) return notify('Press Reset first');
   editor.replace(text.replace(/\r\n?/g, '\n'));

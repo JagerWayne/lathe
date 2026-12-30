@@ -1047,6 +1047,9 @@ body.splash > *:not(#viewport):not(#splash):not(#webgl-fallback):not(#startup-er
 .mill-steps { margin: 10px 0 0; padding-left: 20px; font-size: 12px; line-height: 1.5; }
 .mill-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; color: #fbbf24; }
 .mill-bar[hidden] { display: none; }
+.mill-step { display: block; width: 100%; min-height: 32px; padding: 4px 6px; margin: 0; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.mill-step.current { background: rgba(103, 232, 249, 0.14); font-weight: 800; }
+.mill-step.done { text-decoration: line-through; opacity: 0.55; }
 .name-field { display: block; margin: 0 0 14px; text-align: left; font-size: 12px; color: var(--text-dim); }
 .name-field > span:last-child { display: flex; align-items: center; gap: 6px; margin-top: 4px; }
 .name-field input {

@@ -54,12 +54,12 @@
       'config/materials.json', 'config/physics.json', 'config/tools.json', 'config/ui.json',
       'config/version.json', 'config/view.json', 'js/config.js', 'js/constants.js', 'js/events.js',
       'js/gcode/alarms.js', 'js/gcode/arcs.js', 'js/gcode/cycles.js', 'js/gcode/interpreter.js',
-      'js/gcode/lexer.js', 'js/gcode/milling.js', 'js/gcode/parser.js', 'js/input/carve.js', 'js/input/handwheels.js',
+      'js/gcode/lexer.js', 'js/gcode/mill-program.js', 'js/gcode/milling.js', 'js/gcode/parser.js', 'js/input/carve.js', 'js/input/handwheels.js',
       'js/input/keyboard.js', 'js/input/measure.js', 'js/kit.js', 'js/machine/carriage.js',
       'js/machine/batch.js', 'js/machine/chisel.js', 'js/machine/extras.js', 'js/machine/frame.js', 'js/machine/lamp.js',
       'js/machine/parts.js', 'js/machine/spindle.js', 'js/machine/tailstock.js', 'js/main.js',
       'js/modules/audio.js', 'js/modules/blueprints.js', 'js/modules/cutters.js', 'js/modules/export.js',
-      'js/modules/hardware.js', 'js/modules/lesson.js', 'js/modules/materials.js', 'js/project/blueprint.js',
+      'js/modules/hardware.js', 'js/modules/lesson.js', 'js/modules/materials.js', 'js/modules/mill-steps.js', 'js/project/blueprint.js',
       'js/project/files.js', 'js/project/keep.js', 'js/project/part-save.js', 'js/project/program-files.js', 'js/scene/fit.js',
       'js/scene/preview.js', 'js/scene/quality.js', 'js/scene/renderer.js', 'js/scene/surfaces.js', 'js/scene/toolpath.js',
       'js/sim/chips.js', 'js/sim/collision.js', 'js/sim/cutting.js', 'js/sim/executor.js',
@@ -369,9 +369,14 @@
           </div>
           <div class="mill-result" id="flat-result"></div>
           <ol class="mill-steps" id="flat-steps"></ol>
+          <div class="hint" id="flat-count" hidden></div>
+          <div class="mill-inputs">
+            <label>Length mm<input type="number" id="flat-length" inputmode="decimal" min="1" step="0.5" value="12" /></label>
+          </div>
           <div class="row">
             <button class="btn primary" id="flat-cutter">Use end mill</button>
             <button class="btn" id="flat-divide">Set divide</button>
+            <button class="btn" id="flat-program">Write program</button>
           </div>
 
           <div class="card-title"><span>Spur gear</span></div>
@@ -385,9 +390,14 @@
           </div>
           <div class="mill-result" id="gear-result"></div>
           <ol class="mill-steps" id="gear-steps"></ol>
+          <div class="hint" id="gear-count" hidden></div>
+          <div class="mill-inputs">
+            <label>Face width mm<input type="number" id="gear-width" inputmode="decimal" min="1" step="0.5" value="12" /></label>
+          </div>
           <div class="row">
             <button class="btn primary" id="gear-cutter">Use gear cutter</button>
             <button class="btn" id="gear-divide">Set divide</button>
+            <button class="btn" id="gear-program">Write program</button>
           </div>
           <div class="hint" id="gear-hand"></div>
         </details>
