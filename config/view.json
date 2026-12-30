@@ -1,6 +1,7 @@
 {
   "_about": "Cameras, camera presets and the top-down picture-in-picture (PiP).",
   "camera": { "fov": 40, "near": 0.2, "far": 350, "minDistance": 12, "maxDistance": 120, "maxPolarAngleDeg": 88.2, "damping": 0.08, "startPreset": "iso" },
+  "workFocus": { "_about": "Run view: on Cycle Start the camera moves in on the tool tip, at this distance (cm), keeping its angle. start = on when the page loads; the Zoom to cut button turns it off.", "start": true, "distance": 30 },
   "graphics": {
     "_about": "Graphics setting in the View tab. pixelRatio caps the screen's own; shadowSize 0 = no shadows; shadowEvery and pipEvery redraw shadows and the top view every so many frames; samples = smoothing of the top view below full rate; milledAngles = angles a milled surface is drawn with (the cut is the same). Auto walks the levels: a second or so slower than slowMs steps down, several windows faster than goodMs step back up.",
     "default": "auto",

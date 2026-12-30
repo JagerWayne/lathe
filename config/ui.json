@@ -138,6 +138,7 @@
   "microStepMm": 0.05,
   "holdRepeatMs": 120,
   "undoLimit": 40,
+  "keepAwake": true,
   "undoStrokeGapMs": 700,
   "handwheels": {
     "_about": "Travel in cm for one full turn when dragging a 3D handwheel.",

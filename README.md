@@ -66,6 +66,12 @@ Supported (Fanuc, G-code system A):
 - Cycles: G90, G92, G94, G70, G71, G72, G75, G76, G80
 - M00-M05, M08, M09, M30, M41, M42, and T words (T0101 = station 1, offset 1)
 
+On a phone the **Run view** strip has 1×, 5× and Max speeds, a progress bar with
+time left, and **Zoom to cut** (on by default: Cycle Start moves the camera to the
+tool; turn it off to keep your view). When the program ends, a card shows the time,
+the parts cut off, **Save STL** (the last part cut off) and **Run again**. The screen
+stays awake while a program runs (`config/ui.json` "keepAwake"; browsers may refuse).
+
 Other codes are rejected with an error. There are no subprograms or macros, no
 `,C`/`,R` chamfer words, and **no nose radius compensation** (G41/G42): the path
 is not corrected for the tool tip, so tapers and arcs can differ from a real part.
@@ -91,7 +97,8 @@ notes and are ignored. 1 unit = 1 cm unless a key says otherwise.
 | `config/blueprints.json` | Challenge target profiles, tolerance and holding allowance |
 | `config/appearance.json` | UI theme, scene, lights, surface colors of the machine, ghost overlays |
 | `config/view.json` | Camera, camera presets, top-down PiP |
-| `config/gcode.json` | G-code simulator: speeds, travel limits, default tool table and work offsets, samples |
+| `config/gcode.json` | G-code simulator: speeds, run-view speed buttons, travel limits, default tool table and work offsets, samples |
+| `config/view.json` (`workFocus`) | Run view camera: start on or off, distance to the tool |
 | `config/version.json` | Version shown on the welcome screen |
 
 For parts shared by the machine and the add-on hardware (red, yellow, steel and
