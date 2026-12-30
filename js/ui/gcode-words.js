@@ -31,3 +31,17 @@ export function meaning(word) {
   if (letter === 'T' && m[2].length >= 3) return `T${m[2]}: station ${Math.floor(value / 100)}, offset ${value % 100}`;
   return LETTERS[letter] ? `${letter}${m[2]}: ${LETTERS[letter]}` : `${letter}: not supported`;
 }
+
+// ---- Run state texts (pure, so the tests can read them) ----
+
+/** Why Start is off in this state, from config/gcode.json "texts"; '' when Start is on. */
+export function startWhy(state, texts) {
+  return ['idle', 'alarm', 'stopped', 'running'].includes(state) ? texts[state] : '';
+}
+
+/** The state name, then the engine's message only when it says more than the name. */
+export function stateLine(name, message) {
+  if (!message) return name;
+  const key = (s) => s.toLowerCase().replace(/[^a-z ]/g, '').trim();
+  return key(message).includes(key(name)) ? name : `${name} · ${message}`;
+}

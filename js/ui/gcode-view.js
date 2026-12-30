@@ -63,8 +63,10 @@ export function createView(canvas, data, onPick) {
     ctx.setLineDash([]);
     if (tool) {
       ctx.fillStyle = '#ef4444';
+      // A tool far off the part sits on the nearest edge, so it does not move the part or vanish
+      const [tx, ty] = at(tool);
       ctx.beginPath();
-      ctx.arc(...at(tool), 4, 0, 2 * Math.PI);
+      ctx.arc(Math.min(w - 4, Math.max(4, tx)), Math.min(h - 4, Math.max(4, ty)), 4, 0, 2 * Math.PI);
       ctx.fill();
     }
   }

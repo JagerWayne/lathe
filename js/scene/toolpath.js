@@ -10,9 +10,9 @@ scene.add(group);
 
 const common = { depthTest: false, transparent: true };
 const materials = {
-  rapid: new THREE.LineDashedMaterial({ ...common, color: '#facc15', dashSize: 0.3, gapSize: 0.2, opacity: 0.8 }),
+  rapid: new THREE.LineDashedMaterial({ ...common, color: '#64748b', dashSize: 0.3, gapSize: 0.2, opacity: 0.8 }),
   feed: new THREE.LineBasicMaterial({ ...common, color: '#22d3ee' }),
-  thread: new THREE.LineBasicMaterial({ ...common, color: '#f472b6' })
+  thread: new THREE.LineBasicMaterial({ ...common, color: '#f59e0b' })
 };
 
 /** path: [{from:{x,z}, to:{x,z}, type}] in machine mm (x = diameter). Empty hides it. */

@@ -304,7 +304,7 @@ The keypad pairs the config rows, so 7 config rows make 4 screen rows.
 | `#gc-check` | canvas | Tap within 16 px of a move: `show('edit')`, `editor.goto(line)`. A cut wins over a rapid on the same spot |
 | `#gc-fit` | Show all moves / Show the part | Toggle `fitAll`, redraw |
 
-Colours in 2D: rapid grey dashed, feed cyan, thread orange, current line yellow and thick. The 3D path (`toolpath.js`) uses yellow dashed rapid, cyan feed, **pink** thread.
+Colours in 2D: rapid grey dashed, feed cyan, thread orange, current line yellow and thick. The 3D path (`toolpath.js`) uses the same colours: grey dashed rapid, cyan feed, orange thread.
 
 ### 3.6 Run sub-view
 

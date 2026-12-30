@@ -1,5 +1,13 @@
 {
   "_about": "G-code simulator settings. X values are diameters in mm, lengths mm. Offsets: machine = program + work offset + tool offset; machine Z0 is the chuck face.",
+  "texts": {
+    "_about": "Editor texts: state names shown while a program is in use, and the reason Start is off in a state.",
+    "waiting": "Waiting for your answer",
+    "idle": "Nothing to run yet. Write a program or pick a sample.",
+    "alarm": "Fix the error in the red box, then Reset if the machine stopped.",
+    "stopped": "E-stop pressed. Release it, then press Reset.",
+    "running": "Running. Feed Hold pauses it."
+  },
   "dialect": "fanuc-a",
   "rapidMmMin": 3000,
   "maxRpm": 3000,

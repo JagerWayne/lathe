@@ -58,9 +58,8 @@ chuck. Choosing a turning tool releases the C axis.
 
 The **G-code** tab runs lathe programs on the same machine you turn by hand.
 Pick a sample, or type, paste or open a `.nc` file, then tap **Start** (**Write** is the editor, **Run** the run controls, **Setup** the tool table). On a short phone the keypad and the mode row appear while you type. **Samples…** shows a card for each sample: a picture of its tool path, the material, the run time at 1× and the level. **My programs** keeps named copies of your programs on this phone (Open, Delete). **Save** names the file after the title, such as `O0007-hex-nut-m16.nc`.
-**Check** shows the toolpath as a flat drawing, **Run** has Single Block, Optional
-Stop, Block Skip, Dry Run and the overrides, and **Setup** sets the tool table and
-work offsets. Errors name the line. While a program runs the manual controls are
+**Check** shows the toolpath as a flat drawing, **Run** has the readouts, Single Block and the feed override, with **More run options** for Optional Stop, Block Skip, Dry Run, the other overrides, the speed and Run to the cursor line, and **Setup** sets the tool table and
+work offsets. Errors name the line. When Start is off, the line under the buttons says why. On a wide screen the keypad is hidden until **More › Keypad**. While a program runs the manual controls are
 locked; **Reset** stops it and gives them back.
 
 X is a diameter, lengths are in mm (or inch with G20). A comment such as
