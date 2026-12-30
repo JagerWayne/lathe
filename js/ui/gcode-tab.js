@@ -8,6 +8,7 @@ import { createView } from './gcode-view.js';
 import { createRunStrip } from './gcode-run.js';
 import { createSettings } from './gcode-settings.js';
 import { addProgramWidgets } from './gcode-widgets.js';
+import { findFix } from '../gcode/fixes.js';
 import { typing } from '../input/keyboard.js';
 import {
   GCODE, sampleText, loadAutosave, autosave, saveProgramFile, renumber, loadPrevious, keepPrevious, dropPrevious,
@@ -32,6 +33,7 @@ let loaded = null;      // the result of the last load()
 let dirty = true;       // the editor or the settings differ from what was loaded
 let ran = false;
 let path = [];
+let offered = null;    // a fix-it offer for the first alarm: {label, text, alarm, source}; source is the text it was made for
 let view = 'edit';
 
 // ---- Editor -----------------------------------------------------------------
@@ -66,9 +68,16 @@ function check(freshBlank = false) {
   ran = false;
   loaded = exec.load(editor.text, { freshBlank });
   path = exec.getPath();
+  offerFix();
   preview.draw();
   big.draw();
   refresh();
+}
+
+/** Works out a fix for a simple alarm, to offer as a button. Nothing is changed until it is pressed. */
+function offerFix() {
+  const fix = loaded?.alarms?.length ? findFix(editor.text, loaded.alarms, exec.alarmsOf, GCODE.fixes) : null;
+  offered = fix ? { ...fix, source: editor.text } : null;
 }
 
 const options = $('gc-sample');
@@ -401,6 +410,9 @@ function refresh() {
     setText('gc-alarm-text', alarm.message);
     setText('gc-alarm-hint', alarm.hint ? `Fix: ${alarm.hint}` : '');
   }
+  const fixable = !busy && !!offered && !!alarm && offered.alarm.code === alarm.code && offered.alarm.line === alarm.line && offered.source === editor.text;
+  $('gc-fix').hidden = !fixable;
+  if (fixable) setText('gc-fix', `Fix it: ${offered.label}`);
   const warning = loaded?.warnings?.[0];
   setText('gc-warn', !alarm && warning ? `Note, line ${warning.line + 1}: ${warning.message}` : '');
 
@@ -438,6 +450,13 @@ function refresh() {
   }
   if (view === 'check' && busy) big.draw();
 }
+// The button sits in the alarm box, which jumps to the line: this press only fixes
+$('gc-fix').addEventListener('click', (e) => {
+  e.stopPropagation();
+  if (!offered || isBusy()) return;
+  if (offered.source !== editor.text) return notify('The program changed. Check it again first');
+  open(offered.text, `Fixed: ${offered.label}. Tap Undo to take it back.`);
+});
 $('gc-alarm').addEventListener('click', () => {
   const alarm = alarmOf(exec.status());
   if (!alarm) return;

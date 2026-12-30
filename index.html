@@ -53,7 +53,7 @@
       'config/audio.json', 'config/blueprints.json', 'config/gcode.json', 'config/machine.json',
       'config/materials.json', 'config/physics.json', 'config/tools.json', 'config/ui.json',
       'config/version.json', 'config/view.json', 'js/config.js', 'js/constants.js', 'js/events.js',
-      'js/gcode/alarms.js', 'js/gcode/arcs.js', 'js/gcode/cycles.js', 'js/gcode/interpreter.js',
+      'js/gcode/alarms.js', 'js/gcode/arcs.js', 'js/gcode/cycles.js', 'js/gcode/fixes.js', 'js/gcode/interpreter.js',
       'js/gcode/lexer.js', 'js/gcode/milling.js', 'js/gcode/parser.js', 'js/input/carve.js', 'js/input/handwheels.js',
       'js/input/keyboard.js', 'js/input/measure.js', 'js/kit.js', 'js/machine/carriage.js',
       'js/machine/batch.js', 'js/machine/chisel.js', 'js/machine/extras.js', 'js/machine/frame.js', 'js/machine/lamp.js',
@@ -534,6 +534,7 @@
           <button id="gc-runview">Run view</button>
         </div>
         <div id="gc-alarm" hidden><b id="gc-alarm-head"></b><div id="gc-alarm-text"></div><div id="gc-alarm-hint"></div></div>
+        <button id="gc-fix" class="gc-lockable" hidden></button>
 
         <div class="gc-view" id="gc-view-edit">
           <div class="gc-tools">

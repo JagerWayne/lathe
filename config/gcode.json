@@ -238,6 +238,11 @@
     0
   ],
   "runSpeeds": [1, 5, 0],
+  "fixes": {
+    "_about": "Fix it for me: values written into the program. feedPerRev is the F given to a cut that has none (mm/rev, G99 only).",
+    "feedPerRev": 0.1,
+    "feedLabel": "add F{feed} to this cut"
+  },
   "keypad": [
     [
       "G",

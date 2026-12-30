@@ -201,6 +201,9 @@ export function load(text, { freshBlank = false } = {}) {
   return { alarms, warnings, steps, blocks };
 }
 
+/** The alarms a program text would give, checked without loading it (the fix-it offer). */
+export const alarmsOf = (text) => compile(String(text ?? ''), settingsFor()).alarms;
+
 export function getPath() {
   return program.steps.filter((s) => s.to).map((s) => ({
     from: { x: s.from.x + s.offset.x, z: s.from.z + s.offset.z },
