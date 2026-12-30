@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>3D Benchtop Mini-Lathe Simulator</title>
   <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="app-icon-192.png" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -67,7 +68,7 @@
       'js/sim/tools.js', 'js/sim/update.js', 'js/sound.js', 'js/state.js', 'js/ui/cut-part.js',
       'js/ui/dro.js', 'js/ui/gcode-editor.js', 'js/ui/gcode-settings.js',
       'js/ui/gcode-tab.js', 'js/ui/gcode-view.js', 'js/ui/gcode-widgets.js', 'js/ui/gcode-words.js',
-      'js/ui/hud.js', 'js/ui/immersive.js', 'js/ui/milling.js', 'js/ui/panels.js', 'js/ui/pip-zoom.js', 'js/ui/pip.js', 'js/ui/project.js', 'js/ui/sheet.js',
+      'js/ui/hud.js', 'js/ui/immersive.js', 'js/ui/milling.js', 'js/ui/offline.js', 'js/ui/panels.js', 'js/ui/pip-zoom.js', 'js/ui/pip.js', 'js/ui/project.js', 'js/ui/sheet.js',
       'js/ui/sidebar.js', 'js/ui/splash.js', 'js/ui/toast.js', 'js/ui/tool-picker.js',
       'js/ui/tool-preview.js',
       'js/ui/widget-dialog.js', 'js/ui/widgets.js', 'js/workpiece/mesh.js',
@@ -220,6 +221,7 @@
 
   <div id="measure-panel" hidden></div>
   <div id="info-toast" role="status"></div>
+  <button id="update-note" class="update-note" type="button" hidden>New version ready, tap to reload</button>
 
   <dialog id="cut-part-dialog" class="name-dialog" aria-labelledby="cut-part-title">
     <h2 id="cut-part-title">Part cut off</h2>
@@ -566,6 +568,11 @@
             <button class="btn" data-gfx="fast">Fast</button>
           </div>
           <div class="hint">Auto lowers sharpness and shadows when the device cannot keep 60 frames a second.</div>
+        </div>
+        <div class="card">
+          <div class="card-title"><span>App</span></div>
+          <button class="btn" id="btn-add-home">Add to home screen</button>
+          <div class="hint">Once opened, the app also works offline.</div>
         </div>
         <div class="card">
           <div class="card-title"><span>Widgets</span></div>
