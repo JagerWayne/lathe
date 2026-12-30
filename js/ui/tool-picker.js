@@ -47,14 +47,14 @@ function chiselWidths(toolWidth) {
 // tool that is not in use.
 
 function mountedTools() {
-  return CONFIG.ui.mountedTools.map(({ key, name, subtitle }) => {
+  return CONFIG.ui.mountedTools.map(({ key, name, subtitle, use }) => {
     const def = toolDefinition(key);
     const current = !state.live.cutter && state.carvingMode === 'mounted' && state.mountedTool === key;
     const pick = () => {
       setMode('mounted');
       return press('mounted-tool-grid', 'tool', key);
     };
-    const node = { id: key, name, note: subtitle, current };
+    const node = { id: key, name, note: subtitle, current, use };
     if (!def.sizes?.length) return { ...node, apply: pick, preview: { kind: 'mounted', key } };
     node.preferred = String(def.defaultSize);
     node.children = () => def.sizes.map((size, i) => {
@@ -72,7 +72,7 @@ function mountedTools() {
 }
 
 function handheldTools() {
-  return CONFIG.ui.chisels.map(({ key, name, subtitle }) => {
+  return CONFIG.ui.chisels.map(({ key, name, subtitle, use }) => {
     const def = CONFIG.tools.manualTools[key];
     const current = state.carvingMode === 'manual' && state.manualChisel === key;
     const pick = () => {
@@ -102,7 +102,7 @@ function handheldTools() {
       }));
     const widths = chiselWidths(def.widthMm);
     const usual = widths.reduce((a, b) => (Math.abs(b - def.widthMm) < Math.abs(a - def.widthMm) ? b : a));
-    return { id: key, name, note: subtitle, current, children: variants, preferred: String(usual) };
+    return { id: key, name, note: subtitle, current, use, children: variants, preferred: String(usual) };
   });
 }
 
@@ -112,11 +112,11 @@ function tailstockTools() {
     if (state.tailTool === key) { $('tail-chips').click(); return true; }
     return press('tail-chips', 'value', key);
   };
-  const live = { id: 'live', name: 'Live Center', note: 'Supports the free end', current: state.tailTool === 'live', apply: () => pick('live'), preview: { kind: 'center' } };
+  const live = { id: 'live', name: 'Live Center', note: 'Supports the free end', use: CONFIG.ui.liveCenterUse, current: state.tailTool === 'live', apply: () => pick('live'), preview: { kind: 'center' } };
   return [live, ...Object.entries(CONFIG.tools.tailstockTools).map(([key, def]) => {
     const current = state.tailTool === key;
     const sizes = def.sizes ?? (def.diaMm ? [def.diaMm] : []);
-    const node = { id: key, name: def.name, current };
+    const node = { id: key, name: def.name, current, use: def.use };
     if (!sizes.length) return { ...node, apply: () => pick(key), preview: { kind: 'drill', bit: key } };
     node.preferred = String(state.drillDia[key] ?? def.diaMm);
     node.children = () => sizes.map((dia, i) => {
@@ -145,7 +145,7 @@ function liveTools() {
   };
   const types = Object.entries(CONFIG.tools.liveTools).filter(([, def]) => def.modules || Array.isArray(def.sizes)).map(([type, def]) => {
     const current = cutter?.type === type;
-    const node = { id: type, name: def.name, current };
+    const node = { id: type, name: def.name, current, use: def.use };
     if (type === 'gear') {
       node.children = () => def.modules.map((module) => ({
         id: String(module),
@@ -185,6 +185,70 @@ const categories = () => [
   { id: 'tailstock', name: 'Tailstock', note: 'Centre and drill bits', current: state.tailTool !== 'live', children: tailstockTools }
 ];
 
+// ---- Last picks --------------------------------------------------------------
+// Each is the ids from the category down to the tool, kept between visits
+const RECENT = 'lathe-recent-tools';
+let recent = [];
+try {
+  const stored = JSON.parse(localStorage.getItem(RECENT));
+  recent = Array.isArray(stored) ? stored.filter(Array.isArray) : [];
+} catch { recent = []; }
+
+/** The nodes along a list of ids from the top, or null if one of them is gone. */
+function nodesAt(ids) {
+  let items = categories();
+  const nodes = [];
+  for (const id of ids) {
+    const node = items.find((n) => n.id === id);
+    if (!node) return null;
+    nodes.push(node);
+    items = node.children?.() ?? [];
+  }
+  return nodes;
+}
+
+function remember(ids) {
+  const key = ids.join('/');
+  // One more than shown: the tool in use is left out of the row
+  recent = [ids, ...recent.filter((r) => r.join('/') !== key)].slice(0, CONFIG.ui.recentToolCount + 1);
+  try { localStorage.setItem(RECENT, JSON.stringify(recent)); } catch { /* storage blocked */ }
+}
+
+/** The ids, from the category down, of the hand tool in use now (null for none, or "No live cutter"). */
+function inUseIds() {
+  const ids = [];
+  let items = categories();
+  for (let node = items.find((n) => n.current && n.id !== 'tailstock'); node; node = items.find((n) => n.current)) {
+    ids.push(node.id);
+    items = node.children?.() ?? [];
+  }
+  return ids.at(-1) === 'none' || !ids.length ? null : ids;
+}
+
+// ---- The Tools button --------------------------------------------------------
+// Short name of the tool in use, such as "HSS 4", under the button's word
+const SHORT = Object.fromEntries([...CONFIG.ui.mountedTools, ...CONFIG.ui.chisels].map((t) => [t.key, t.short]));
+const toolNow = $('tool-now');
+
+function toolLabel() {
+  const cutter = state.live.cutter;
+  if (cutter) {
+    const size = cutter.size;
+    return `Live ${typeof size === 'object' ? `M${size.module}` : `Ø${size}`}`;
+  }
+  if (state.carvingMode === 'manual') return SHORT[state.manualChisel] ?? '';
+  const size = selectedSize(state.mountedTool);
+  // A knurl's size is a pattern code, not a number to show
+  const shown = size === undefined || toolDefinition(state.mountedTool).knurl ? '' : ` ${size}`;
+  return `${SHORT[state.mountedTool] ?? ''}${shown}`.trim();
+}
+
+export function updateToolButton() {
+  const text = toolLabel();
+  if (toolNow.textContent !== text) toolNow.textContent = text;
+  toolNow.hidden = !text;
+}
+
 /** Breadcrumb names of what is in use now, for a category id. */
 function selection(id) {
   const names = [];
@@ -211,6 +275,7 @@ head.append(back, title, close);
 const crumbs = el('nav', 'tp-crumbs');
 crumbs.setAttribute('aria-label', 'Breadcrumb');
 const using = el('div', 'tp-using');
+const recentRow = el('div', 'tp-recent');
 const list = el('div', 'tp-list');
 const previous = el('button', 'tp-step tp-prev', '‹');
 previous.setAttribute('aria-label', 'Preview the previous one');
@@ -220,29 +285,31 @@ previewStage.append(previous, next);
 
 const body = el('div', 'tp-body');
 body.append(previewElement, list);
-dialog.append(head, crumbs, using, body);
+dialog.append(head, crumbs, using, recentRow, body);
 document.body.appendChild(dialog);
 
 // ---- Preview -----------------------------------------------------------------
 let shown = { items: [], index: 0, prefix: '' };
 
-/** The leaf that stands for a node: the one in use, else its usual size. */
+/** The leaf that stands for a node: the one in use, else its usual size. use: the line about the tool. */
 function leafOf(node) {
   const names = [node.name];
+  let use = node.use;
   while (node.children) {
     const kids = node.children();
     node = kids.find((c) => c.current) ?? kids.find((c) => c.id === node.preferred) ?? kids[0];
     names.push(node.name);
+    use = node.use ?? use;
   }
-  return { preview: node.preview, names };
+  return { preview: node.preview, names, use };
 }
 
 /** Previews item `index` of the list (without choosing it). */
 function peek(index) {
   const { items, prefix } = shown;
   shown.index = (index + items.length) % items.length;
-  const { preview, names } = leafOf(items[shown.index]);
-  if (preview) showPreview(preview, `${prefix}${names.join(' ')}`);
+  const { preview, names, use } = leafOf(items[shown.index]);
+  if (preview) showPreview(preview, `${prefix}${names.join(' ')}`, use);
   [...list.children].forEach((card, i) => card.classList.toggle('tp-previewed', i === shown.index));
 }
 
@@ -276,6 +343,21 @@ function render(focusId) {
 
   const hand = selection(state.live.cutter ? 'live' : state.carvingMode);
   using.textContent = `In use: ${hand}${state.tailTool === 'live' ? '' : ` · ${selection('tailstock')}`}`;
+
+  // The last tools picked, at the top level only
+  const inUse = inUseIds()?.join('/');
+  const picks = path.length ? [] : recent
+    .filter((ids) => ids.join('/') !== inUse)
+    .map((ids) => ({ ids, nodes: nodesAt(ids) }))
+    .filter((p) => p.nodes)
+    .slice(0, CONFIG.ui.recentToolCount);
+  recentRow.hidden = !picks.length;
+  recentRow.replaceChildren(el('span', '', 'Recent:'), ...picks.map(({ ids, nodes }) => {
+    const button = el('button', 'tp-recent-item', nodes.slice(1).map((n) => n.name).join(' '));
+    button.type = 'button';
+    button.addEventListener('click', () => pickLeaf(nodes.at(-1), ids));
+    return button;
+  }));
 
   const sizes = path.length >= 2;
   list.className = sizes ? 'tp-list tp-sizes' : 'tp-list';
@@ -312,8 +394,8 @@ function render(focusId) {
   } else {
     // Nothing opened yet: what is in the post (or in hand) now
     const now = items.find((c) => c.id === (state.live.cutter ? 'live' : state.carvingMode));
-    const { preview, names } = leafOf(now);
-    showPreview(preview, names.slice(1).join(' '));
+    const { preview, names, use } = leafOf(now);
+    showPreview(preview, names.slice(1).join(' '), use);
   }
 }
 
@@ -329,11 +411,20 @@ function choose(node) {
     render();
     return;
   }
-  const category = path[0];
+  pickLeaf(node, [...path, node.id]);
+}
+
+/** Uses the tool at the end of `ids`, then closes the picker. */
+function pickLeaf(node, ids) {
+  const category = ids[0];
   dialog.close();
+  const outgoing = inUseIds();      // so one tap takes the last tool back
   if (!node.apply()) return notify(`${node.name} is not available`);
+  if (outgoing) remember(outgoing);
+  remember(ids);
   const chosen = selection(category);
   $('btn-tool-picker')?.setAttribute('title', `Tools: ${chosen}`);
+  updateToolButton();
   notify(`Selected: ${chosen}`);
 }
 
@@ -352,3 +443,4 @@ $('btn-tool-picker')?.addEventListener('click', () => {
   dialog.showModal();
   render();
 });
+updateToolButton();

@@ -32,6 +32,7 @@ const save = (key, value) => {
 };
 const POSITIONS = 'lathe-widget-positions';
 const SWITCHES = 'lathe-widgets-on';
+const TIP = 'lathe-widget-tip';   // the hold-for-settings tip, shown once
 const ENVS = { mounted: 'Mounted', handheld: 'Handheld', tailstock: 'Tailstock', milling: 'Milling', program: 'Program' };
 const moved = load(POSITIONS);    // env -> id -> { x, rise }: left edge, height above the drawer
 const switches = load(SWITCHES);  // env -> id -> true/false, only where the user chose
@@ -39,6 +40,7 @@ for (const env in ENVS) {
   moved[env] = obj(moved[env]);
   switches[env] = obj(switches[env]);
 }
+let tipSeen = load(TIP).seen === true;
 // Phones and short screens: the G-code tab's full height, and fewer widgets start on
 const smallScreen = () => window.innerWidth < 820 || window.innerHeight <= 500;
 
@@ -151,9 +153,9 @@ export function createWidget(id, kind, opts) {
     box.setPointerCapture(e.pointerId);
     widget.active = true;
     const r = box.getBoundingClientRect();
-    const onControl = placing !== widget && !!widget.control && widget.control.contains(e.target);
+    const onControl = placing !== widget && !!widget.control && (widget.control.contains(e.target) || !!widget.tapArea?.contains(e.target));
     grab = {
-      id: e.pointerId, onControl, moved: false, held: false, rest: 0,
+      id: e.pointerId, onControl, on: e.target, moved: false, held: false, rest: 0,
       x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY,
       dx: e.clientX - r.left, dy: e.clientY - r.top
     };
@@ -184,14 +186,19 @@ export function createWidget(id, kind, opts) {
   });
   box.addEventListener('pointerup', (e) => {
     if (grab?.id !== e.pointerId) return;
-    const { held, moved: dragged, onControl } = grab;
+    const { held, moved: dragged, onControl, on } = grab;
     end();
     if (placing === widget) {
       showGuides();
       save(POSITIONS, moved);
       return;
     }
-    if (!held && !dragged && onControl && !dialogOpen() && !(widget.moving && state.estop)) widget.tap?.(e);
+    if (!held && !tipSeen) {
+      tipSeen = true;
+      save(TIP, { seen: true });
+      notify(cfg.holdTip);
+    }
+    if (!held && !dragged && onControl && !dialogOpen() && !(widget.moving && state.estop)) widget.tap?.(e, on);
   });
   box.addEventListener('pointercancel', () => {
     end();
@@ -379,6 +386,13 @@ function createDial(id, opts) {
   const drum = svg(widget.box, 'svg', { class: 'w-control w-drum' });
   const readout = el(widget.box, 'div', 'w-value');
   widget.control = drum;
+  // Tapping the step label moves to the next step (the hold menu lists the same ones)
+  widget.tapArea = size;
+  widget.tap = (e, target) => {
+    if (!size.contains(target)) return;
+    step = steps[(steps.indexOf(step) + 1) % steps.length];
+    widget.refresh();
+  };
   widget.refresh = () => {
     const n = opts.read();
     setText(widget.label, `${opts.name()} ${vertical ? '↕' : '↔'}`);
@@ -702,8 +716,26 @@ const divide = actionButton('w-divide', () => {
 /** Leaves a control out of the drawer while its widget is on. */
 function syncDrawer() {
   for (const node of document.querySelectorAll('[data-widget]')) {
-    node.classList.toggle('in-widget', isOn(node.dataset.widget, env));
+    const on = isOn(node.dataset.widget, env);
+    node.classList.toggle('in-widget', on);
+    if (!drawerNotes.has(node)) drawerNotes.set(node, drawerNote(node));
+    drawerNotes.get(node).hidden = !on;
   }
+}
+
+// The control's line in the drawer: says where it went, and brings it back
+const drawerNotes = new Map();
+function drawerNote(node) {
+  const id = node.dataset.widget;
+  const name = (items.get(id)?.label ?? id).replace(/ (button|dial|lever)$/, '');
+  const note = document.createElement('div');
+  note.className = 'drawer-note';
+  el(note, 'span', 'drawer-note-text', cfg.drawerNote.replace('{name}', name));
+  el(note, 'button', 'drawer-note-btn', cfg.drawerNoteButton).type = 'button';
+  note.lastChild.addEventListener('click', () => setOn(id, env, false));
+  // Above the row or grid it sits in, so the line does not squeeze the other controls
+  (node.closest('.row, .dro-grid') ?? node).before(note);
+  return note;
 }
 
 function setOn(id, where, on) {
@@ -913,7 +945,7 @@ export function updateWidgets() {
   page %= Math.max(1, layout.pages);
   pager.hidden = layout.pages < 2;
   if (!pager.hidden) {
-    setText(pager, `${page + 1}/${layout.pages} ▸`);
+    setText(pager, `${cfg.pagerLabel} ▸`);
     pager.setAttribute('aria-label', 'Show more widgets');
     setStyle(pager, 'left', `${Math.round(usable - size / 2)}px`);
     setStyle(pager, 'top', `${Math.round(baseline - size / 2)}px`);
