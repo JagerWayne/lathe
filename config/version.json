@@ -1,4 +1,4 @@
 {
   "_about": "Shown on the welcome screen. Raise it by 0.1 with each new release pushed to the live page (0.1, 0.2 ... 0.10).",
-  "version": "0.2"
+  "version": "0.3"
 }

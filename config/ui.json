@@ -58,6 +58,7 @@
     "swivelPresetsDeg": [0, 15, 30, 45],
     "speedPresetsRpm": [300, 600, 1200, 1800, 2400, 3000],
     "pxPerStep": 14,
+    "tickPx": 9,
     "longPressMs": 500,
     "moveSlopPx": 8,
     "minSizePx": 104,

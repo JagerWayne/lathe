@@ -47,6 +47,13 @@ const sizeSlider = (value, set) => ({
     input: (percent) => { set(percent / 100); save(SIZES, sizes); } }
 });
 
+const LOCK = 'lathe-widgets-locked';
+let locked = load(LOCK).on === true;
+// While locked, "env orientation" -> id -> { x, rise } holds widgets the user never dragged
+const PINS = 'lathe-widgets-pinned';
+let pins = load(PINS);
+const spot = (p) => (Number.isFinite(p?.x) && Number.isFinite(p?.rise) ? p : null);
+
 const items = new Map(cfg.items.map((item) => [item.id, item]));
 /** An item is offered where "on" names the environment; the value is its default. */
 const offered = (id, env) => items.get(id)?.on[env] !== undefined;
@@ -98,7 +105,7 @@ function createWidget(id, kind, opts) {
       ...(widget.settings?.() ?? []),
       { title: 'Size (%)', ...sizeSlider(scaleOf(id, env), (k) => { sizes[env][id] = k; }) },
       { title: 'Widget', items: [
-        { label: 'Put back in place', press: () => { delete moved[env][id]; save(POSITIONS, moved); }, close: true },
+        ...(locked ? [] : [{ label: 'Put back in place', press: () => { delete moved[env][id]; save(POSITIONS, moved); }, close: true }]),
         { label: 'Hide widget', press: () => setOn(id, env, false), close: true }
       ] }
     ]);
@@ -129,6 +136,7 @@ function createWidget(id, kind, opts) {
       clearTimeout(grab.timer);
     }
     if (!grab.onControl) {
+      if (locked) return;
       moved[env][id] = { x: e.clientX - grab.dx, rise: baseline - (e.clientY - grab.dy + box.getBoundingClientRect().height) };
       updateWidgets();
     } else if (dialogOpen() || (widget.moving && state.estop)) {
@@ -160,22 +168,42 @@ function svg(parent, tag, attrs, text) {
   return node;
 }
 
-/** A graduated collar: 100 marks, numbered every 10, under a fixed index. */
-function dialFace(parent) {
-  const face = svg(parent, 'svg', { viewBox: '-50 -50 100 100', class: 'w-control w-face' });
-  svg(face, 'circle', { r: 49, class: 'rim' });
-  const scale = svg(face, 'g', {});
-  for (let n = 0; n < 100; n++) {
-    const long = n % 10 === 0 ? 10 : n % 5 === 0 ? 8 : 5;
-    // Numbers run anticlockwise, so turning the scale clockwise reads upwards
-    svg(scale, 'line', { x1: 0, y1: -47, x2: 0, y2: -47 + long, transform: `rotate(${-n * 3.6})` });
-    if (n % 10 === 0) svg(scale, 'text', { y: -28, transform: `rotate(${-n * 3.6})` }, n);
+/**
+ * A flat graduated drum, like a feed thimble seen from the front. The scale
+ * follows the finger under a fixed index line; a long mark every 5 steps.
+ */
+function drawScale(node, vertical, value, step) {
+  const w = node.clientWidth;
+  const h = node.clientHeight;
+  const key = `${w},${h},${value},${step}`;
+  if (!w || node.dataset.drawn === key) return;
+  node.dataset.drawn = key;
+  const length = vertical ? h : w;
+  const pitch = cfg.tickPx;
+  const at = value / step;
+  const decimals = (String(step).split('.')[1] ?? '').length;
+  const reach = Math.ceil(length / 2 / pitch) + 2;
+  const base = Math.round(vertical ? w * 0.16 : 2);
+  const minor = Math.round(vertical ? w * 0.12 : h * 0.12);
+  const long = Math.round(vertical ? w * 0.23 : h * 0.23);
+  node.setAttribute('viewBox', `0 0 ${w} ${h}`);
+  node.textContent = '';
+  svg(node, 'line', vertical ? { x1: base, y1: 0, x2: base, y2: h } : { x1: 0, y1: base, x2: w, y2: base });
+  for (let n = Math.round(at) - reach; n <= Math.round(at) + reach; n++) {
+    const size = n % 5 === 0 ? long : minor;
+    // Swiping up or right raises the value, so higher marks come from below or the left
+    const p = length / 2 + (vertical ? n - at : at - n) * pitch;
+    svg(node, 'line', vertical ? { x1: base, y1: p, x2: base + size, y2: p } : { x1: p, y1: base, x2: p, y2: base + size });
+    if (n % 10 === 0) {
+      const label = String(Number((n * step).toFixed(decimals)));
+      const x = vertical ? base + long + 10 : p;
+      const y = vertical ? p : base + long + 11;
+      svg(node, 'text', vertical ? { x, y, transform: `rotate(-90 ${x} ${y})` } : { x, y }, label);
+    }
   }
-  svg(face, 'circle', { r: 21, class: 'hub' });
-  svg(face, 'path', { d: 'M -5 -50 L 5 -50 L 0 -39 Z', class: 'index' });
-  const value = svg(face, 'text', { y: 1, class: 'value' });
-  const unit = svg(face, 'text', { y: 12, class: 'unit' });
-  return { face, scale, value, unit };
+  svg(node, 'line', vertical
+    ? { x1: 0, y1: h / 2, x2: base + long, y2: h / 2 }
+    : { x1: w / 2, y1: 0, x2: w / 2, y2: base + long });
 }
 
 /**
@@ -185,8 +213,11 @@ function dialFace(parent) {
 function createDial(id, opts) {
   const { vertical, steps, start, turn } = opts;
   let step = start;
-  const widget = createWidget(id, 'dial', {
+  // Tall (2:1) for up/down dials, wide (1:2) for left/right ones
+  const widget = createWidget(id, vertical ? 'dial tall' : 'dial wide', {
     ...opts,
+    cols: vertical ? 0.65 : 1.3,
+    rows: vertical ? 1.3 : 0.65,
     moving: true,
     drag(e, grab) {
       grab.rest += vertical ? grab.y - e.clientY : e.clientX - grab.x;
@@ -202,15 +233,16 @@ function createDial(id, opts) {
       ...(opts.more?.() ?? [])
     ]
   });
-  const dial = dialFace(widget.box);
-  widget.control = dial.face;
+  const size = el(widget.box, 'div', 'w-step');
+  const drum = svg(widget.box, 'svg', { class: 'w-control w-drum' });
+  const readout = el(widget.box, 'div', 'w-value');
+  widget.control = drum;
   widget.refresh = () => {
     const n = opts.read();
     setText(widget.label, `⠿ ${opts.name()} ${vertical ? '↕' : '↔'}`);
-    setText(dial.value, opts.format(n));
-    setText(dial.unit, `×${step}`);
-    const turnDeg = `rotate(${(((n / step) * 3.6) % 360).toFixed(1)})`;
-    if (dial.scale.getAttribute('transform') !== turnDeg) dial.scale.setAttribute('transform', turnDeg);
+    setText(size, `D = ${step}${opts.unit === '°' ? '°' : ' mm'}`);
+    setText(readout, `${opts.format(n)}${opts.unit === '°' ? '' : ' mm'}`);
+    drawScale(drum, vertical, n, step);
   };
   return widget;
 }
@@ -250,7 +282,7 @@ function swivelTo(deg) {
 }
 createDial('w-swivel', {
   vertical: false, steps: cfg.swivelStepsDeg, start: cfg.swivelStepsDeg[0],
-  stepTitle: 'Step per click (degrees)',
+  stepTitle: 'Step per click (degrees)', unit: '°',
   name: () => '∠', read: () => state.compoundAngle, format: (n) => `${n}°`,
   turn: (clicks, deg) => swivelTo(state.compoundAngle + clicks * deg),
   more: () => [{ title: 'Angle', items: [{ label: 'Set 0°', press: () => swivelTo(0), close: true }] }]
@@ -464,6 +496,16 @@ export function openWidgetMenu() {
       { title: 'Setup for', items: Object.entries(ENVS).map(([key, label]) => ({
         label, on: tab === key, press: () => { tab = key; }
       })) },
+      { items: [
+        { label: locked ? '🔒 Positions locked' : '🔓 Positions unlocked', on: locked, press: () => {
+          locked = !locked;
+          if (!locked) {
+            pins = {};
+            save(PINS, pins);
+          }
+          save(LOCK, { on: locked });
+        } }
+      ] },
       { title: 'Size of all widgets (%)', ...sizeSlider(clampScale(sizes[tab].all), (k) => { sizes[tab] = { all: k }; }) },
       { title: 'Press and hold a widget for its settings.', list: true, items: list.map((item) => ({
         label: item.label, on: isOn(item.id, tab), press: () => setOn(item.id, tab, !isOn(item.id, tab))
@@ -474,13 +516,14 @@ export function openWidgetMenu() {
           switches[tab] = {}; sizes[tab] = {};
           save(SWITCHES, switches); save(SIZES, sizes); syncDrawer();
         } },
-        { label: 'Reset positions', press: () => resetPositions(tab) }
+        ...(locked ? [] : [{ label: 'Reset positions', press: () => resetPositions(tab) }])
       ] }
     ];
   });
 }
 
 $('btn-reset-widgets').addEventListener('click', () => {
+  if (locked) return notify('Unlock the widget positions first');
   for (const where in ENVS) resetPositions(where);
   notify('Widgets are back in their places');
 });
@@ -557,6 +600,7 @@ export function updateWidgets() {
   for (const widget of widgets) {
     const visible = isOn(widget.id, env);
     widget.box.hidden = !visible;
+    widget.box.classList.toggle('locked', locked);
     widget.box.classList.toggle('blocked', !!widget.moving && state.estop);
     if (!visible) continue;
     widget.refresh();
@@ -576,12 +620,21 @@ export function updateWidgets() {
     .map((id) => $(id).getBoundingClientRect())
     .filter((r) => r.width && r.height)
     .map((r) => ({ x: Math.round(r.left), y: Math.round(baseline - r.bottom), w: Math.round(r.width), h: Math.round(r.height) }));
-  const key = JSON.stringify([env, usable, roomH, size, blocked, shown.map((wd) => [wd.id, scaleOf(wd.id, env)])]);
+  // Widgets with a place of their own are left out of the automatic layout, which goes round them
+  const tag = `${env} ${w > h ? 'wide' : 'tall'}`;
+  const held = locked ? (pins[tag] = obj(pins[tag])) : {};
+  const ownPlace = (widget) => spot(moved[env][widget.id]) ?? spot(held[widget.id]);
+  const loose = shown.filter((widget) => !ownPlace(widget));
+  for (const widget of shown) {
+    const pin = spot(held[widget.id]);
+    if (pin) blocked.push({ x: pin.x, y: pin.rise, ...sizeOf(widget) });
+  }
+  const key = JSON.stringify([env, usable, roomH, size, blocked, loose.map((wd) => [wd.id, scaleOf(wd.id, env)])]);
   if (key !== layoutKey) {
     layoutKey = key;
-    layout = defaults(shown, sizeOf, usable, roomH, blocked);
+    layout = defaults(loose, sizeOf, usable, roomH, blocked);
     const half = size / 2;
-    if (layout.pages > 1) layout = defaults(shown, sizeOf, usable, roomH, blocked, { x: usable - half, y: 0, w: half, h: half });
+    if (layout.pages > 1) layout = defaults(loose, sizeOf, usable, roomH, blocked, { x: usable - half, y: 0, w: half, h: half });
   }
   page %= Math.max(1, layout.pages);
   pager.hidden = layout.pages < 2;
@@ -592,15 +645,18 @@ export function updateWidgets() {
     setStyle(pager, 'top', `${Math.round(baseline - size / 2)}px`);
   }
   for (const widget of shown) {
-    const saved = moved[env][widget.id];
-    const own = Number.isFinite(saved?.x) && Number.isFinite(saved?.rise) ? saved : null;
+    const own = ownPlace(widget);
     const { x, rise } = own ?? layout.places[widget.id];
-    // A widget the user has placed stays on every page
+    // A widget with a place of its own stays on every page
     widget.box.hidden = !own && layout.places[widget.id].page !== page;
     const { w: boxW, h: boxH } = sizeOf(widget);
     const left = Math.max(4, Math.min(x, w - boxW - 4));
     const top = Math.max(ceiling, Math.min(baseline - rise - boxH, h - boxH - 4));
     setStyle(widget.box, '--k', String(scaleOf(widget.id, env)));
+    if (locked && !own && !widget.box.hidden) {
+      held[widget.id] = { x: Math.round(left), rise: Math.round(baseline - top - boxH) };
+      save(PINS, pins);
+    }
     setStyle(widget.box, 'left', `${Math.round(left)}px`);
     setStyle(widget.box, 'top', `${Math.round(top)}px`);
   }

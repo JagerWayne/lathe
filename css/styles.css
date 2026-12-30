@@ -865,16 +865,21 @@ body.splash > *:not(#viewport):not(#splash):not(#webgl-fallback):not(#startup-er
 .w-label, .w-value { font-size: 11px; font-weight: 700; color: var(--text-dim); white-space: nowrap; text-align: center; }
 .w-control { touch-action: none; cursor: grab; }
 
-.dial { width: var(--s); height: var(--s); }
-.dial .w-label { height: 18px; line-height: 20px; }
-.w-face { position: absolute; left: 9px; bottom: 2px; width: calc(100% - 18px); height: calc(100% - 20px); }
-.w-face .rim { fill: #d5dbe3; stroke: #475569; stroke-width: 2; }
-.w-face line { stroke: #111318; stroke-width: 0.9; }
-.w-face text { fill: #111318; font: 700 8px sans-serif; text-anchor: middle; }
-.w-face .hub { fill: #111318; stroke: #475569; }
-.w-face .index { fill: #dc2626; }
-.w-face .value { fill: #facc15; font: 700 10.5px monospace; }
-.w-face .unit { fill: #94a3b8; font: 700 8px monospace; }
+.dial { display: flex; flex-direction: column; gap: 1px; padding: 1px 4px 3px; background: #48484b; border-radius: 6px; }
+.dial.tall { width: calc(var(--s) * 0.65); height: calc(var(--s) * 1.3); }
+.dial.wide { width: calc(var(--s) * 1.3); height: calc(var(--s) * 0.65); }
+.dial .w-label { height: 11px; line-height: 11px; font-size: 10px; color: #cbd5e1; }
+.w-step { font-size: 13px; line-height: 14px; text-align: center; color: #f4f4f5; white-space: nowrap; }
+.w-drum { flex: 1; width: 100%; min-height: 0; overflow: hidden; }
+.dial.tall .w-drum { background: linear-gradient(to right, transparent 84%, rgba(20,20,24,.22) 84%), linear-gradient(to bottom, #737377, #8a8a90 22%, #bfbec4 52%, #8a8a8f 72%, #48484c); }
+.dial.wide .w-drum { background: linear-gradient(to right, #737378, #c4c3c9 45%, #75757b); }
+.w-drum line { stroke: #222226; stroke-width: 2; }
+.w-drum text { fill: #222226; font: 400 13px sans-serif; text-anchor: middle; }
+.dial.tall .w-drum text { dominant-baseline: central; }
+.dial .w-value { position: absolute; pointer-events: none; color: #fff; font: 400 12px/14px sans-serif; }
+.dial.wide .w-value { left: 4px; right: 4px; bottom: 3px; background: rgba(20,20,24,.28); }
+.dial.tall .w-value { top: 28px; right: 5px; font-size: 10.5px; }
+.widget.locked { cursor: default; }
 
 .lever { width: calc(var(--s) / 2); height: var(--s); display: flex; flex-direction: column; align-items: center; justify-content: space-between; padding: 4px 0; }
 .w-track { position: relative; flex: 1; width: 70%; margin: 3px 0; border-radius: 10px; background: #0f1218; }
@@ -937,3 +942,8 @@ body.splash > *:not(#viewport):not(#splash):not(#webgl-fallback):not(#startup-er
 .wd-slider { display: flex; align-items: center; gap: 10px; min-height: 44px; }
 .wd-slider input { flex: 1; min-width: 0; }
 .wd-slider b { min-width: 48px; text-align: right; }
+
+/* Dial text on small screens */
+.dial.tall .w-step { font-size: 10px; }
+.dial.wide .w-value { bottom: 1px; font-size: 11px; line-height: 12px; }
+.dial.wide .w-value { background: rgba(20,20,24,.65); }
