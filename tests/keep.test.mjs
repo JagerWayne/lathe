@@ -47,3 +47,8 @@ test('unreadable saved settings do not block later writes', () => {
     delete globalThis.localStorage;
   }
 });
+
+test('keeps the vibration choice as a yes or no', () => {
+  assert.deepEqual(checkSettings({ vibrate: false }, MATERIALS), { vibrate: false });
+  assert.deepEqual(checkSettings({ vibrate: 'no' }, MATERIALS), {});
+});

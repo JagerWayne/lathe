@@ -18,6 +18,9 @@ import './ui/cut-part.js';
 import './ui/sidebar.js';
 import './project/part-save.js';
 import './ui/offline.js';
+import './ui/settings.js';
+import './ui/problems.js';
+import './ui/whats-new.js';
 import { updateToolButton } from './ui/tool-picker.js';
 import { drawPreview } from './ui/tool-preview.js';
 import { updateMilling } from './ui/milling.js';
@@ -79,6 +82,29 @@ window.addEventListener('resize', handleResize);
 quality.onChange = handleResize;
 window.addEventListener('orientationchange', () => setTimeout(handleResize, 120));
 
+// Resting (view.json "rest"): any touch, key, scroll or resize wakes the view at once
+let lastWake = -Infinity;
+for (const type of ['pointerdown', 'pointermove', 'pointerup', 'wheel', 'keydown', 'touchstart', 'input', 'change', 'resize']) {
+  window.addEventListener(type, () => { lastWake = performance.now(); }, { capture: true, passive: true });
+}
+const seenCamera = new Float64Array(7);
+let restFrame = 0;
+/** True while something may be changing on screen. A dialog (the picker, a question) counts as busy. */
+function busy(now) {
+  if (splashActive || now - lastWake < CONFIG.view.rest.afterMs) return true;
+  if (state.powerOn || state.currentRPM > 0 || state.live.on || state.feed.dir || state.collisionActive) return true;
+  if (executor.isBusy() || document.querySelector('dialog[open]')) return true;
+  const p = camera.position;
+  const q = camera.quaternion;
+  const now7 = [p.x, p.y, p.z, q.x, q.y, q.z, q.w];
+  let moved = false;
+  for (let i = 0; i < 7; i++) {
+    if (now7[i] !== seenCamera[i]) moved = true;
+    seenCamera[i] = now7[i];
+  }
+  return moved;
+}
+
 function animate(now) {
   requestAnimationFrame(animate);
 
@@ -95,14 +121,20 @@ function animate(now) {
   else controls.update();
   updateMachineTransforms(dt, executor.frame(dt));
 
-  drawPreview(now);   // the picker's 3D view; drawn first, as the main view covers it
-  updateQuality(now, !splashActive);
+  // Resting: nothing moving and no touch for a moment. The picture is then drawn every few frames
+  const resting = !busy(now);
+  restFrame++;
+  const draw = !resting || restFrame % CONFIG.view.rest.every === 0;
+  updateQuality(now, !splashActive && !resting);
 
-  renderer.setScissorTest(false);
-  renderer.setViewport(0, 0, window.innerWidth, window.innerHeight);
-  renderer.clear();
-  renderer.render(scene, camera);
-  if (!splashActive) renderPiP();
+  if (draw) {
+    drawPreview(now);   // the picker's 3D view; drawn first, as the main view covers it
+    renderer.setScissorTest(false);
+    renderer.setViewport(0, 0, window.innerWidth, window.innerHeight);
+    renderer.clear();
+    renderer.render(scene, camera);
+    if (!splashActive) renderPiP();
+  }
 
   // Readouts and widgets at half the frame rate: they cost more than they need to
   if (frame % 2 === 0) {

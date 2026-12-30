@@ -70,6 +70,8 @@ function markChanged() {
   if (ready) arm();
 }
 events.partChanged = markChanged;
+// Leaving with a cut that is not saved yet asks first (a save a moment later is usually in time)
+window.addEventListener('beforeunload', (e) => { if (pending && !blankUntouched()) e.preventDefault(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden) savePart(); });
 
 /** Saving may start: from now on changes are saved. */

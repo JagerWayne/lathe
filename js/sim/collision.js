@@ -383,7 +383,7 @@ export function raiseCollision(c) {
   document.getElementById('toast-msg').textContent = c.msg;
   document.getElementById('collision-toast').classList.add('show');
 
-  if (navigator.vibrate) navigator.vibrate(flash.vibrateMs);
+  if (navigator.vibrate && state.vibrate) navigator.vibrate(flash.vibrateMs);
   events.halted();
 
   if (c.mat && c.mat.emissive) {
