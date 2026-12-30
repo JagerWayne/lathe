@@ -13,12 +13,15 @@ import { openDialog } from './widget-dialog.js';
 const cfg = CONFIG.ui.widgets;
 const { minRpm, maxRpm } = CONFIG.physics.spindle;
 const root = document.getElementById('widgets');
+const loadMeter = document.getElementById('load-meter');   // lowest part of the top bar
+const GAP = 4;
 const sheet = document.getElementById('bottom-sheet');
 const sideBar = document.getElementById('side-bar');
 const $ = (id) => document.getElementById(id);
 
+const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
 const load = (key) => {
-  try { return JSON.parse(localStorage.getItem(key)) ?? {}; } catch { return {}; }
+  try { return obj(JSON.parse(localStorage.getItem(key))); } catch { return {}; }
 };
 const save = (key, value) => {
   try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* storage blocked */ }
@@ -29,9 +32,20 @@ const ENVS = { mounted: 'Mounted', handheld: 'Handheld', tailstock: 'Tailstock' 
 const moved = load(POSITIONS);    // env -> id -> { x, rise }: left edge, height above the drawer
 const switches = load(SWITCHES);  // env -> id -> true/false, only where the user chose
 for (const env in ENVS) {
-  moved[env] ??= {};
-  switches[env] ??= {};
+  moved[env] = obj(moved[env]);
+  switches[env] = obj(switches[env]);
 }
+
+// env -> { all, <id> }: size as a factor. A widget's own size beats "all".
+const SIZES = 'lathe-widget-sizes';
+const sizes = load(SIZES);
+for (const env in ENVS) sizes[env] = obj(sizes[env]);
+const clampScale = (k) => Math.min(cfg.maxScale, Math.max(cfg.minScale, Number(k) || 1));
+const scaleOf = (id, env) => clampScale(sizes[env][id] ?? sizes[env].all ?? 1);
+const sizeSlider = (value, set) => ({
+  slider: { min: cfg.minScale * 100, max: cfg.maxScale * 100, step: 5, value: Math.round(value * 100),
+    input: (percent) => { set(percent / 100); save(SIZES, sizes); } }
+});
 
 const items = new Map(cfg.items.map((item) => [item.id, item]));
 /** An item is offered where "on" names the environment; the value is its default. */
@@ -45,7 +59,7 @@ const environment = () => {
   return state.carvingMode === 'manual' ? 'handheld' : 'mounted';
 };
 for (const [id, value] of [['tail-chips', true], ['bit-chips', true], ['mounted-tool-grid', false],
-  ['tool-size-chips', false], ['btn-mode-mounted', false], ['btn-mode-manual', false]]) {
+  ['tool-size-chips', false], ['manual-tool-grid', false], ['grit-chips', false], ['btn-mode-mounted', false], ['btn-mode-manual', false]]) {
   $(id).addEventListener('click', () => { drilling = value; });
 }
 let env = environment();
@@ -82,6 +96,7 @@ function createWidget(id, kind, opts) {
   const showSettings = () => {
     openDialog(items.get(id).label, () => [
       ...(widget.settings?.() ?? []),
+      { title: 'Size (%)', ...sizeSlider(scaleOf(id, env), (k) => { sizes[env][id] = k; }) },
       { title: 'Widget', items: [
         { label: 'Put back in place', press: () => { delete moved[env][id]; save(POSITIONS, moved); }, close: true },
         { label: 'Hide widget', press: () => setOn(id, env, false), close: true }
@@ -101,7 +116,7 @@ function createWidget(id, kind, opts) {
     };
     const mine = grab;
     mine.timer = setTimeout(() => {
-      if (grab !== mine || mine.moved) return;
+      if (grab !== mine || mine.moved || dialogOpen() || box.hidden) return;
       mine.held = true;
       showSettings();
     }, cfg.longPressMs);
@@ -114,7 +129,7 @@ function createWidget(id, kind, opts) {
       clearTimeout(grab.timer);
     }
     if (!grab.onControl) {
-      moved[env][id] = { x: e.clientX - grab.dx, rise: baseline - (e.clientY - grab.dy + box.offsetHeight) };
+      moved[env][id] = { x: e.clientX - grab.dx, rise: baseline - (e.clientY - grab.dy + box.getBoundingClientRect().height) };
       updateWidgets();
     } else if (dialogOpen() || (widget.moving && state.estop)) {
       end();
@@ -263,7 +278,7 @@ function createLever(id, opts) {
   /** 0 at the bottom of the track, 1 at the top. */
   widget.at = (e) => {
     const r = track.getBoundingClientRect();
-    const pad = knob.offsetHeight / 2;
+    const pad = knob.getBoundingClientRect().height / 2;
     return 1 - Math.min(1, Math.max(0, (e.clientY - r.top - pad) / (r.height - 2 * pad)));
   };
   widget.show = (at, text) => {
@@ -297,22 +312,36 @@ const feed = createLever('w-feed', {
   moving: true,
   settings: () => [
     { title: 'Axis', items: [{ label: $('btn-feed-axis').textContent, press: press('btn-feed-axis') }] },
-    { title: 'Feed rate (mm per turn)', items: [...document.querySelectorAll('#feed-chips .chip')].map((chip) => ({
-      label: chip.textContent, on: chip.classList.contains('active'), press: () => chip.click()
-    })) }
+    { title: 'Feed rate (mm per turn)', items: chipItems('feed-chips') }
   ]
 });
 // Three positions: it stays where it is put, like the lever on a real lathe
 feed.drag = feed.tap = (e) => {
   const at = feed.at(e);
   const dir = at > 0.67 ? 1 : at < 0.33 ? -1 : 0;
-  if (dir !== state.feed.dir) document.querySelector(`[data-feed="${dir}"]`).click();
+  // Stop also ends threading, which leaves feed.dir at 0
+  if (dir !== state.feed.dir || (!dir && state.threading.engaged)) document.querySelector(`[data-feed="${dir}"]`).click();
 };
 feed.refresh = () => {
   const z = state.feed.axis === 'z';
   setText(feed.label, `⠿ Feed ${z ? 'Z' : 'X'}`);
   const names = z ? ['◀ Left', 'Stop', 'Right ▶'] : ['▲ In', 'Stop', '▼ Out'];
   feed.show((state.feed.dir + 1) / 2, names[state.feed.dir + 1]);
+};
+
+// Snaps to the rates the drawer offers
+const rate = createLever('w-feedrate', {
+  settings: () => [{ title: 'Feed rate (mm per turn)', items: chipItems('feed-chips', true) }]
+});
+rate.drag = rate.tap = (e) => {
+  const chips = document.querySelectorAll('#feed-chips .chip');
+  const chip = chips[Math.round(rate.at(e) * (chips.length - 1))];
+  if (chip && !chip.classList.contains('active')) chip.click();
+};
+rate.refresh = () => {
+  const rates = CONFIG.physics.feed.ratesMmPerRev;
+  setText(rate.label, '⠿ mm/rev');
+  rate.show(Math.max(0, rates.indexOf(state.feed.rate)) / Math.max(1, rates.length - 1), String(state.feed.rate));
 };
 
 /** A lever that drives one of the drawer sliders. */
@@ -344,6 +373,69 @@ power.refresh = () => {
   power.box.classList.toggle('lit', running());
 };
 
+/** A small square button standing in for a drawer button. view() -> { label, text, lit }. */
+function createButton(id, { target, view, ...opts }) {
+  const widget = createWidget(id, 'button', { cols: 0.5, rows: 0.5, ...opts });
+  widget.control = el(widget.box, 'button', 'w-control w-push');
+  widget.control.type = 'button';
+  // Pointer taps are handled by the widget; this is for the keyboard
+  widget.control.addEventListener('click', (e) => { if (!e.detail) widget.tap(); });
+  widget.tap = () => {
+    if (!(widget.moving && state.estop)) document.querySelector(target).click();
+  };
+  widget.refresh = () => {
+    const { label, text, lit } = view();
+    setText(widget.label, `⠿ ${label}`);
+    setText(widget.control, text);
+    widget.box.classList.toggle('lit', !!lit);
+  };
+  return widget;
+}
+
+const chipItems = (row, close) => [...document.querySelectorAll(`#${row} .chip`)].map((chip) => ({
+  label: chip.textContent, on: chip.classList.contains('active'), press: () => chip.click(), close
+}));
+
+createButton('w-halfnut', {
+  target: '#btn-halfnut',
+  view: () => ({ label: '½ nut', text: state.threading.engaged ? 'IN' : 'OUT', lit: state.threading.engaged }),
+  settings: () => [{ title: 'Thread pitch (mm)', items: chipItems('pitch-chips') }]
+});
+
+const compoundSettings = () => [{ title: 'Swivel angle', items: cfg.swivelPresetsDeg.map((deg) => ({
+  label: `${deg}°`, on: state.compoundAngle === deg, press: () => swivelTo(deg)
+})) }];
+for (const [id, dir, text] of [['w-compound-in', -1, 'IN'], ['w-compound-back', 1, 'BACK']]) {
+  createButton(id, {
+    target: `[data-compound="${dir}"]`, moving: true, settings: compoundSettings,
+    view: () => ({ label: `${state.compoundAngle}°`, text })
+  });
+}
+
+createButton('w-coolant', {
+  target: '#btn-coolant',
+  view: () => ({ label: 'Cool', text: state.coolant ? 'ON' : 'OFF', lit: state.coolant })
+});
+createButton('w-dir', {
+  target: '#btn-dir',
+  view: () => ({ label: 'Dir', text: state.direction > 0 ? 'FWD' : 'REV', lit: state.direction < 0 })
+});
+createButton('w-gear', {
+  target: '#btn-gear',
+  view: () => ({ label: 'Gear', text: CONFIG.machine.gears[state.gear].label })
+});
+
+const zeroSettings = () => [{ title: 'Readout', items: [
+  { label: $('btn-dro-mode').textContent, press: press('btn-dro-mode') },
+  { label: 'Clear zeros', press: press('btn-dro-abs'), close: true }
+] }];
+for (const [id, axis] of [['w-zero-x', 'X'], ['w-zero-z', 'Z']]) {
+  createButton(id, {
+    target: `#btn-zero-${axis.toLowerCase()}`, settings: zeroSettings,
+    view: () => ({ label: 'Zero', text: axis, lit: dro[`zero${axis}`] !== 0 })
+  });
+}
+
 // ---- Switching and the menu -------------------------------------------------
 
 /** Leaves a control out of the drawer while its widget is on. */
@@ -372,12 +464,16 @@ export function openWidgetMenu() {
       { title: 'Setup for', items: Object.entries(ENVS).map(([key, label]) => ({
         label, on: tab === key, press: () => { tab = key; }
       })) },
+      { title: 'Size of all widgets (%)', ...sizeSlider(clampScale(sizes[tab].all), (k) => { sizes[tab] = { all: k }; }) },
       { title: 'Press and hold a widget for its settings.', list: true, items: list.map((item) => ({
         label: item.label, on: isOn(item.id, tab), press: () => setOn(item.id, tab, !isOn(item.id, tab))
       })) },
       { items: [
         { label: 'Hide all', press: () => list.forEach((item) => setOn(item.id, tab, false)) },
-        { label: 'Defaults', press: () => { switches[tab] = {}; save(SWITCHES, switches); syncDrawer(); } },
+        { label: 'Defaults', press: () => {
+          switches[tab] = {}; sizes[tab] = {};
+          save(SWITCHES, switches); save(SIZES, sizes); syncDrawer();
+        } },
         { label: 'Reset positions', press: () => resetPositions(tab) }
       ] }
     ];
@@ -397,26 +493,44 @@ const setStyle = (node, name, value) => {
   if (node.style.getPropertyValue(name) !== value) node.style.setProperty(name, value);
 };
 
-/** Default places: left to right along the bottom, then in rows above. */
-function defaults(shown, size, width) {
-  const gap = 6;
+/**
+ * Default places: each widget goes to the lowest, then leftmost, free spot, so
+ * small ones stack beside large ones. What does not fit goes on a further page.
+ * Spots avoid the blocked boxes (float bar, PiP, banner). A widget too large for
+ * an empty page still gets one. keepFree: the pager's box.
+ */
+function defaults(shown, sizeOf, width, height, blocked, keepFree) {
   const places = {};
-  let x = gap;
-  let rise = 0;
-  let tallest = 0;
+  const pages = [];
+  const clear = (used, x, y, w, h) => used.every((u) => x + w <= u.x || u.x + u.w <= x || y + h <= u.y || u.y + u.h <= y);
   for (const widget of shown) {
-    const w = widget.cols * size;
-    if (x > gap && x + w > width) {
-      x = gap;
-      rise += tallest + gap;
-      tallest = 0;
+    const { w, h } = sizeOf(widget);
+    for (let page = 0; !places[widget.id]; page++) {
+      const empty = !pages[page];
+      const used = pages[page] ??= [...blocked, ...(keepFree ? [keepFree] : [])];
+      const ours = blocked.length + (keepFree ? 1 : 0);
+      const xs = [GAP, ...used.map((u) => u.x + u.w + GAP)].filter((x) => x >= GAP).sort((a, b) => a - b);
+      const ys = [0, ...used.map((u) => u.y + u.h + GAP)].filter((y) => y >= 0).sort((a, b) => a - b);
+      let spot;
+      for (const y of ys) {
+        const x = xs.find((x) => x + w <= width && y + h <= height && clear(used, x, y, w, h));
+        if (x !== undefined) { spot = { x, y }; break; }
+      }
+      if (!spot && (empty || used.length === ours)) spot = { x: GAP, y: 0 };
+      if (!spot) continue;
+      used.push({ ...spot, w, h });
+      places[widget.id] = { x: spot.x, rise: spot.y, page };
     }
-    places[widget.id] = { x, rise };
-    x += w + gap;
-    tallest = Math.max(tallest, widget.rows * size);
   }
-  return places;
+  return { places, pages: pages.length };
 }
+
+let page = 0;
+let layout;
+let layoutKey = '';
+const pager = el(root, 'button', 'w-pager');
+pager.type = 'button';
+pager.addEventListener('click', () => { page++; });
 
 /** Call once per frame: the widgets follow the drawer, also while it slides. */
 export function updateWidgets() {
@@ -451,12 +565,42 @@ export function updateWidgets() {
   // Screen order follows the settings file
   const order = cfg.items.map((item) => item.id);
   shown.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
-  const places = defaults(shown, size, usable);
+  const ceiling = Math.round(loadMeter.getBoundingClientRect().bottom) + GAP;
+  const sizeOf = (widget) => {
+    const k = scaleOf(widget.id, env);
+    return { w: widget.cols * size * k, h: widget.rows * size * k };
+  };
+  const roomH = baseline - ceiling;
+  // Keep clear of the other floating controls
+  const blocked = ['float-bar', 'pip-frame', 'carve-banner']
+    .map((id) => $(id).getBoundingClientRect())
+    .filter((r) => r.width && r.height)
+    .map((r) => ({ x: Math.round(r.left), y: Math.round(baseline - r.bottom), w: Math.round(r.width), h: Math.round(r.height) }));
+  const key = JSON.stringify([env, usable, roomH, size, blocked, shown.map((wd) => [wd.id, scaleOf(wd.id, env)])]);
+  if (key !== layoutKey) {
+    layoutKey = key;
+    layout = defaults(shown, sizeOf, usable, roomH, blocked);
+    const half = size / 2;
+    if (layout.pages > 1) layout = defaults(shown, sizeOf, usable, roomH, blocked, { x: usable - half, y: 0, w: half, h: half });
+  }
+  page %= Math.max(1, layout.pages);
+  pager.hidden = layout.pages < 2;
+  if (!pager.hidden) {
+    setText(pager, `${page + 1}/${layout.pages} ▸`);
+    pager.setAttribute('aria-label', 'Show more widgets');
+    setStyle(pager, 'left', `${Math.round(usable - size / 2)}px`);
+    setStyle(pager, 'top', `${Math.round(baseline - size / 2)}px`);
+  }
   for (const widget of shown) {
-    const { x, rise } = moved[env][widget.id] ?? places[widget.id];
-    const height = widget.rows * size;
-    const left = Math.min(Math.max(4, x), w - widget.cols * size - 4);
-    const top = Math.min(Math.max(64, baseline - rise - height), h - height - 4);
+    const saved = moved[env][widget.id];
+    const own = Number.isFinite(saved?.x) && Number.isFinite(saved?.rise) ? saved : null;
+    const { x, rise } = own ?? layout.places[widget.id];
+    // A widget the user has placed stays on every page
+    widget.box.hidden = !own && layout.places[widget.id].page !== page;
+    const { w: boxW, h: boxH } = sizeOf(widget);
+    const left = Math.max(4, Math.min(x, w - boxW - 4));
+    const top = Math.max(ceiling, Math.min(baseline - rise - boxH, h - boxH - 4));
+    setStyle(widget.box, '--k', String(scaleOf(widget.id, env)));
     setStyle(widget.box, 'left', `${Math.round(left)}px`);
     setStyle(widget.box, 'top', `${Math.round(top)}px`);
   }

@@ -98,7 +98,7 @@ function handheldTools() {
 function tailstockTools() {
   const pick = (key) => {
     // Choosing the mounted tool again would needlessly pull the tailstock back
-    if (state.tailTool === key) return true;
+    if (state.tailTool === key) { $('tail-chips').click(); return true; }
     return press('tail-chips', 'value', key);
   };
   const live = { id: 'live', name: 'Live Center', note: 'Supports the free end', current: state.tailTool === 'live', apply: () => pick('live') };
@@ -114,7 +114,7 @@ function tailstockTools() {
         name: def.labels?.[i] ?? `Ø${dia} mm`,
         current: chosen,
         apply: () => {
-          if (chosen) return true;
+          if (chosen) return pick(key);
           return pick(key) && press('bit-chips', 'value', dia);
         }
       };

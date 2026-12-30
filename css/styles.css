@@ -892,9 +892,13 @@ body.splash > *:not(#viewport):not(#splash):not(#webgl-fallback):not(#startup-er
 }
 
 .widget.button { width: calc(var(--s) / 2); height: calc(var(--s) / 2); display: flex; flex-direction: column; padding: 2px 6px 6px; }
-.widget.button .w-label { height: 12px; line-height: 12px; }
-.w-push { flex: 1; display: flex; align-items: center; justify-content: center; border-radius: 10px; background: var(--surface-elev); font-weight: 800; cursor: pointer; }
+.widget.button .w-label { height: 12px; line-height: 12px; font-size: 10px; overflow: hidden; }
+.w-push { flex: 1; min-height: 0; width: 100%; padding: 0; border: 0; color: inherit; font: inherit; font-size: 12px; display: flex; align-items: center; justify-content: center; border-radius: 10px; background: var(--surface-elev); font-weight: 800; cursor: pointer; }
 .button.lit .w-push { background: #16a34a; color: #fff; }
+.w-pager[hidden] { display: none; }
+.w-pager { position: absolute; width: calc(var(--s) / 2); height: calc(var(--s) / 2); border: 1px solid #facc15; border-radius: 14px; background: var(--surface); color: #facc15; font-weight: 800; pointer-events: auto; cursor: pointer; }
+/* The readout grid keeps its columns when a Zero button moves to a widget */
+.dro-grid .in-widget { display: block !important; visibility: hidden; }
 
 /* Widget settings and widget menu */
 #widget-dialog {
@@ -927,3 +931,9 @@ body.splash > *:not(#viewport):not(#splash):not(#webgl-fallback):not(#startup-er
 .wd-list button { display: flex; align-items: center; justify-content: space-between; }
 .wd-list button::after { content: 'OFF'; color: var(--text-dim); }
 .wd-list button[aria-pressed="true"]::after { content: 'ON'; color: #facc15; }
+
+/* Widget size set by the user */
+.widget { --k: 1; transform: scale(var(--k)); transform-origin: top left; }
+.wd-slider { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+.wd-slider input { flex: 1; min-width: 0; }
+.wd-slider b { min-width: 48px; text-align: right; }

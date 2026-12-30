@@ -20,6 +20,7 @@ window.addEventListener('keydown', (e) => {
   }
   // Sliders and lists keep their own arrow-key behaviour
   if (e.target.matches?.('input, select, textarea')) return;
+  if (document.querySelector('dialog[open]')) return;
   const move = JOG[e.code];
   if (!move || e.altKey) return;
   e.preventDefault();

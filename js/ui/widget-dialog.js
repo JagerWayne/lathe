@@ -13,6 +13,10 @@ function draw() {
   body.textContent = '';
   for (const section of current()) {
     if (section.title) body.appendChild(document.createElement('h3')).textContent = section.title;
+    if (section.slider) {
+      drawSlider(section.slider, section.title);
+      continue;
+    }
     const row = body.appendChild(document.createElement('div'));
     row.className = section.list ? 'wd-list' : 'wd-row';
     for (const item of section.items) {
@@ -28,7 +32,33 @@ function draw() {
   }
 }
 
+function drawSlider({ input, value, ...attrs }, label) {
+  const row = body.appendChild(document.createElement('div'));
+  row.className = 'wd-slider';
+  const range = row.appendChild(document.createElement('input'));
+  Object.assign(range, { type: 'range', ...attrs, value });
+  range.setAttribute('aria-label', label);
+  const out = row.appendChild(document.createElement('b'));
+  out.textContent = `${value}%`;
+  // No redraw here: that would drop the slider from under the finger
+  range.addEventListener('input', () => {
+    out.textContent = `${range.value}%`;
+    input(Number(range.value));
+  });
+}
+
+// The finger that opened the dialog by holding must not press anything in it
+let armed = false;
+dialog.addEventListener('pointerdown', () => { armed = true; }, true);
+dialog.addEventListener('click', (e) => {
+  if (!armed && e.detail) {       // e.detail is 0 for keyboard clicks, which still work
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  }
+}, true);
+
 export function openDialog(heading, build) {
+  if (!dialog.open) armed = false;
   title.textContent = heading;
   current = build;
   draw();

@@ -110,10 +110,10 @@
           <div class="card-title"><span>Spindle Drive</span><span id="spindle-rec-label" class="hint"></span></div>
           <div class="row">
             <button class="btn" id="btn-power" data-widget="w-power">Power: OFF</button>
-            <button class="btn" id="btn-dir">Dir: FWD ↻</button>
-            <button class="btn" id="btn-gear">Gear: HI</button>
+            <button class="btn" id="btn-dir" data-widget="w-dir">Dir: FWD ↻</button>
+            <button class="btn" id="btn-gear" data-widget="w-gear">Gear: HI</button>
           </div>
-          <button class="btn" id="btn-coolant">Coolant: OFF</button>
+          <button class="btn" id="btn-coolant" data-widget="w-coolant">Coolant: OFF</button>
           <div class="slider-group" data-widget="w-speed">
             <div class="slider-header"><span>Target Speed</span><span class="val" id="val-rpm">1200 RPM</span></div>
             <input type="range" id="rng-rpm" aria-label="Target speed" />
@@ -152,9 +152,9 @@
           <div class="card-title"><span>Digital Readout (mm)</span></div>
           <div class="dro-grid">
             <div class="dro-read"><b id="dro-x-label">X Ø</b><span id="dro-x">110.00</span></div>
-            <button class="btn" id="btn-zero-x">Zero X</button>
+            <button class="btn" id="btn-zero-x" data-widget="w-zero-x">Zero X</button>
             <div class="dro-read"><b>Z</b><span id="dro-z">60.00</span></div>
-            <button class="btn" id="btn-zero-z">Zero Z</button>
+            <button class="btn" id="btn-zero-z" data-widget="w-zero-z">Zero Z</button>
           </div>
           <div class="row">
             <button class="btn active" id="btn-dro-mode">X reads: Diameter Ø</button>
@@ -191,7 +191,7 @@
             <button class="btn" data-feed="0">Stop</button>
             <button class="btn" data-feed="1" id="btn-feed-pos">Right ▶</button>
           </div>
-          <div class="chip-row" id="feed-chips"></div>
+          <div class="chip-row" id="feed-chips" data-widget="w-feedrate"></div>
           <div class="row">
             <button class="btn" id="btn-limit-z">Set Z stop</button>
             <button class="btn" id="btn-limit-x">Set X stop</button>
@@ -202,7 +202,7 @@
         <div class="card">
           <div class="card-title"><span>Threading Half-Nut (pitch mm)</span></div>
           <div class="chip-row" id="pitch-chips"></div>
-          <button class="btn" id="btn-halfnut">Engage Half-Nut</button>
+          <button class="btn" id="btn-halfnut" data-widget="w-halfnut">Engage Half-Nut</button>
           <div class="hint">Pick a 60° thread tool, set the depth, then engage. FWD cuts toward the chuck.</div>
         </div>
 
@@ -213,8 +213,8 @@
             <input type="range" id="rng-compound" aria-label="Compound angle" />
           </div>
           <div class="row">
-            <button class="btn" data-compound="-1">Feed in</button>
-            <button class="btn" data-compound="1">Feed back</button>
+            <button class="btn" data-compound="-1" data-widget="w-compound-in">Feed in</button>
+            <button class="btn" data-compound="1" data-widget="w-compound-back">Feed back</button>
           </div>
         </div>
 
