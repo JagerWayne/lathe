@@ -42,3 +42,13 @@ test('unreadable saved settings do not block later writes', () => {
     delete globalThis.localStorage;
   }
 });
+
+test('program file names carry the title from the O line', async () => {
+  const { programFileName, titleSlug } = await import('../js/project/keep.js');
+  assert.equal(programFileName('%\nO0007 (HEX NUT M16)\nG21\n%'), 'O0007-hex-nut-m16');
+  assert.equal(programFileName('O0007\nG21'), 'O0007');
+  assert.equal(programFileName('O0007 (***)\nG21'), 'O0007');   // only symbols: no trailing dash
+  assert.equal(programFileName('G21 M30'), 'program');
+  assert.equal(programFileName(`O1 (${'A'.repeat(90)})`), `O1-${'a'.repeat(60)}`);
+  assert.equal(titleSlug('Ø28 × 60 Brass!'), 'ø28-60-brass');
+});

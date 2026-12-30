@@ -1,5 +1,6 @@
 // G-code program storage: samples, autosave, .nc files and renumbering.
 import { CONFIG } from '../config.js';
+import { programFileName } from './keep.js';
 
 const PROGRAM = 'lathe-gcode-program';
 
