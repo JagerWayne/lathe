@@ -83,6 +83,15 @@ function offerFix() {
 }
 
 // A sample is a new job: it gets a new blank, whatever was done to the old one
+// On a short phone, while the text has the focus, the keypad shows and the tab rows step aside (css/gcode.css)
+$('gc-editor').addEventListener('focusin', () => body.classList.add('gc-typing'));
+$('gc-editor').addEventListener('focusout', () => body.classList.remove('gc-typing'));
+// The editor's own buttons keep the text focus when tapped, so the rows do not jump under the tap
+for (const node of [panel.querySelector('.gc-tools'), $('gc-back'), panel.querySelector('.gc-run')]) {
+  node.addEventListener('pointerdown', (e) => { if (e.target.closest('button, summary')) e.preventDefault(); });
+}
+// A choice in the More menu closes it
+for (const button of $('gc-more').querySelectorAll('button')) button.addEventListener('click', () => { $('gc-more').open = false; });
 $('gc-samples').addEventListener('click', () => openSamples((sample) => replaceProgram(sampleText(sample), `${sample.name}: new blank mounted`, { freshBlank: true, sample: true })));
 
 /**
@@ -253,7 +262,10 @@ function applySettings(change) {
 function show(name) {
   view = name;
   for (const node of panel.querySelectorAll('.gc-view')) node.hidden = node.id !== `gc-view-${name}`;
-  for (const node of panel.querySelectorAll('[data-view]')) node.setAttribute('aria-pressed', node.dataset.view === name);
+  // Check is part of Write: the Write tab stays pressed while the check view shows
+  for (const node of panel.querySelectorAll('[data-view]')) node.setAttribute('aria-pressed', node.dataset.view === name || (name === 'check' && node.dataset.view === 'edit'));
+  // Undo and Redo typing are for the text only
+  for (const id of ['gc-undo', 'gc-redo']) $(id).hidden = name !== 'edit';
   check();
   if (name === 'setup') drawSettings();
   if (name === 'check') big.draw();
@@ -388,6 +400,10 @@ function refresh() {
   updateRunStrip(status);
   const busy = BUSY.includes(status.state);
   body.classList.toggle('gc-busy', busy);
+  // Start is off while a program runs and reads Continue after a hold; Hold is on only while it runs
+  $('gc-start').disabled = status.state === 'running';
+  setText('gc-start', status.state === 'hold' ? 'Continue' : 'Start');
+  $('gc-hold').disabled = status.state !== 'running';
   editor.lock(busy);
   for (const node of panel.querySelectorAll('.gc-lockable')) node.disabled = busy;
 

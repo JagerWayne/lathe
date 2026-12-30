@@ -57,15 +57,15 @@ chuck. Choosing a turning tool releases the C axis.
 ## G-code simulator
 
 The **G-code** tab runs lathe programs on the same machine you turn by hand.
-Pick a sample, or type, paste or open a `.nc` file, then tap **Cycle Start**. **Samples…** shows a card for each sample: a picture of its tool path, the material, the run time at 1× and the level. **My programs** keeps named copies of your programs on this phone (Open, Delete). **Save** names the file after the title, such as `O0007-hex-nut-m16.nc`.
+Pick a sample, or type, paste or open a `.nc` file, then tap **Start** (**Write** is the editor, **Run** the run controls, **Setup** the tool table). On a short phone the keypad and the mode row appear while you type. **Samples…** shows a card for each sample: a picture of its tool path, the material, the run time at 1× and the level. **My programs** keeps named copies of your programs on this phone (Open, Delete). **Save** names the file after the title, such as `O0007-hex-nut-m16.nc`.
 **Check** shows the toolpath as a flat drawing, **Run** has Single Block, Optional
-Stop, Block Skip, Dry Run and the overrides, and **Tools** sets the tool table and
+Stop, Block Skip, Dry Run and the overrides, and **Setup** sets the tool table and
 work offsets. Errors name the line. While a program runs the manual controls are
 locked; **Reset** stops it and gives them back.
 
 X is a diameter, lengths are in mm (or inch with G20). A comment such as
 `(STOCK D40 L80 ALU)` mounts that blank if the current one is untouched. Choosing a
-sample, or Cycle Start after a part was cut off, asks first and then mounts a fresh one. Picking a sample, opening a file or New keeps your own program: **Get back my program** brings it back, even after a reload. When a simple error has a safe fix, such as a cut with no feed (G99, mm/rev), a **Fix it** button writes it into the program; Undo takes it back.
+sample, or Start after a part was cut off, asks first and then mounts a fresh one. Picking a sample, opening a file or New keeps your own program: **Get back my program** brings it back, even after a reload. When a simple error has a safe fix, such as a cut with no feed (G99, mm/rev), a **Fix it** button writes it into the program; Undo takes it back.
 
 Supported (Fanuc, G-code system A):
 
@@ -74,7 +74,7 @@ Supported (Fanuc, G-code system A):
 - M00-M05, M08, M09, M30, M41, M42, and T words (T0101 = station 1, offset 1)
 
 On a phone the **Run view** strip has 1×, 5× and Max speeds, a progress bar with
-time left, and **Zoom to cut** (on by default: Cycle Start moves the camera to the
+time left, and **Zoom to cut** (on by default: Start moves the camera to the
 tool; turn it off to keep your view). When the program ends, a card shows the time,
 the parts cut off, **Save STL** (the last part cut off) and **Run again**. The screen
 stays awake while a program runs (`config/ui.json` "keepAwake"; browsers may refuse).

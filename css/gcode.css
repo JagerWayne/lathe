@@ -12,8 +12,14 @@
 .gc-view { display: flex; flex-direction: column; gap: 6px; flex: 1; min-height: 0; }
 #gc-view-run, #gc-view-setup { overflow-y: auto; }
 #gc-view-run > *, #gc-view-setup > * { flex-shrink: 0; }
-.gc-tools { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
-.gc-tools > * { min-width: 0; padding: 0 2px; }
+.gc-tools > * { flex: 1; min-width: 0; padding: 0 4px; }
+/* More: the rest of the file keys, in a list that opens over the editor */
+.gc-more { flex: 1; min-width: 0; position: relative; }
+.gc-more summary { list-style: none; display: flex; align-items: center; justify-content: center; min-height: 44px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-elev); color: var(--text); font-weight: 700; font-size: 12px; cursor: pointer; }
+.gc-more summary::-webkit-details-marker { display: none; }
+.gc-more[open] summary { border-color: var(--yellow); color: var(--yellow); }
+.gc-more-list { position: absolute; top: 100%; right: 0; z-index: 5; width: min(280px, calc(100vw - 24px)); margin-top: 4px; padding: 6px; display: grid; grid-template-columns: 1fr 1fr; gap: 5px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-solid); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4); }
+.gc-more-list button { min-width: 0; }
 .gc-tools select { grid-column: span 2; width: 100%; min-height: 44px; }
 .gc-findbar input, .gc-fields input, .gc-toolhead select { min-width: 0; width: 100%; min-height: 44px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-solid); color: var(--text); padding: 0 8px; user-select: text; -webkit-user-select: text; }
 #gc-preview { width: 100%; height: 78px; flex-shrink: 0; background: #0f1218; border-radius: 10px; }
@@ -44,8 +50,12 @@
 #gc-fix { flex-shrink: 0; width: 100%; min-height: 44px; margin: 0 0 6px; text-align: left; }
 #gc-warn { font-size: 11px; color: var(--warn); flex-shrink: 0; }
 #gc-warn:empty { display: none; }
-.gc-keypad { display: flex; flex-direction: column; gap: 3px; }
-.gc-keypad > div { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 3px; }
+/* Seven keys a row, 44 px high: three rows of one page, then the page switch and the control keys */
+.gc-keypad { display: flex; flex-direction: column; gap: 3px; flex-shrink: 0; }
+.gc-page { display: flex; flex-direction: column; gap: 3px; }
+.gc-page[hidden] { display: none; }
+.gc-keyrow { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; }
+.gc-keyctl { grid-template-columns: 1.4fr 3fr 1.3fr 1.3fr; }
 #tab-gcode .gc-keypad button { min-height: 44px; min-width: 0; padding: 0; border-radius: 7px; font: 700 13px ui-monospace, Menlo, monospace; }
 .gc-keypad.off { opacity: 0.4; pointer-events: none; }
 #gc-pad { flex-shrink: 0; }
@@ -66,6 +76,12 @@ body.gc-full #bottom-sheet .sheet-body { margin-bottom: 0; }
 @media (min-width: 820px) and (min-height: 501px) {
   #gc-size { display: none; }
   body.gc-full:not(.drawer-hidden) #bottom-sheet { --sheet-height: calc(100dvh - 90px); }
+}
+
+/* Short phone: the keypad and the mode row show while the text has the focus, so the editor gets the height */
+@media (max-height: 699px) {
+  body:not(.gc-typing) #tab-gcode #gc-pad { display: none; }
+  body.gc-typing .tab-bar, body.gc-typing #tab-gcode .gc-head { display: none; }
 }
 
 /* The tool cannot be changed by hand while a program runs */
