@@ -66,14 +66,10 @@
 }
 .tp-stage canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
 .tp-caption {
-  position: absolute;
-  top: 6px;
-  left: 8px;
-  right: 8px;
+  margin-bottom: 4px;
   text-align: center;
   font-size: 12px;
   font-weight: 700;
-  text-shadow: 0 1px 3px #000;
   pointer-events: none;
 }
 .tp-step {

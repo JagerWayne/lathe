@@ -6,6 +6,7 @@ import { camera, controls, scene } from '../scene/renderer.js';
 import { restoreView } from '../scene/fit.js';
 import { latheGroup } from '../machine/parts.js';
 import { enterFullscreen } from './immersive.js';
+import { offerTips } from './help.js';
 
 const cfg = CONFIG.ui.splash;
 const root = document.getElementById('splash');
@@ -58,6 +59,7 @@ function leave() {
   if (CONFIG.ui.fullscreenOnFirstTap) enterFullscreen();
   root.remove();
   document.body.classList.remove('splash');
+  offerTips();
   controls.enabled = true;
   restoreView();
   window.removeEventListener('keydown', holdKeys, true);
@@ -84,4 +86,5 @@ if (splashActive) {
   markStarted();
   root.remove();
   document.body.classList.remove('splash');
+  offerTips();
 }

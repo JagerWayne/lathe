@@ -595,7 +595,7 @@ on('btn-interlock', () => { state.interlock = !state.interlock; guardChanged(); 
 function applyWorkLight() {
   setWorkLight(state.workLightOn);
   $('btn-light').classList.toggle('active', state.workLightOn);
-  toggle('btn-light-toggle2', state.workLightOn, `Work LED: ${state.workLightOn ? 'ON' : 'OFF'}`);
+  toggle('btn-light-toggle2', state.workLightOn, `Light: ${state.workLightOn ? 'ON' : 'OFF'}`);
 }
 for (const id of ['btn-light', 'btn-light-toggle2']) {
   on(id, () => { state.workLightOn = !state.workLightOn; keepSetting('workLight', state.workLightOn); applyWorkLight(); });

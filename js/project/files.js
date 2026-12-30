@@ -138,7 +138,10 @@ export function projectText() {
   });
 }
 
-export const saveProject = () => download(projectText(), 'lathe-project.json', 'application/json');
+export function saveProject() {
+  download(projectText(), 'lathe-project.json', 'application/json');
+  events.projectSaved();
+}
 export { PROJECT_MAX_CHARS };
 
 /** Validates the file and fills the profile. Returns the parsed project. */

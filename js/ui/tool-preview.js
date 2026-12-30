@@ -12,6 +12,9 @@ import { liveCenter } from '../machine/tailstock.js';
 
 const FOV = 30;
 const SPIN = 0.6;                              // rad/s
+// Cm from the tip framed as the head: the blade or bit, not the shank. Internal tools are longer.
+const REACH = 2.6;
+const INTERNAL_REACH = 3.2;
 
 const clamp = THREE.MathUtils.clamp;
 const mm = (v) => `${+v.toFixed(2)} mm`;
@@ -35,7 +38,7 @@ const builders = {
     return {
       model: hardware.createMountedTool(key, { size }),
       tip: new THREE.Vector3(),
-      reach: def.internal ? 1.8 : clamp(width / 8, 1.2, 2),
+      reach: def.internal ? INTERNAL_REACH : REACH,
       dims
     };
   },
@@ -63,7 +66,7 @@ const builders = {
     if (def.pointAngle) dims.push(['Point', `${def.pointAngle}°`]);
     if (def.countersinkAngle) dims.push(['Countersink', `${def.countersinkAngle}°`]);
     dims.push(['Length', mm(lengthMm)]);
-    return { model, tip: new THREE.Vector3(tipX, 0, 0), reach: clamp(diaMm / 8, 1.8, 4), dims };
+    return { model, tip: new THREE.Vector3(tipX, 0, 0), reach: clamp(diaMm / 8, REACH, 4), dims };
   },
   center() {
     const model = liveCenter.clone();          // shares the machine's geometry
@@ -83,7 +86,7 @@ const builders = {
     return {
       model: hardware.createManualTool(key, { widthMm: width }),
       tip: new THREE.Vector3(),
-      reach: clamp(width / 7, 1.4, 2.6),
+      reach: REACH,
       dims
     };
   }
@@ -100,8 +103,8 @@ const caption = document.createElement('div');
 caption.className = 'tp-caption';
 const dimLine = document.createElement('div');
 dimLine.className = 'tp-dims';
-stage.append(canvas, caption);
-previewElement.append(stage, dimLine);
+stage.append(canvas);
+previewElement.append(caption, stage, dimLine);
 export const previewStage = stage;
 
 let view = null;                               // scene and camera, made on first use

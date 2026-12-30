@@ -24,10 +24,14 @@ All paths are relative, so it also works on GitHub Pages under `/lathe/`.
   chisels and sandpaper grits.
 - **G-code tab:** run lathe programs (see below).
 - **Project tab:** blueprint challenges with a score, save/load, STL export.
+- **Floating buttons:** undo, redo, Measure (caliper: tap the workpiece), sound, Help.
+- **First visit:** a few tips open once. **Help** shows them again, and starts
+  **Make your first part**, a checklist that ticks itself as you work: spindle on,
+  move the tool, cut 2 mm off the diameter over 20 mm, back the tool out, spindle
+  off, save project.
 - **Saved part:** a cut part is kept on this device. On the next visit, **Continue where you left off** brings it back, or **Start a new blank** discards it.
 - **Cut parts are asked about:** Reset Stock Blank, a blueprint start, loading a project or a sample asks first if the part has been cut.
-- **Floating buttons:** undo, redo, caliper (tap the workpiece), sound.
-- **Side buttons:** Menu, Widgets, Tools, and Hide, which hides every widget until tapped again. On phones Along and Swivel start hidden; widgets fade when untouched for a few seconds.
+- **Side buttons:** Menu, Widgets, Tools, Help, and Hide, which hides every widget until tapped again. On phones Along and Swivel start hidden; widgets fade when untouched for a few seconds.
 - **Remembered:** the camera, and the top view size (Off, Compact, Expanded, Split), are kept across reloads.
 - **In the 3D view:** drag the handwheels; the headstock buttons, speed knob and
   gear lever work.
@@ -92,7 +96,7 @@ notes and are ignored. 1 unit = 1 cm unless a key says otherwise.
 | `config/physics.json` | Spindle speeds, cutting rates, power feed rates, thread pitches, surface finish, sandpaper grits, heat, motor load and stall, chatter, knurling, chisel slider ranges |
 | `config/materials.json` | Materials (speeds, hardness, colors, chips), stock shaders, blank shapes, chip pools, motor power and load model |
 | `config/tools.json` | Mounted tools (outline, sizes, finish, reach), hand tools, drills, and the dimensions of the add-on hardware and workholding |
-| `config/ui.json` | Startup choices, jog steps, handwheel travel, undo depth, STL detail levels (Draft, Normal, Fine), which tools are listed and their labels |
+| `config/ui.json` | Startup choices, jog steps, handwheel travel, undo depth, STL detail levels (Draft, Normal, Fine), which tools are listed and their labels, the Help tips and the first-part steps |
 | `config/audio.json` | Volume and the synthesized motor, cutting, chatter and collision sounds |
 | `config/blueprints.json` | Challenge target profiles, tolerance and holding allowance |
 | `config/appearance.json` | UI theme, scene, lights, surface colors of the machine, ghost overlays |

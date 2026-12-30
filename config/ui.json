@@ -29,6 +29,34 @@
     "elevationDeg": 24,
     "distanceFactor": 1.05
   },
+  "help": {
+    "_about": "Tips shown on the first visit (then only from the Help button), and the steps of Make your first part. Each step ticks itself from the machine; the test for each step is in js/modules/lesson.js.",
+    "seenKey": "lathe-tips-seen",
+    "title": "Help",
+    "tips": [
+      "Power: ON starts the spindle. The speed lever sets the RPM.",
+      "Drag the Ø and Z dials on screen, or the handwheels in the 3D view, to move the tool.",
+      "Undo (↶) takes back the last cut. Ctrl+Z does the same on a keyboard.",
+      "Save project in the Project tab keeps your part as a file on this device.",
+      "Tap Help at any time to see these tips again, or to start Make your first part."
+    ],
+    "close": "Got it",
+    "lessonButton": "Make your first part",
+    "lessonTitle": "Make your first part",
+    "lessonClose": "Close",
+    "next": "Next: ",
+    "done": "First part finished. You can start again from Help.",
+    "cutDiameterLossMm": 2,
+    "cutLengthMm": 20,
+    "steps": [
+      {"id": "spindle", "text": "Start the spindle (Power: ON)"},
+      {"id": "move", "text": "Move the tool to the blank with the Ø dial"},
+      {"id": "cut", "text": "Cut {loss} mm off the diameter over {length} mm"},
+      {"id": "retract", "text": "Move the tool back, clear of the part"},
+      {"id": "stop", "text": "Stop the spindle (Power: OFF)"},
+      {"id": "save", "text": "Save project (Project tab)"}
+    ]
+  },
   "askAboutCutPart": true,
   "partSave": {
     "_about": "The cut part is saved on this device after a change, at most once per delayMs while cutting goes on.",

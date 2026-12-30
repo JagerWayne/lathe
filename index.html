@@ -58,7 +58,7 @@
       'js/machine/batch.js', 'js/machine/chisel.js', 'js/machine/extras.js', 'js/machine/frame.js', 'js/machine/lamp.js',
       'js/machine/parts.js', 'js/machine/spindle.js', 'js/machine/tailstock.js', 'js/main.js',
       'js/modules/audio.js', 'js/modules/blueprints.js', 'js/modules/cutters.js', 'js/modules/export.js',
-      'js/modules/hardware.js', 'js/modules/materials.js', 'js/project/blueprint.js',
+      'js/modules/hardware.js', 'js/modules/lesson.js', 'js/modules/materials.js', 'js/project/blueprint.js',
       'js/project/files.js', 'js/project/keep.js', 'js/project/part-save.js', 'js/project/program-files.js', 'js/scene/fit.js',
       'js/scene/preview.js', 'js/scene/quality.js', 'js/scene/renderer.js', 'js/scene/surfaces.js', 'js/scene/toolpath.js',
       'js/sim/chips.js', 'js/sim/collision.js', 'js/sim/cutting.js', 'js/sim/executor.js',
@@ -67,7 +67,7 @@
       'js/sim/tools.js', 'js/sim/update.js', 'js/sound.js', 'js/state.js', 'js/ui/cut-part.js',
       'js/ui/ask.js', 'js/ui/dro.js', 'js/ui/gcode-editor.js', 'js/ui/gcode-settings.js',
       'js/ui/gcode-tab.js', 'js/ui/gcode-run.js', 'js/ui/gcode-view.js', 'js/ui/gcode-widgets.js', 'js/ui/gcode-words.js',
-      'js/ui/hud.js', 'js/ui/immersive.js', 'js/ui/milling.js', 'js/ui/panels.js', 'js/ui/pip-zoom.js', 'js/ui/pip.js', 'js/ui/project.js', 'js/ui/sheet.js',
+      'js/ui/help.js', 'js/ui/hud.js', 'js/ui/immersive.js', 'js/ui/milling.js', 'js/ui/panels.js', 'js/ui/pip-zoom.js', 'js/ui/pip.js', 'js/ui/project.js', 'js/ui/sheet.js',
       'js/ui/sidebar.js', 'js/ui/splash.js', 'js/ui/toast.js', 'js/ui/tool-picker.js',
       'js/ui/tool-preview.js',
       'js/ui/widget-dialog.js', 'js/ui/widgets.js', 'js/workpiece/mesh.js',
@@ -202,8 +202,8 @@
       <div class="pill"><span class="pill-label">Z mm</span><span class="pill-val" id="hud-z">60.00</span></div>
     </div>
     <div class="top-actions">
-      <button class="icon-btn active" id="btn-pip" title="Toggle Top-Down PiP">PiP</button>
-      <button class="icon-btn active" id="btn-light" title="Toggle Work Light">LED</button>
+      <button class="icon-btn active" id="btn-pip" title="Show or hide the top view">Top view</button>
+      <button class="icon-btn active" id="btn-light" title="Turn the work light on or off">Light</button>
       <button class="icon-btn estop" id="btn-estop" title="Emergency Stop (Space)">STOP</button>
     </div>
     <!-- Messages: top left, over the readouts, so they cover no button -->
@@ -225,9 +225,16 @@
   </div>
 
   <div id="mill-line" hidden></div>
-  <div id="carve-banner">FREEHAND CARVE: Drag across workpiece (3D or PiP)</div>
+  <div id="carve-banner">FREEHAND CARVE: Drag across workpiece (3D or top view)</div>
 
   <div id="measure-panel" hidden></div>
+  <section id="lesson" hidden>
+    <details>
+      <summary><b id="lesson-title"></b> <span id="lesson-count"></span><span id="lesson-next"></span></summary>
+      <ol id="lesson-steps"></ol>
+      <button type="button" id="lesson-close"></button>
+    </details>
+  </section>
 
   <dialog id="cut-part-dialog" class="name-dialog" aria-labelledby="cut-part-title">
     <h2 id="cut-part-title">Part cut off</h2>
@@ -266,17 +273,26 @@
     </form>
   </dialog>
 
+  <dialog id="help-dialog" class="name-dialog" aria-labelledby="help-title">
+    <h2 id="help-title"></h2>
+    <ol id="help-tips" class="help-list"></ol>
+    <div class="row">
+      <button class="btn primary" type="button" id="help-lesson"></button>
+      <button class="btn" type="button" id="help-close" autofocus></button>
+    </div>
+  </dialog>
+
   <!-- Top-Down Precision PiP Container -->
   <div id="pip-frame">
     <canvas id="pip-hud"></canvas>
-    <div class="pip-badge">TOP-DOWN 2D</div>
-    <button class="pip-cycle-btn" id="btn-pip-cycle" title="Resize PiP">⤢</button>
+    <div class="pip-badge">TOP VIEW</div>
+    <button class="pip-cycle-btn" id="btn-pip-cycle" title="Resize top view">⤢</button>
   </div>
 
   <div id="float-bar">
     <button class="icon-btn" id="btn-undo" title="Undo (Ctrl+Z)" aria-label="Undo">↶</button>
     <button class="icon-btn" id="btn-redo" title="Redo (Ctrl+Y)" aria-label="Redo">↷</button>
-    <button class="icon-btn" id="btn-measure" title="Caliper: tap the workpiece">⌀?</button>
+    <button class="icon-btn" id="btn-measure" title="Caliper: tap the workpiece">Measure</button>
     <button class="icon-btn" id="btn-mute" title="Sound on / off">🔊</button>
   </div>
 
@@ -588,7 +604,7 @@
           <div class="card-title"><span>Safety & Lighting</span></div>
           <div class="row">
             <button class="btn active" id="btn-collision-toggle">Collision Guard: ON</button>
-            <button class="btn active" id="btn-light-toggle2">Work LED: ON</button>
+            <button class="btn active" id="btn-light-toggle2">Light: ON</button>
           </div>
           <div class="row">
             <button class="btn" id="btn-guard">Chuck Guard: DOWN</button>
@@ -605,7 +621,7 @@
           </div>
         </div>
         <div class="card">
-          <div class="card-title"><span>Top-Down PiP Size</span></div>
+          <div class="card-title"><span>Top View Size</span></div>
           <div class="row">
             <button class="btn" data-pip="off">Off</button>
             <button class="btn active" data-pip="compact">Compact</button>
@@ -643,6 +659,7 @@
     <button id="btn-widgets" title="Choose the widgets"><b>◎</b>Widgets</button>
     <button id="btn-tool-picker" title="Choose a tool and size"><b>🛠</b>Tools</button>
     <button id="btn-hide-widgets" aria-pressed="false" title="Hide all widgets"><b>✕</b><span>Hide</span></button>
+    <button id="btn-help" title="Tips and the first-part steps"><b>?</b>Help</button>
   </div>
 
   <div id="widgets" hidden></div>
