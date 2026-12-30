@@ -1,7 +1,7 @@
 // Project tab: blueprint challenge, save, load and STL export.
 import { state, stock } from '../state.js';
 import { blueprints, activeBlueprint, startBlueprint, stopBlueprint, currentScore } from '../project/blueprint.js';
-import { captureSlices, saveStl, suggestedStlName, fillQualityChoices, hasTextures, saveProject, readProject, PROJECT_MAX_CHARS } from '../project/files.js';
+import { captureSlices, saveModel, suggestedStlName, fillQualityChoices, fillFormatChoices, formatNamed, hasTextures, saveProject, readProject, PROJECT_MAX_CHARS } from '../project/files.js';
 import { rebuildWorkpieceMesh } from '../workpiece/mesh.js';
 import { clearPieces } from '../workpiece/offcuts.js';
 import { clearHistory } from '../sim/history.js';
@@ -13,6 +13,9 @@ import { notify } from './toast.js';
 import { confirmCutAway } from './ask.js';
 import { lock } from '../sim/machine-control.js';
 import { CONFIG } from '../config.js';
+import { events } from '../events.js';
+import { getSettings, setSettings } from '../sim/executor.js';
+import { loadAutosave } from '../project/program-files.js';
 
 const $ = (id) => document.getElementById(id);
 const select = $('sel-blueprint');
@@ -44,7 +47,7 @@ export function updateScore() {
 
 $('btn-save').addEventListener('click', () => {
   try {
-    saveProject();
+    saveProject({ program: loadAutosave(), tools: getSettings().tools });
   } catch (err) {
     notify(err.message);
   }
@@ -57,17 +60,22 @@ $('stl-cancel').textContent = stlText.cancel;
 $('stl-name').maxLength = stlText.maxLength + 4;
 $('stl-quality-label').textContent = stlText.qualityLabel;
 fillQualityChoices($('stl-quality'));
+fillFormatChoices($('stl-format'));
+$('stl-format-label').textContent = stlText.formatLabel;
+const showStlExtension = () => { $('stl-ext').textContent = formatNamed($('stl-format').value).ext; };
+$('stl-format').addEventListener('change', showStlExtension);
 $('stl-note').textContent = stlText.threadNote;
 $('btn-stl').addEventListener('click', () => {
   $('stl-name').value = suggestedStlName(stlText.partDefault);
   $('stl-note').hidden = !hasTextures();
+  showStlExtension();
   $('stl-dialog').showModal();
 });
 $('stl-cancel').addEventListener('click', () => $('stl-dialog').close());
 $('stl-form').addEventListener('submit', (e) => {
   e.preventDefault();
   $('stl-dialog').close();
-  saveStl(captureSlices(), $('stl-name').value, stlText.partDefault, $('stl-quality').value)
+  saveModel(captureSlices(), $('stl-name').value, stlText.partDefault, $('stl-quality').value, $('stl-format').value)
     .catch((err) => notify(`Export failed: ${err.message}`));
 });
 $('btn-load').addEventListener('click', () => $('file-input').click());
@@ -75,11 +83,18 @@ $('btn-load').addEventListener('click', () => $('file-input').click());
 export function loadProjectText(text) {
   if (lock.blocked()) return false;
   stopFeed();
+  let project;
   try {
-    readProject(text);
+    project = readProject(text);
   } catch (err) {
     notify(err.message);
     return false;
+  }
+  // Only files that hold a tool table or program change them; older files leave both alone
+  if (project.tools) {
+    const known = (tool) => CONFIG.ui.mountedTools.some((t) => t.key === tool) || Object.hasOwn(CONFIG.tools.liveTools, tool);
+    const tools = Object.fromEntries(Object.entries(project.tools).filter(([, e]) => !e.tool || known(e.tool)));
+    setSettings({ tools });
   }
   stopBlueprint();
   clearPieces();
@@ -92,6 +107,7 @@ export function loadProjectText(text) {
   showStockSize();
   retractClear();
   updateScore();
+  if (project.program !== undefined) events.projectProgram(project.program);
   notify('Project loaded');
   return true;
 }

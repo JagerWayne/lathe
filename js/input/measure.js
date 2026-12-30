@@ -25,6 +25,7 @@ const ringFor = (color) => {
     new THREE.MeshBasicMaterial({ color, depthTest: false, transparent: true })
   );
   ring.visible = false;
+  ring.userData.photoHide = true;   // not in a photo
   scene.add(ring);
   return ring;
 };

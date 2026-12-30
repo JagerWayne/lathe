@@ -1185,3 +1185,7 @@ html[data-text="large"] .tool-card span, html[data-text="large"] .tp-text small 
 @media (max-width: 440px) {
   .top-actions .icon-btn:not(.estop) { max-width: 58px; white-space: normal; line-height: 1.15; padding: 0 4px; }
 }
+
+/* Project tab: pieces cut off in this visit */
+.parts-list { list-style: none; margin: 6px 0 0; padding: 0; }
+.parts-list li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 0; }

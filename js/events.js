@@ -15,5 +15,7 @@ export const events = {
   /** A crash, stall or other halt was raised. */
   halted() {},
   /** The project file was saved. */
-  projectSaved() {}
+  projectSaved() {},
+  /** A project file was loaded with its G-code program text. */
+  projectProgram(_text) {}
 };

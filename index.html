@@ -58,9 +58,9 @@
       'js/input/keyboard.js', 'js/input/measure.js', 'js/kit.js', 'js/machine/carriage.js',
       'js/machine/batch.js', 'js/machine/chisel.js', 'js/machine/extras.js', 'js/machine/frame.js', 'js/machine/lamp.js',
       'js/machine/parts.js', 'js/machine/spindle.js', 'js/machine/tailstock.js', 'js/main.js',
-      'js/modules/audio.js', 'js/modules/blueprints.js', 'js/modules/cutters.js', 'js/modules/export.js',
+      'js/modules/audio.js', 'js/modules/blueprints.js', 'js/modules/cutters.js', 'js/modules/export.js', 'js/modules/threemf.js',
       'js/modules/hardware.js', 'js/modules/lesson.js', 'js/modules/materials.js', 'js/modules/mill-steps.js', 'js/modules/outline.js', 'js/modules/prefs.js', 'js/project/blueprint.js',
-      'js/project/files.js', 'js/project/keep.js', 'js/project/part-save.js', 'js/project/program-files.js', 'js/scene/fit.js',
+      'js/project/files.js', 'js/project/keep.js', 'js/project/part-save.js', 'js/project/parts.js', 'js/project/program-files.js', 'js/scene/fit.js',
       'js/scene/preview.js', 'js/scene/quality.js', 'js/scene/renderer.js', 'js/scene/surfaces.js', 'js/scene/toolpath.js',
       'js/sim/chips.js', 'js/sim/collision.js', 'js/sim/cutting.js', 'js/sim/executor.js',
       'js/sim/feed.js', 'js/sim/gearmath.js', 'js/sim/history.js', 'js/sim/live.js', 'js/sim/load.js',
@@ -68,7 +68,7 @@
       'js/sim/tools.js', 'js/sim/update.js', 'js/sound.js', 'js/state.js', 'js/ui/cut-part.js',
       'js/ui/ask.js', 'js/ui/dro.js', 'js/ui/drawing.js', 'js/ui/gcode-editor.js', 'js/ui/gcode-settings.js',
       'js/ui/gcode-tab.js', 'js/ui/gcode-run.js', 'js/ui/gcode-view.js', 'js/ui/gcode-widgets.js', 'js/ui/gcode-words.js',
-      'js/ui/help.js', 'js/ui/hud.js', 'js/ui/immersive.js', 'js/ui/milling.js', 'js/ui/offline.js', 'js/ui/panels.js', 'js/ui/pip-zoom.js', 'js/ui/pip.js', 'js/ui/project.js', 'js/ui/sheet.js',
+      'js/ui/help.js', 'js/ui/hud.js', 'js/ui/immersive.js', 'js/ui/milling.js', 'js/ui/offline.js', 'js/ui/panels.js', 'js/ui/parts-list.js', 'js/ui/photo.js', 'js/ui/pip-zoom.js', 'js/ui/pip.js', 'js/ui/project.js', 'js/ui/sheet.js',
       'js/ui/problems.js', 'js/ui/settings.js', 'js/ui/sidebar.js', 'js/ui/splash.js', 'js/ui/toast.js', 'js/ui/tool-picker.js', 'js/ui/whats-new.js',
       'js/ui/tool-preview.js',
       'js/ui/widget-dialog.js', 'js/ui/widgets.js', 'js/workpiece/mesh.js',
@@ -260,12 +260,14 @@
     <p id="cut-part-size"></p>
     <form id="cut-part-form">
       <label class="name-field"><span id="cut-part-name-label"></span>
-        <span><input type="text" id="cut-part-name" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" />.stl</span></label>
+        <span><input type="text" id="cut-part-name" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" /><span id="cut-part-ext">.stl</span></span></label>
+      <label class="name-field"><span id="cut-part-format-label"></span>
+        <select id="cut-part-format"></select></label>
       <label class="name-field"><span id="cut-part-quality-label"></span>
         <select id="cut-part-quality"></select></label>
       <p id="cut-part-note" hidden></p>
       <div class="row">
-        <button class="btn" type="submit" id="cut-part-save" autofocus>Save (STL file)</button>
+        <button class="btn" type="submit" id="cut-part-save" autofocus>Save file</button>
         <button class="btn" type="button" id="cut-part-discard">Discard</button>
       </div>
     </form>
@@ -281,7 +283,9 @@
     <h2 id="stl-title"></h2>
     <form id="stl-form">
       <label class="name-field"><span id="stl-name-label"></span>
-        <span><input type="text" id="stl-name" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" />.stl</span></label>
+        <span><input type="text" id="stl-name" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" /><span id="stl-ext">.stl</span></span></label>
+      <label class="name-field"><span id="stl-format-label"></span>
+        <select id="stl-format"></select></label>
       <label class="name-field"><span id="stl-quality-label"></span>
         <select id="stl-quality"></select></label>
       <p id="stl-note" hidden></p>
@@ -327,8 +331,8 @@
   </div>
 
   <div id="float-bar">
-    <button class="icon-btn" id="btn-undo" title="Undo (Ctrl+Z)" aria-label="Undo">↶</button>
-    <button class="icon-btn" id="btn-redo" title="Redo (Ctrl+Y)" aria-label="Redo">↷</button>
+    <button class="icon-btn" id="btn-undo" title="Undo cut (Ctrl+Z)" aria-label="Undo cut">↶ Undo cut</button>
+    <button class="icon-btn" id="btn-redo" title="Redo cut (Ctrl+Y)" aria-label="Redo cut">↷ Redo cut</button>
     <button class="icon-btn" id="btn-view" title="Change the view. Work follows the cut">Work</button>
     <button class="icon-btn" id="btn-measure" title="Measure: tap the workpiece, twice for a length">Measure</button>
     <button class="icon-btn" id="btn-mute" title="Sound on / off">🔊</button>
@@ -606,8 +610,8 @@
             <button id="gc-back" class="gc-lockable" hidden>Get back my program</button>
             <button id="gc-open" class="gc-lockable">Open</button>
             <button id="gc-save">Save</button>
-            <button id="gc-undo" class="gc-lockable">Undo</button>
-            <button id="gc-redo" class="gc-lockable">Redo</button>
+            <button id="gc-undo" class="gc-lockable">Undo typing</button>
+            <button id="gc-redo" class="gc-lockable">Redo typing</button>
             <button id="gc-find-toggle">Find</button>
             <button id="gc-renum" class="gc-lockable">Renumber</button>
             <button id="gc-keyboard" aria-pressed="false">Keyboard</button>
@@ -762,13 +766,21 @@
           <div id="bp-score" class="score">No challenge running.</div>
         </div>
         <div class="card">
+          <div class="card-title"><span id="parts-title"></span></div>
+          <div class="hint" id="parts-hint"></div>
+          <ul class="parts-list" id="parts-list"></ul>
+        </div>
+        <div class="card">
           <div class="card-title"><span>Files</span></div>
           <div class="row">
             <button class="btn" id="btn-save">Save project</button>
             <button class="btn" id="btn-load">Load project</button>
           </div>
-          <button class="btn" id="btn-stl">Export STL (mm)</button>
-          <button class="btn" id="btn-drawing">Part drawing (picture)</button>
+          <div class="row">
+            <button class="btn" id="btn-photo">Photo</button>
+            <button class="btn" id="btn-drawing">Part drawing (picture)</button>
+          </div>
+          <button class="btn" id="btn-stl">Export file (mm)</button>
           <input type="file" id="file-input" accept=".json,application/json" hidden />
         </div>
       </div>

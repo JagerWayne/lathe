@@ -5,7 +5,7 @@ import { CONFIG } from '../config.js';
 import { GCODE } from '../project/program-files.js';
 import { events } from '../events.js';
 import { focusTool, leaveTool } from '../scene/fit.js';
-import { saveStl, suggestedStlName } from '../project/files.js';
+import { saveModel, suggestedStlName } from '../project/files.js';
 
 const $ = (id) => document.getElementById(id);
 const BUSY = ['running', 'hold'];
@@ -80,7 +80,7 @@ export function createRunStrip(exec, { runAgain }) {
   $('gc-save-stl').addEventListener('click', () => {
     // The part cut off is the one to keep; with none, the Project tab's STL dialog saves the bar
     if (lastCut) {
-      saveStl(lastCut.cap, suggestedStlName(names.cutDefault), names.cutDefault)
+      saveModel(lastCut.cap, suggestedStlName(names.cutDefault), names.cutDefault)
         .catch((err) => events.notify(`Save failed: ${err.message}`));
     }
     else $('btn-stl').click();

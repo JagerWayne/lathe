@@ -90,7 +90,7 @@
     "tips": [
       "Power: ON starts the spindle. The speed lever sets the RPM.",
       "Drag the Ø and Z dials on screen, or the handwheels in the 3D view, to move the tool.",
-      "Undo (↶) takes back the last cut. Ctrl+Z does the same on a keyboard.",
+      "Undo cut (↶) takes back the last cut. Ctrl+Z does the same on a keyboard.",
       "Save project in the Project tab keeps your part as a file on this device.",
       "Tap Help at any time to see these tips again, or to start Make your first part."
     ],
@@ -159,17 +159,45 @@
     "sample": 300
   },
   "askAboutCutPart": true,
+  "photo": {
+    "_about": "Photo button in the Project tab: a picture of the 3D view only. Shared when the device can share files, else saved.",
+    "label": "Photo",
+    "name": "lathe-photo.png",
+    "title": "Lathe photo",
+    "saved": "Saved {name}. It is in your downloads.",
+    "failed": "Could not make the photo"
+  },
+  "parts": {
+    "_about": "Pieces cut off in this visit, listed in the Project tab until the app closes. keep: how many.",
+    "keep": 8,
+    "title": "Parts",
+    "hint": "Pieces cut off in this visit. Save any of them as a file.",
+    "empty": "No parts yet. A piece you cut off is listed here.",
+    "size": "Ø {dia} mm × {length} mm",
+    "save": "Save file",
+    "close": "Close",
+    "discard": "Discard"
+  },
   "partSave": {
     "_about": "The cut part is saved on this device after a change, at most once per delayMs while cutting goes on.",
     "delayMs": 2000
   },
+  "modelFormat": {
+    "_about": "File types offered when saving a part. default is used when nothing is chosen. mime: the download type.",
+    "default": "stl",
+    "options": [
+      { "id": "stl", "label": "STL", "ext": ".stl", "mime": "model/stl" },
+      { "id": "3mf", "label": "3MF (keeps mm, smaller)", "ext": ".3mf", "mime": "model/3mf" }
+    ]
+  },
   "stlName": {
-    "_about": "Naming of saved STL files. A running G-code program suggests its title comment; otherwise the last name used.",
+    "_about": "Naming of saved files. A running G-code program suggests its title comment; otherwise the last name used.",
+    "formatLabel": "File type",
     "partDefault": "lathe-part",
     "cutDefault": "lathe-cut-part",
     "maxLength": 60,
     "label": "File name",
-    "exportTitle": "Export STL (mm)",
+    "exportTitle": "Export file (mm)",
     "export": "Export",
     "cancel": "Cancel",
     "qualityLabel": "Detail",

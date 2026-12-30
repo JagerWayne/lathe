@@ -5,6 +5,7 @@ import { scene } from './renderer.js';
 
 const group = new THREE.Group();
 group.visible = false;
+group.userData.photoHide = true;   // not in a photo
 scene.add(group);
 
 const common = { depthTest: false, transparent: true };

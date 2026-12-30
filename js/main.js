@@ -15,6 +15,8 @@ import { stlBuffer, projectText } from './project/files.js';
 import './ui/sheet.js';
 import { splashActive, updateSplash } from './ui/splash.js';
 import './ui/cut-part.js';
+import './ui/parts-list.js';
+import './ui/photo.js';
 import './ui/sidebar.js';
 import './project/part-save.js';
 import './ui/offline.js';

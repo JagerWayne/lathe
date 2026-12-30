@@ -41,6 +41,7 @@ function showGhost(bp) {
   ghost.add(lathe(bp.outer, bp.lengthCm, mat));
   if (bp.inner(bp.lengthCm) > 0 || bp.inner(0) > 0) ghost.add(lathe(bp.inner, bp.lengthCm, mat));
   ghost.position.set(CHUCK_FACE_X + allowance, SPINDLE_Y, 0);
+  ghost.userData.photoHide = true;   // not in a photo
   scene.add(ghost);
 }
 
