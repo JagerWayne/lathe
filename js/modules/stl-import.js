@@ -435,10 +435,6 @@ export function stlToProject(parsed, opts, limits) {
   if (notClosed) {
     warnings.push('The surface is not closed (not watertight) in places, so the result may have holes or extra material there.');
   }
-  const spacingMm = (h * 10);
-  if (spacingMm > 0.1) {
-    warnings.push(`Slices are ${round2(spacingMm)} mm apart, so steps shorter than that are not kept.`);
-  }
 
   const maxOuter = outer.reduce((m, r) => Math.max(m, r), 0);
   if (!(maxOuter > 0)) fail('The part has no solid material.');
