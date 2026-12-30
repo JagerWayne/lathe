@@ -1180,3 +1180,8 @@ html[data-text="large"] .tool-card span, html[data-text="large"] .tp-text small 
   .icon-btn.estop.tripped { animation: none; }
   .tab-panel, #bottom-sheet, #side-bar, #float-bar { transition: none; }
 }
+
+/* Narrow phones: "Top view: On" wraps onto two lines, so the readouts keep their room */
+@media (max-width: 440px) {
+  .top-actions .icon-btn:not(.estop) { max-width: 58px; white-space: normal; line-height: 1.15; padding: 0 4px; }
+}
