@@ -103,6 +103,8 @@ GRBL lacks most lathe cycles [S]. LinuxCNC G70-G72 and G76 use their own words, 
 
 Release numbers: **R1** = first release, **R2** = second, **R3** = third.
 
+Section 16 explains what each code does on a lathe.
+
 ### 5.1 Motion
 
 | Code | Syntax | Behaviour | Release |
@@ -346,7 +348,7 @@ While a program runs, lock the manual dials, the tool menu, stock changes and sw
 | Z (length, mm from the chuck face) | `state.carriageX` (cm) | `Z = carriageX x 10` |
 | X (diameter, mm) | `state.carriageZ` (cm, **radius**) | `X = carriageZ x 20` |
 
-One unit is 1 cm. Travel: Z 0-280 mm, X 0-200 mm diameter. X cannot go below 0.
+One unit is 1 cm. Travel: Z 0-280 mm, X 0-200 mm diameter. Today X cannot go below 0. Facing needs a small travel past centre (see the list below).
 Put the conversion in one module. No other file may convert.
 
 ### Changes that must come first
@@ -359,6 +361,7 @@ Put the conversion in one module. No other file may convert.
 6. **Input lock** at `panels.requestPose`, the single entry for manual movement.
 7. **Undo** groups by wall clock. Group one program run or one block instead.
 8. **Project save** accepts only listed fields (`projectFields` in `js/modules/export.js`). Add program, tool table and offsets. Old projects must still load.
+9. **Travel past centre.** Allow X down to -4 mm diameter. A facing cut ends past centre, as in the example in section 16.
 
 ### What the simulator reuses
 
@@ -494,7 +497,829 @@ Each release raises the version in `config/version.json`.
 
 ---
 
-## 16. Sources
+## 16. G-code reference for lathes
+
+This section explains what each code makes the machine do. The dialect is Fanuc lathe, G-code system A.
+
+**Read this first.**
+
+- Every statement here is **[C]** unless it carries **[S]**. Check it in the manual of the real machine.
+- **[S]** means an online source says it. It does not mean that your machine does it.
+- Do not run an example from this file on a real machine without a check by a qualified person.
+- Machine builders change behaviour with parameters.
+
+### 16.1 Basics
+
+**View used in all diagrams** (rear tool post):
+
+```
+        X+ (diameter grows)
+        ^
+   chuck|#########
+        |######### part
+  ------+---------> Z+ (away from the chuck)
+        |        Z0 = finished end face
+
+  A = start point    ---> feed (cuts)    ...> rapid (does not cut)
+```
+
+A front tool post machine shows the mirror picture. The program stays the same.
+
+**Diameter or radius**
+
+| Value | Meaning |
+|---|---|
+| X, U | Diameter. `U-2.0` moves the tool 1 mm toward the centre. |
+| Z, W | Length. |
+| I, R (arc), R (taper in G90, G92, G76) | Radius. |
+| G71 `U` in line 1 | Depth per side (radius). |
+| G71, G72, G73 `U` in line 2 | Finish stock on the diameter. |
+| G73 `U` in line 1 | Radius. |
+| P and Q in G74, G75, G76 line 2 | Whole microns, no decimal point [S]. 1000 = 1 mm. X values are radius. |
+
+**Modal and non-modal**
+
+A modal code stays active until another code of the same group replaces it. A non-modal code works only in its own block.
+
+| Group | Codes |
+|---|---|
+| 00 (non-modal) | G04, G09, G10, G27-G31, G50, G52, G53, G65, G70-G76 |
+| 01 (motion) | G00, G01, G02, G03, G32, G34, G90, G92, G94 |
+| 02 | G96, G97 |
+| 05 | G98, G99 |
+| 06 | G20, G21 |
+| 07 | G40, G41, G42 |
+| 09 | G22, G23 |
+| 10 | G80-G89 |
+| 12 | G66, G67 |
+| 14 | G54-G59 |
+| 16 | G17, G18, G19 |
+
+Typical state at power-on: G00 or G01, G18, G21 (or the last unit), G40, G54, G80, G97, G99. Do not rely on it. Set the modes at the start of each program.
+
+**Other dialects:** see the table in section 3. In systems B and C, many code numbers change [S].
+
+### 16.2 Basic motion
+
+#### G00: rapid move
+
+- **Machine action:** the tool moves to the end point at the highest speed. It must not cut.
+- **Block:** `G00 X(U)_ Z(W)_`. Values in mm (inch with G20).
+- **Path:** many machines move each axis at its own speed. The path then has a bend. A parameter can make it straight.
+
+```
+                              A (start)
+                           .
+                        .      first X and Z move together
+                     .
+   B <. . . . . . .            then only the longer axis moves
+   (end)
+```
+
+- **Modal:** group 01. G01, G02, G03 or another group 01 code cancels it.
+- **Example:** `G00 X42.0 Z2.0` moves the tool 1 mm clear of a 40 mm bar, 2 mm in front of the face.
+- **Mistakes:** a diagonal rapid that hits the part or tailstock. A wrong work offset. A missing decimal point. These usually cause a crash, not an alarm.
+- **Use:** approach, retract, move to the tool change position.
+
+#### G01: straight cut
+
+- **Machine action:** both axes move together in a straight line at the feed rate F.
+- **Block:** `G01 X(U)_ Z(W)_ F_`. F is mm/rev (G99) or mm/min (G98).
+
+```
+  turning (Z only)          facing (X only)     taper (X and Z)
+
+  <--------- A              A                          A
+                            |                        /
+                            v                      /
+                                                 B
+```
+
+- **Modal:** group 01.
+- **Example:** `G01 Z-30.0 F0.25` cuts from the present position to Z-30. The tool advances 0.25 mm per spindle turn.
+- **Extra words:** `,C2.0` adds a 2 mm chamfer and `,R2.0` a 2 mm corner radius between this move and the next.
+- **Mistakes:** no F active (alarm PS0011 [S]). Spindle stopped with G99: the axes do not move. The next block needs a move for `,C` or `,R`.
+- **Use:** all straight turning, facing, tapers and chamfers.
+
+#### G02 and G03: arcs
+
+- **Machine action:** the tool cuts a circle segment at feed F. G02 is clockwise and G03 is counter-clockwise, in the view above.
+- **Block:** `G02 X(U)_ Z(W)_ R_ F_` or `G02 X(U)_ Z(W)_ I_ K_ F_`.
+  - X, Z: end point (X is a diameter).
+  - R: arc radius in mm.
+  - I: X distance from the start point to the centre, as a radius value.
+  - K: Z distance from the start point to the centre.
+
+```
+  turning toward the chuck (the tool moves right to left)
+
+  G03: outside corner               G02: fillet into a shoulder
+
+         .-------- B (end)          B (end, on the shoulder)
+        /                           |
+       |                             \
+       A (start, on the face)         `-------- <--- A (start)
+```
+
+- G03: A is on the face. The tool goes up and around the corner to B, on the diameter.
+- G02: the tool comes along the diameter from A and curves up into the shoulder.
+
+- **Modal:** group 01.
+- **Examples:**
+  - `G03 X30.0 Z-5.0 R5.0` from X20 Z0 rounds the front corner of a 30 mm diameter.
+  - `G02 X36.0 Z-40.0 R3.0` from X30 Z-37 makes a 3 mm fillet into a shoulder.
+- **Mistakes:** G02 and G03 swapped. I given as a diameter. Start and end radius do not match (PS0020 [S]). Arc in the block that starts or cancels nose radius compensation (PS0034 [S]).
+- **Use:** corner radii, fillets, ball shapes.
+
+#### G04: dwell
+
+- **Machine action:** the axes wait. The spindle keeps turning.
+- **Block:** `G04 X1.0` or `G04 U1.0` (seconds), or `G04 P1000` (milliseconds, no decimal point).
+- **Modal:** no.
+- **Example:** `G04 P500` waits 0.5 s at the bottom of a groove.
+- **Mistakes:** `P1.0` or a wrong unit. A very long dwell rubs the tool and hardens some materials.
+- **Use:** clean a groove bottom, let coolant or a chuck act.
+
+### 16.3 Setup, coordinates and modes
+
+#### G09: exact stop
+
+The axes stop fully at the end of this one block. This keeps a corner sharp. It is non-modal. Lathe programs use it rarely.
+
+#### G10: write offsets from the program
+
+- **Machine action:** no movement. The control changes stored offset values.
+- **Block (tool offsets):** `G10 P_ X_ Z_ R_ Q_`. P is the offset number. P above 10000 means geometry (P10001 = geometry 1); smaller means wear [S]. R is nose radius, Q is tip number. U and W add to the value.
+- **Block (work offsets):** `G10 L2 P1 X0 Z-50.0` sets G54. P2 is G55, and so on.
+- **Modal:** no.
+- **Mistakes:** X or Z replaces the value when you wanted to add. A wrong P changes another tool. Alarms PS0030-0032 cover bad numbers and values.
+- **Use:** automatic offset correction and repeat setups. It is risky in training. Show each change to the user.
+
+#### G17, G18, G19: working plane
+
+G18 is the XZ plane and is the lathe default. G17 and G19 are for milling with live tools. In this simulator, G17 and G19 raise an alarm.
+
+#### G20 and G21: units
+
+- **Machine action:** none. G20 reads values in inches, G21 in millimetres.
+- **Modal:** group 06. Put it in the first blocks, alone, before any move.
+- **Mistakes:** an inch program in mm mode makes moves 25.4 times too small. The opposite makes them 25.4 times too large. Offsets may not convert.
+- **System C** uses G70 and G71 [S].
+
+#### G22 and G23: stored stroke limit
+
+G22 turns on a forbidden zone that the machine will not enter. G23 turns it off. The machine builder sets the zone. An entry gives an overtravel alarm.
+
+#### G27: reference position check
+
+The tool moves to the given point, which should be machine zero. The control raises an alarm if it is not. It is rare in daily use.
+
+#### G28: return to machine zero
+
+- **Machine action:** 1) rapid to an intermediate point, 2) rapid from there to machine zero.
+- **Block:** `G28 U_ W_`. U and W give the intermediate point from the present position.
+- **Modal:** no.
+- **Examples:**
+  - `G28 U0` sends only X home.
+  - `G28 W0` then sends Z home.
+- **Mistakes:** `G28 X0 Z0` first moves to work zero, which is at the part. It crashes. Z first with the tool inside a bore also crashes.
+- **Use:** program start, tool change, program end. Retract X first for outside work. Leave a bore in Z first.
+
+#### G30: second reference position
+
+It works like G28, but goes to a second stored point. P2, P3 or P4 select the point [S]. The builder often uses it as the tool change position. `G30 U0 W0` means the second point.
+
+#### G50: speed limit, or coordinate setting
+
+- **Speed limit:** `G50 S2500`. No movement. The spindle never exceeds 2500 rpm in G96 mode.
+- **Coordinate setting (old style):** `G50 X_ Z_` declares that the present position has these values. Nothing moves.
+- **Modal:** the block is non-modal. The limit stays stored until it is changed.
+- **Mistakes:** no limit before G96: the chuck can reach a dangerous speed near the centre. `G50 X Z` at the wrong position shifts the whole program.
+- **Use:** put `G50 S_` in every program that uses G96. Prefer G54-G59 to `G50 X Z`.
+- **Other dialects:** systems B and C use G92 for both [S]. **In system A, G92 cuts a thread.**
+
+#### G52: local shift
+
+`G52 X_ Z_` moves the work zero temporarily. `G52 X0 Z0` removes the shift. It is useful for a repeated feature. A forgotten shift moves all later cuts.
+
+#### G53: machine coordinates
+
+`G53 X_ Z_` moves to a position measured from machine zero. It works in one block only. Use it with G00 for a fixed, safe tool change point. A positive or work value here can cause overtravel or a crash.
+
+#### G54 to G59: work offsets
+
+- **Machine action:** no movement by itself. The control measures X and Z from the selected stored zero.
+- **Modal:** group 14.
+- **Example:** `G54` then `G00 X42.0 Z2.0`.
+- **Mistakes:** wrong offset selected. Offset not measured. Common (external) shift left from an earlier job. All can cause a crash without an alarm.
+- **Use:** one offset for each chuck setup or part side.
+
+#### G96 and G97: spindle speed mode
+
+- **G96 S180:** constant surface speed. S is m/min (ft/min with G20). The rpm changes as X changes.
+- `rpm = 1000 x S / (pi x D)`, where D is the present X diameter.
+- At S180: 1432 rpm at 40 mm, 2387 rpm at 24 mm. The G50 limit and the gear cap the value.
+- **G97 S800:** fixed 800 rpm.
+- **Modal:** group 02.
+- **Mistakes:** G96 without G50 S. A large S value left over after G96 to G97. G96 during threading spoils the pitch [S].
+- **Use:** G96 for turning, facing, parting. G97 for threading [S], drilling and tapping.
+
+#### G98 and G99: feed mode
+
+- **G98:** F is mm per minute. **G99:** F is mm per spindle turn.
+- **Modal:** group 05. G99 is normal on a lathe.
+- **Mistakes:** `F150` in G99 means 150 mm per turn. `F0.2` in G98 barely moves.
+- **Use:** G98 for moves with a stopped spindle, such as a bar pull. G99 for cutting.
+
+### 16.4 Nose radius compensation: G40, G41, G42
+
+The insert tip is round. The offset point is an imaginary sharp corner. On tapers, chamfers and arcs, the round nose then leaves a shape error.
+
+- **G42:** the tool is on the right of the path, seen along the travel direction. Outside turning toward the chuck (rear tool post view).
+- **G41:** the tool is on the left. Boring toward the chuck. Facing toward the centre.
+- **G40:** off.
+- **Data needed:** nose radius R and tip number (0-9) in the offset [S]. Typical tip: 3 outside turning, 2 boring. Check the diagram in the manual.
+- **Machine action:** the first move after G41 or G42 slides the tool into the offset position. Later moves are shifted by the radius.
+- **Block:** `G00 G42 X_ Z_`, then the cuts, then `G00 G40 X_ Z_`.
+- **Modal:** group 07.
+- **Mistakes:** start or cancel on an arc (PS0034 [S]). Start move shorter than the nose radius. Inside radius smaller than the nose radius (PS0041 [S]). Wrong tip number. No alarm may appear for a wrong tip number; the part is wrong.
+- **Use:** finishing tapers, chamfers and radii. It does nothing for a straight diameter or a flat face.
+- **In cycles:** G71 and G72 rough without it. G70 applies it.
+
+### 16.5 Threading with G32 and G34
+
+#### G32: one thread pass
+
+- **Machine action:** the control waits for the spindle start mark. Then Z (and X) move exactly F mm per turn until the end point.
+- **Block:** `G32 X(U)_ Z(W)_ F_ Q_`. F is the lead in mm. Q is an optional start angle in 0.001 degree for multi-start threads.
+- **Modal:** group 01.
+- **You program every move:** infeed, thread pass, pull-out and return.
+
+```
+G00 X23.1 Z6.0        (in to depth)
+G32 Z-27.0 F2.0       (thread pass)
+G00 X28.0             (out)
+G00 Z6.0              (back)
+```
+
+- **Feed override and feed hold** do not act during the pass.
+- **Mistakes:** G96 active. Changing rpm between passes. Too little run-in before the thread. Lead times rpm above the axis limit.
+- **Use:** special threads, face threads, joined thread sections.
+
+#### G34: variable lead thread
+
+It works like G32, but the lead changes by the value K on each turn. It is an option on the control. It is rare.
+
+### 16.6 Single cycles: G90, G92, G94
+
+One block makes four moves. The tool ends at the start point A.
+
+The cycle repeats when a later block gives a new X or Z value. Cancel it with another group 01 code, usually `G00`. A block with only M codes can also run the cycle again on some controls. So cancel it before other commands.
+
+#### G90: turning cycle
+
+1. Rapid in X to the cut diameter.
+2. Feed in Z to the end.
+3. Feed out in X to the start diameter.
+4. Rapid in Z back to A.
+
+```
+   +<. . . . . . 4 . . . . . . A  (start)
+   |                           .
+ 3 ^                           . 1
+   |                           v
+   +<----------- 2 ------------+
+  Z end                   cut diameter
+```
+
+- **Block:** `G90 X(U)_ Z(W)_ R_ F_`. X, Z: the corner where move 2 ends. R: taper, radius value. F: feed.
+- **Taper:** R = (diameter where move 2 starts - diameter where it ends) / 2. An outside taper with the small end at the face has a negative R.
+- **Example** (bar 40 mm):
+
+```
+G00 X42.0 Z2.0
+G90 X36.0 Z-30.0 F0.25    (first pass, 2 mm per side)
+X32.0                     (second pass)
+X30.0                     (third pass)
+G00 X150.0 Z100.0         (cancels G90)
+```
+
+- **Taper example:** `G90 X30.0 Z-30.0 R-4.0 F0.25`. Move 2 starts at 22 mm diameter at Z2 and ends at 30 mm at Z-30.
+- **Mistakes:** A too close to the stock. R calculated from Z0 instead of the start Z. Wrong sign of R. Depth too large in the first pass.
+- **Use:** quick straight or taper turning and boring without a profile.
+
+#### G94: facing cycle
+
+1. Rapid in Z to the cut position.
+2. Feed in X toward the centre.
+3. Feed out in Z to the start Z.
+4. Rapid in X back to A.
+
+```
+   +<. . . . . . 1 . . . . . . A  (start)
+   |                           ^
+ 2 |                           . 4
+   v                           .
+   +------------ 3 ----------->+
+  cut Z, X end
+```
+
+- **Block:** `G94 X(U)_ Z(W)_ R_ F_`. R: taper of the face, as a Z difference [S].
+- **Example:**
+
+```
+G00 X42.0 Z2.0
+G94 X10.0 Z-2.0 F0.15     (face a step down to 10 mm)
+Z-4.0                     (second pass)
+Z-5.0                     (third pass)
+G00 X150.0 Z100.0         (cancels G94)
+```
+
+- **Mistakes:** confusing G94 here with feed per minute on a mill or in system B and C [S]. Start diameter inside the stock. Wrong R sign.
+- **Use:** short, wide steps and face cleanup.
+
+#### G92: thread cycle
+
+1. Rapid in X to the pass diameter.
+2. Thread feed in Z, with a short angled pull-out at the end.
+3. Rapid out in X.
+4. Rapid in Z back to A.
+
+```
+   +<. . . . . . 4 . . . . . . A  (start)
+   .                           .
+ 3 .                           . 1
+    \                          v
+     +<--------- 2 ------------+
+   pull-out               pass diameter
+```
+
+- **Block:** `G92 X(U)_ Z(W)_ R_ F_`. X: diameter of this pass. Z: thread end. R: taper, radius. F: lead in mm.
+- **Example** (M24 x 2, outside diameter 23.8):
+
+```
+G97 S800 M03
+G00 X28.0 Z6.0
+G92 X23.1 Z-27.0 F2.0
+X22.5
+X22.1
+X21.8
+X21.65
+X21.546
+X21.546                   (spring pass, no extra depth)
+G00 X150.0 Z100.0         (cancels G92)
+```
+
+- **Mistakes:** same X steps as in turning (too deep). No run-in. G96 active. G92 used to set a speed limit, as in system B or C.
+- **Use:** threads where you choose each pass depth.
+
+### 16.7 Multiple repetitive cycles: G70 to G76
+
+These codes are non-modal. One command makes many moves. The tool returns to the start point A at the end.
+
+G70-G73 read a **profile**: the blocks from number P to number Q. The profile describes the finished shape, from the start side to the end. G70-G73 cannot run in MDI (PS0067 [S]).
+
+Common alarms [S]:
+
+| Alarm | Cause |
+|---|---|
+| PS0061 | P or Q is missing. |
+| PS0062 | Illegal value, for example zero depth. |
+| PS0063 | The block with number P cannot be found. |
+| PS0064 | The profile changes direction where the cycle does not allow it. |
+| PS0065 | The first profile block is not G00 or G01, or has the wrong axis. |
+| PS0066 | A code that is not allowed is inside the profile. |
+| PS0069 | The profile ends with a chamfer or corner radius. |
+
+Some older controls use a one-line format with other letters. Haas also differs [S].
+
+#### G71: rough turning
+
+```
+G71 U(depth) R(retract)
+G71 P_ Q_ U(finish X) W(finish Z) F_ S_ T_
+```
+
+- Line 1: U = depth per side, mm. R = retract distance, mm [S].
+- Line 2: P, Q = first and last profile block numbers. U = finish stock on the diameter. W = finish stock in Z. F, S, T = used for roughing [S].
+
+**Machine action (type I):**
+
+1. Start at A, outside the stock. A sets the area to cut.
+2. Move in X by one depth.
+3. Feed in Z until the finish stock line.
+4. Retract at 45 degrees by R.
+5. Rapid back in Z to the start.
+6. Repeat 2-5 until the profile is reached.
+7. Make one pass along the whole profile, leaving the finish stock.
+8. Rapid back to A.
+
+```
+                                                A (outside the bar)
+   pass 1     /<--------------------------------+
+   pass 2        /<-----------------------------+
+   pass 3            /<-------------------------+
+   pass 4                    /<-----------------+
+
+   each pass stops at the finish stock line of the profile
+   "/" = retract at 45 degrees, then rapid back to the right
+```
+
+- **Type I:** the first profile block moves X only. X and Z must each go one way only.
+- **Type II:** the first profile block moves X and Z. The profile may have pockets [S]. It needs a control that supports it.
+- **Boring:** U in line 2 is negative. A is inside the hole.
+- **Example:** see 16.10.
+- **Mistakes:** A inside the stock or inside the profile. Positive U in a bore. A depth with a diameter value in line 1. F only inside the profile, so roughing uses an old F.
+- **Use:** remove most material from a bar.
+
+#### G70: finishing
+
+- **Block:** `G70 P_ Q_`.
+- **Machine action:** 1) rapid or feed to the profile start, 2) follow the profile once, 3) rapid back to A.
+- F, S and T inside the profile apply [S]. Start from the same A as the roughing, or another safe point.
+- **Mistakes:** wrong P or Q. A behind a shoulder, so the return move hits the part. No F in the profile.
+- **Use:** after G71, G72 or G73, often with a finishing tool and G42.
+
+#### G72: rough facing
+
+```
+G72 W(depth) R(retract)
+G72 P_ Q_ U_ W_ F_ S_ T_
+```
+
+- Words are as in G71, but W in line 1 is the depth of each pass along Z.
+- The first profile block moves Z only.
+- **Machine action:** step in Z by W, feed in X toward the profile, retract at 45 degrees, rapid back in X. After the last step, follow the profile and return to A.
+
+```
+                                          . A
+     p4      p3      p2      p1           .
+     +<. . . +<. . . +<. . . +<. . . . . .     step W toward the chuck
+     |       |       |       |
+     v       v       v       v                 feed down in X
+   ................ profile with finish stock ................
+```
+
+- **Example:**
+
+```
+G00 X42.0 Z2.0
+G72 W2.0 R0.5
+G72 P300 Q340 U0.2 W0.1 F0.2
+N300 G00 Z-10.0          (Z only)
+N310 G01 X30.0 F0.1
+N320 X20.0 Z-5.0
+N340 Z2.0
+G70 P300 Q340
+```
+
+- **Mistakes:** X in the first block (PS0065). Profile written in the wrong direction. Long, thin tool loaded sideways.
+- **Use:** short parts with a large diameter difference, such as discs.
+
+#### G73: pattern repeat
+
+```
+G73 U(X relief) W(Z relief) R(passes)
+G73 P_ Q_ U_ W_ F_ S_ T_
+```
+
+- Line 1: U = total X relief, radius. W = total Z relief. R = number of passes.
+- Line 2: as in G71.
+- **Machine action:** the tool cuts the whole profile shape several times. The first pass is shifted outward by the relief. Each pass is closer. The last leaves the finish stock. The tool then returns to A.
+
+```
+   pass 1   - - - - - -\ - - - - - - - -  A
+   pass 2    - - - - - -\ - - - - - - -
+   pass 3     ___________\_____________     (profile + finish stock)
+```
+
+- **Example** (casting with 3 mm extra per side, 1 mm per pass):
+
+```
+G00 X50.0 Z5.0
+G73 U2.0 W1.0 R3
+G73 P400 Q450 U0.4 W0.1 F0.2
+```
+
+Here U = extra material (3 mm) minus one depth of cut (1 mm).
+
+- **Mistakes:** U set to the full excess or more, so passes cut air. U too small, so the first pass is too deep. Start point too close.
+- **Use:** castings, forgings and pre-shaped parts. It wastes time on a plain bar.
+
+#### G74: face grooving and peck drilling
+
+```
+G74 R(e)
+G74 X(U)_ Z(W)_ P_ Q_ R(d) F_
+```
+
+- Line 1: R = retract after each peck, mm.
+- Line 2 [S]:
+  - X: diameter of the last groove position. Z: final depth.
+  - P: shift in X between grooves, radius, microns.
+  - Q: peck depth in Z, microns.
+  - R: relief at the bottom, mm. Leave it out for drilling.
+  - F: feed.
+
+**Machine action:** feed Q in Z, back R(e), repeat to Z. Return to the start Z. Shift P in X. Repeat until X. Return to A.
+
+```
+  drilling on the axis
+
+  Z end                                      A
+    .                        <---------------+   peck 1, back R
+    .              <---------------<             peck 2, back R
+    .    <---------------<                       peck 3, back R
+    <---------<                                  last peck to Z end
+```
+
+- **Examples:**
+
+```
+(drill 30 mm deep, 5 mm pecks)
+G97 S800 M03
+G00 X0 Z3.0
+G74 R0.5
+G74 Z-30.0 Q5000 F0.1
+
+(face groove, 3 mm tool, from 30 mm to 20 mm diameter, 5 mm deep)
+G00 X30.0 Z2.0
+G74 R0.5
+G74 X20.0 Z-5.0 P2000 Q2000 F0.05
+```
+
+- **Mistakes:** decimal point in P or Q. P wider than the tool. A negative P or zero Q (PS0062 [S]). Bottom relief on the first groove, which moves the tool into the wall.
+- **Use:** drilling with chip breaking, grooves in a face.
+
+#### G75: outside and inside grooving, parting
+
+```
+G75 R(e)
+G75 X(U)_ Z(W)_ P_ Q_ R(d) F_
+```
+
+- Line 1: R = retract after each peck, mm.
+- Line 2 [S]:
+  - X: groove bottom diameter. Z: Z position of the last plunge.
+  - P: peck depth in X, radius, microns.
+  - Q: Z shift between plunges, microns. It must be less than the tool width.
+  - R: relief at the bottom, mm.
+
+**Machine action:** plunge P, back R(e), repeat to X. Return to the start diameter. Shift Q in Z. Repeat until Z. Return to A.
+
+```
+     A (start)     A+Q       A+2Q
+     + . . . . . . + . . . . +        shift Q in Z
+     |             |         |
+     v             v         v        peck, back R, peck
+  ===+=============+=========+====    groove bottom (X)
+```
+
+- **Example** (5 mm wide groove, 3 mm tool, offset on the chuck-side corner):
+
+```
+G00 X32.0 Z-30.0
+G01 X26.0 F0.1
+G75 R0.5
+G75 X20.5 Z-28.0 P1500 Q2000 F0.06
+```
+
+The groove runs from Z-30 to Z-25: the shift of 2 mm plus the 3 mm tool.
+
+- **Mistakes:** forgetting the tool width in Z. Q of the tool width or more, which leaves ridges. Decimal point in P or Q. Start diameter inside the stock.
+- **Use:** wide grooves, several equal grooves, parting with pecks.
+
+#### G76: multi-pass thread
+
+```
+G76 P(mm rr aa) Q(min depth) R(finish)
+G76 X(U)_ Z(W)_ R(taper) P(height) Q(first depth) F(lead)
+```
+
+Line 1 [S]:
+
+| Word | Meaning |
+|---|---|
+| P, digits 1-2 | Number of finish passes (01-99). |
+| P, digits 3-4 | Pull-out length in tenths of the lead. `10` = 1.0 x lead. `00` = none. |
+| P, digits 5-6 | Tool angle: 80, 60, 55, 30, 29 or 00. |
+| Q | Smallest depth of a rough pass, radius, microns. |
+| R | Depth left for the finish pass, mm. |
+
+Line 2 [S]:
+
+| Word | Meaning |
+|---|---|
+| X, Z | End of the thread at full depth. X is the root diameter for an outside thread. |
+| R | Taper, radius difference, mm. Leave out for a straight thread. |
+| P | Thread height, radius, microns. |
+| Q | Depth of the first pass, radius, microns. |
+| F | Lead in mm. |
+
+**Machine action:**
+
+1. From A, rapid in X to the depth of pass 1.
+2. Thread in Z at lead F, then pull out.
+3. Rapid out in X, rapid back in Z.
+4. Repeat, deeper each time. The tool also shifts in Z, so mainly one flank cuts.
+5. Make the finish pass or passes at full depth.
+6. Return to A.
+
+```
+   +<------------------------------- +   pass 1 (starts at A)
+  +<-------------------------------+     pass 2, deeper, starts a little left
+ +<-------------------------------+      pass 3
++<-------------------------------+       full depth, then spring pass
+
+   total depth after pass n = first depth x sqrt(n)
+   each step is never smaller than the minimum depth
+```
+
+- **Thread height** (ISO metric outside thread): about 0.6134 x pitch. For 2 mm pitch: 1.227 mm. Root diameter: 24 - 2 x 1.227 = 21.546 mm.
+- **Inside thread:** X is the major diameter, and A is inside the bore.
+- **Example:** `G76 P010060 Q100 R0.05` then `G76 X21.546 Z-27.0 P1227 Q350 F2.0`.
+- **Mistakes:** G96 active [S]. Too little run-in; a source advises 3 to 4 pitches [S]. P or Q with a decimal point. P given as a diameter. Pull-out into a shoulder.
+- **Use:** most single-point threads.
+
+### 16.8 Drilling, tapping and boring cycles: G80 to G89
+
+These cycles drill along Z (face) or along X (side) [S]. The side cycles need a live tool and a stopped, indexed spindle. That is outside release 1.
+
+| Code | Name | Machine action | Release |
+|---|---|---|---|
+| G80 | Cancel | Ends the drilling cycle. | with G83 |
+| G83 | Face drilling | Rapid to R level, drill in Z (in pecks if Q is given), rapid out. | later |
+| G84 | Face tapping | Feed in, reverse the rotation at the bottom, feed out. | later |
+| G85 | Face boring | Feed in, feed out. | later |
+| G87 | Side drilling | As G83, along X. | not planned |
+| G88 | Side tapping | As G84, along X. | not planned |
+| G89 | Side boring | As G85, along X. | not planned |
+
+- **Block:** `G83 Z_ R_ Q_ P_ F_ K_` (side cycles use X).
+  - Z: hole bottom. R: distance from the start level to the R level, where feeding begins.
+  - Q: peck depth in microns. P: dwell at the bottom in milliseconds.
+  - F: feed. K: repeat count.
+- **Modal:** group 10. The cycle repeats for each new position until G80. `G00` or `G01` also cancels it.
+- **Peck type:** a parameter selects a short chip-break retract or a full retract.
+- **Tapping:** F must match the pitch. In G99, F = pitch. In G98, F = pitch x rpm. Rigid tapping may need `M29 S_` first. Sources disagree [S].
+- **Example:**
+
+```
+G97 S800 M03
+G00 X0 Z5.0
+G83 Z-30.0 R-3.0 Q5000 F0.1
+G80
+```
+
+The tool moves to Z2 (R level), drills to Z-30 in 5 mm pecks, and returns to Z5.
+
+- **Mistakes:** no G80. X not at 0 for a centre drill. G96 active on the axis. Wrong R sign. Feed override during non-rigid tapping can break the tap.
+- **Use:** holes and threads on the centre line. Haas has more cycles, for example G81 and G82 [S].
+
+### 16.9 Macros and other codes
+
+#### G65, G66, G67: macro calls
+
+- `G65 P9010 A10.0 B2.0`: run program O9010 once. A, B and other letters pass values to it. No movement by itself.
+- `G66 P9010 A10.0`: run the macro after every later move block, until `G67`.
+- G65 is non-modal. G66 is modal (group 12).
+- **Alarms:** missing P (PS0076) or program not found (PS0078) [S].
+- **Use:** families of similar parts and custom cycles. A wrong value can move the machine anywhere.
+
+#### Codes you may meet
+
+The simulator raises alarm 010 for these until it supports them.
+
+| Code | Purpose |
+|---|---|
+| G07.1 | Cylindrical interpolation (live tools). |
+| G12.1 / G13.1 | Polar coordinate interpolation on / off (live tools). |
+| G31 | Skip: stop the move on a probe signal. |
+| G36 / G37 | Automatic tool offset measurement. |
+| G50.2 / G51.2 | Polygon turning off / on. |
+| G50.3 | Work coordinate preset [S]. |
+| G61 / G64 | Exact stop mode / normal cutting mode. |
+| G68 / G69 | Mirror image for twin turrets on / off. |
+
+The code list of one real machine can differ. Options that are not bought raise an alarm.
+
+### 16.10 M, S, F and T words with G codes
+
+| Word | Meaning | With G codes |
+|---|---|---|
+| S | rpm, or surface speed | G97: rpm. G96: m/min. In `G50 S`: rpm limit. |
+| F | Feed or lead | G99: mm/rev. G98: mm/min. G32, G92, G76: lead. |
+| T | `T0303` = station 03, offset 03 | Changes the active offset. Change only at a safe position. `T0300` cancels the offset. |
+| M03 / M04 / M05 | Spindle forward / reverse / stop | Threads and G99 feed need a turning spindle. Direction depends on tool and tool post. |
+| M08 / M09 | Coolant on / off | No effect on G codes. |
+| M00 / M01 | Stop / optional stop | Useful to check a groove or thread. |
+| M30 | End and rewind | Ends the program. |
+
+Use one M code per block.
+
+### 16.11 Worked example
+
+**Part:** bar 40 mm diameter, 80 mm long. Finished length 50 mm. M24 x 2 thread, relief groove, two steps.
+
+**Setup:**
+
+- Z0 is the finished face. The raw end is at Z+1.
+- The bar sticks out 60 mm from the jaws. The jaw face is at Z-59. The grip is 20 mm.
+- Rear tool post view. Check the spindle direction for your tools.
+
+| Tool | Type | Offset point |
+|---|---|---|
+| T01 | Rough turning, nose radius 0.8 | Tip 3 |
+| T02 | Finish turning, nose radius 0.4 | Tip 3 |
+| T03 | Grooving, 3 mm wide | Chuck-side corner |
+| T04 | 60 degree outside thread | Point |
+| T05 | Parting, 3 mm wide | Chuck-side corner |
+
+```
+%
+O0001 (THREADED PIN)
+G21 G40 G80 G99            (mm, no compensation, no drill cycle, feed per rev)
+G18 G97 G54                (XZ plane, fixed rpm, work offset 1)
+G28 U0                     (X to machine zero first)
+G28 W0                     (then Z to machine zero)
+
+(FACE AND ROUGH)
+T0101                      (rough tool and offset 1)
+G50 S2500                  (never more than 2500 rpm)
+G96 S180 M03               (180 m/min, spindle on)
+M08                        (coolant on)
+G00 X44.0 Z0               (rapid outside the bar, at the face line)
+G01 X-1.6 F0.15            (face past centre by two nose radii)
+G00 X42.0 Z2.0             (start point A for the cycle)
+G71 U2.0 R0.5              (2 mm per side, 0.5 retract)
+G71 P100 Q200 U0.4 W0.1 F0.25 (profile N100-N200, finish stock)
+N100 G00 X15.8             (profile start, X only)
+G01 X23.8 Z-2.0 F0.1       (2 x 45 degree chamfer)
+Z-30.0                     (thread diameter)
+X28.0                      (shoulder face)
+G03 X30.0 Z-31.0 R1.0      (1 mm outside corner radius)
+G01 Z-37.0                 (30 mm diameter)
+G02 X36.0 Z-40.0 R3.0      (3 mm fillet)
+G01 X37.0                  (short face)
+X39.0 Z-41.0               (1 x 45 degree chamfer)
+Z-54.0                     (39 mm diameter, past the parting cut)
+N200 X42.0                 (profile end, leave the bar)
+G00 X150.0 Z100.0          (safe tool change position)
+
+(FINISH)
+T0202                      (finish tool and offset 2)
+G96 S220 M03               (finish surface speed)
+G00 G42 X42.0 Z2.0         (go to A and start compensation)
+G70 P100 Q200              (finish the profile with F0.1)
+G00 G40 X150.0 Z100.0      (cancel compensation, move away)
+
+(GROOVE 20.5 DIA, Z-25 TO Z-30)
+T0303                      (groove tool and offset 3)
+G97 S800 M03               (fixed rpm)
+G00 X44.0 Z-30.0           (outside the bar, at the groove)
+X32.0                      (clear of the shoulder)
+G01 X26.0 F0.1             (to the start diameter)
+G75 R0.5                   (0.5 retract per peck)
+G75 X20.5 Z-28.0 P1500 Q2000 F0.06 (1.5 pecks, 2 mm shift)
+G00 X44.0                  (straight out)
+X150.0 Z100.0              (safe position)
+
+(THREAD M24 X 2)
+T0404                      (thread tool and offset 4)
+G97 S800 M03               (fixed rpm is required)
+G00 X28.0 Z6.0             (start point, 3 pitches before the face)
+G76 P010060 Q100 R0.05     (1 finish pass, no pull-out, 60 degrees)
+G76 X21.546 Z-27.0 P1227 Q350 F2.0 (root dia, end in groove, lead 2)
+G00 X150.0 Z100.0          (safe position)
+
+(PART OFF AT LENGTH 50)
+T0505                      (parting tool and offset 5)
+G50 S1500                  (lower speed limit for parting)
+G96 S100 M03               (surface speed)
+G00 X44.0 Z-53.0           (blade covers Z-53 to Z-50)
+G01 X0 F0.05               (part off to the centre)
+G00 X44.0                  (straight out)
+X150.0 Z100.0              (safe position)
+M09                        (coolant off)
+M05                        (spindle stop)
+G97                        (leave constant surface speed)
+M30                        (end and rewind)
+%
+```
+
+**Checks on the numbers:**
+
+- Thread: major diameter turned to 23.8, root 21.546, height 1.227 mm radius.
+- Groove bottom 20.5 is below the thread root. The thread ends in the groove at Z-27.
+- The pass count of this G76 block is about 10 rough passes and 1 finish pass.
+- At 800 rpm and 2 mm lead, the thread feed is 1600 mm/min. The app limit is 24 000 mm/min.
+- The nearest cut to the jaws is at Z-54. That leaves 5 mm. Check the holders against the jaws.
+
+**Note for the app:** the facing block uses `X-1.6`. Phase 0 must add travel past centre (section 10).
+
+---
+
+## 17. Sources
 
 - https://www.cimco.com/software/cimco-edit/
 - http://www.cimco.com/documentation/online/cimco_edit/v7/en/TabBackplot.html
@@ -521,3 +1346,9 @@ Each release raises the version in `config/version.json`.
 - http://cncprograming.blogspot.com/2011/07/multiple-repetitive-cycle-fanuc-mazak.html
 - https://industrialmonitordirect.com/blogs/knowledgebase/configuring-tool-nose-radius-compensation-on-fanuc-5t-control
 - https://touchfusionauto.com/fanuc-0i-mf-operator-panel-explained/
+- https://www.cnccookbook.com/g76-threading-cycle-cnc-lathe-fanuc
+- https://www.mentorcnc.com/en/g74-end-face-peck-drilling-grooving-cycle/
+- https://www.mentorcnc.com/en/g75-grooving-cut-off-cycle/
+- https://www.mentorcnc.com/en/g76-threading-cycle/
+- http://cncprograming.blogspot.com/2011/07/multiple-thread-cutting-cycle-g76.html
+- https://mhcc.pressbooks.pub/supportcnc/?p=539
