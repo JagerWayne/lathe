@@ -1,6 +1,6 @@
 // G-code for milling a flat or a gear on the bar in the chuck. The blocks follow the hex and
 // gear samples (config/gcode.json), so the app's own interpreter runs them. Pure: the caller
-// gives the tool station, the cutter size and the config's "millProgram" block.
+// gives the tool station, the cutter size, the end face in work Z and the config's "millProgram".
 import { gearData } from '../sim/gearmath.js';
 
 const word = (v) => +v.toFixed(3);   // program numbers, no float noise
@@ -14,10 +14,12 @@ export const toolWord = (station) => `T${pad(station)}${pad(station)}`;
 /**
  * Flats across `across` mm (the cutter centre is at X = across), `length` mm from the end face,
  * on a bar `barDia` mm across. The subprogram cuts one flat and the H word indexes the next.
+ * faceZ: the bar's end face in work Z (mm). An unfaced bar ends `facingAllowanceMm` past Z0.
  */
-export function flatProgram({ sides, across, length, barDia, station, size, cfg }) {
+export function flatProgram({ sides, across, length, barDia, station, size, faceZ, cfg }) {
   const p = cfg.flat;
   const approach = word(barDia + p.approachMm);
+  const top = word(faceZ + p.clearanceMm);
   return [
     '%',
     `O0001 (${sides} FLAT${sides > 1 ? 'S' : ''}, ${word(across)} AF, ${word(length)} LONG)`,
@@ -31,7 +33,9 @@ export function flatProgram({ sides, across, length, barDia, station, size, cfg 
     'G28 H0',
     `M133 P${p.rpm}`,
     'G98',
-    `G00 X${approach} Z${p.clearanceMm} C0`,
+    'G28 U0',          // out of the bar first, then along: a straight diagonal can cross a shoulder
+    'G28 W0',
+    `G00 X${approach} Z${top} C0`,
     `M98 P${sides}0010`,
     'M135',
     'M155',
@@ -39,11 +43,11 @@ export function flatProgram({ sides, across, length, barDia, station, size, cfg 
     'G28 U0 W0',
     'G99',
     'M30',
-    `O0010 (ONE FLAT)`,
+    'O0010 (ONE FLAT)',
     `G01 X${word(across)} F${p.approachFeed}`,
-    `Z${word(-length)} F${p.cutFeed}`,
+    `Z${word(faceZ - length)} F${p.cutFeed}`,
     `G00 X${approach}`,
-    `Z${p.clearanceMm}`,
+    `Z${top}`,
     ...(sides > 1 ? [`H${index(360 / sides)}`] : []),
     'M99',
     '%'
@@ -55,14 +59,14 @@ export const gearFits = ({ module, teeth }, cfg, xMax) => gearData(module, teeth
 
 /**
  * One tooth space per call, `teeth` calls (the cutter's number is `number`). `width` mm face
- * width. Starts and ends past each face by the overtravel plus a margin: at the overtravel alone
+ * width. Starts and ends past the face by the overtravel plus a margin: at the overtravel alone
  * the disc only just clears the blank, and the app's rapid check counts that as a crash.
  */
-export function gearProgram({ module, teeth, width, station, number, cfg }) {
+export function gearProgram({ module, teeth, width, station, number, faceZ, cfg }) {
   const g = gearData(module, teeth);
   const p = cfg.gear;
   const out = g.overtravel + p.clearanceMm;
-  const clearance = word(out);
+  const top = word(faceZ + out);
   const retract = word(g.outsideDia + p.retractMm);
   return [
     '%',
@@ -77,7 +81,9 @@ export function gearProgram({ module, teeth, width, station, number, cfg }) {
     'G28 H0',
     `M133 P${p.rpm}`,
     'G98',
-    `G00 X${retract} Z${clearance} C0`,
+    'G28 U0',
+    'G28 W0',
+    `G00 X${retract} Z${top} C0`,
     `M98 P${teeth}0010`,
     'M135',
     'M155',
@@ -87,9 +93,9 @@ export function gearProgram({ module, teeth, width, station, number, cfg }) {
     'M30',
     'O0010 (ONE TOOTH SPACE)',
     `G00 X${word(g.cutterX)}`,
-    `G01 Z${word(-(width + out))} F${p.feed}`,
+    `G01 Z${word(faceZ - (width + out))} F${p.feed}`,
     `G00 X${retract}`,
-    `Z${clearance}`,
+    `Z${top}`,
     `H${index(g.indexDeg)}`,
     'M99',
     '%'

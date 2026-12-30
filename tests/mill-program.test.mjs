@@ -9,6 +9,8 @@ import { cutterNumber, gearData } from '../js/sim/gearmath.js';
 
 const config = JSON.parse(readFileSync(new URL('../config/gcode.json', import.meta.url)));
 const { millProgram } = config;
+// An unfaced bar: the end face is this far past work Z0 (the app's G54 Z leaves the facing allowance)
+const faceZ = config.facingAllowanceMm;
 const near = (a, b, tol = 1e-4) => assert.ok(Math.abs(a - b) <= tol, `${a} != ${b}`);
 const angleDiff = (a, b) => (((a - b) % 360) + 540) % 360 - 180;
 const base = { ...config, workOffsets: { G54: { x: 0, z: 79 } }, start: { x: 100, z: 50 } };
@@ -16,7 +18,7 @@ const base = { ...config, workOffsets: { G54: { x: 0, z: 79 } }, start: { x: 100
 const cuts = (r, z, tol = 1e-3) => r.steps.filter((s) => s.type === 'feed' && s.to && Math.abs(s.to.z - z) < tol);
 
 test('the flat program is the hex sample with the same moves', () => {
-  const src = flatProgram({ sides: 6, across: 17, length: 12, barDia: 20, station: 9, size: 16, cfg: millProgram });
+  const src = flatProgram({ sides: 6, across: 17, length: 12, barDia: 20, station: 9, size: 16, faceZ, cfg: millProgram });
   assert.match(src, /M98 P60010/);
   assert.match(src, /H60\n/);
   const r = compile(src, base);
@@ -27,11 +29,11 @@ test('the flat program is the hex sample with the same moves', () => {
 test('flats: every side, for 1 to 8 sides and several sizes', () => {
   for (let sides = 1; sides <= 8; sides++) {
     for (const across of [10, 14, 17]) {
-      const src = flatProgram({ sides, across, length: 12, barDia: 20, station: 9, size: 16, cfg: millProgram });
+      const src = flatProgram({ sides, across, length: 12, barDia: 20, station: 9, size: 16, faceZ, cfg: millProgram });
       const r = compile(src, base);
       assert.deepEqual(r.alarms, [], `${sides} sides ${across} AF`);
       assert.equal(r.steps.find((s) => s.type === 'tool').size, 16);
-      const flats = cuts(r, -12);
+      const flats = cuts(r, faceZ - 12);
       assert.equal(flats.length, sides, `${sides} sides`);
       for (const [i, s] of flats.entries()) {
         near(s.to.x, across, 1e-6);
@@ -61,7 +63,7 @@ test('gears: one full-depth tooth space per tooth, for several modules and tooth
   const tools = gearTools(seen);
   for (const { module, teeth, number } of cases) {
     const station = stationFor(seen.findIndex((c) => c.module === module && c.number === number));
-    const src = gearProgram({ module, teeth, width: 12, station, number, cfg: millProgram });
+    const src = gearProgram({ module, teeth, width: 12, station, number, faceZ, cfg: millProgram });
     const r = compile(src, { ...base, tools });
     // Too big for the X travel: the app's interpreter must say so, and the card refuses to write it
     if (!gearFits({ module, teeth }, millProgram, config.limits.xMax)) {
@@ -71,7 +73,7 @@ test('gears: one full-depth tooth space per tooth, for several modules and tooth
     assert.deepEqual(r.alarms, [], `M${module} Z${teeth}`);
     assert.deepEqual(r.steps.find((s) => s.type === 'tool').size, { module, number });
     const g = gearData(module, teeth);
-    const passes = cuts(r, -(12 + g.overtravel + millProgram.gear.clearanceMm));
+    const passes = cuts(r, faceZ - (12 + g.overtravel + millProgram.gear.clearanceMm));
     assert.equal(passes.length, teeth, `M${module} Z${teeth} passes`);
     // Index steps must not drift: every pass sits at its own angle, a whole turn in all
     for (const [i, s] of passes.entries()) {
@@ -82,7 +84,7 @@ test('gears: one full-depth tooth space per tooth, for several modules and tooth
 });
 
 test('the gear program is the tooth space of the gear sample', () => {
-  const src = gearProgram({ module: 1, teeth: 20, width: 12, station: 10, number: 3, cfg: millProgram });
+  const src = gearProgram({ module: 1, teeth: 20, width: 12, station: 10, number: 3, faceZ, cfg: millProgram });
   assert.match(src, /M98 P200010/);
   assert.match(src, /H18\n/);
   const r = compile(src, base);

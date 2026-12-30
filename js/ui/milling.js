@@ -26,8 +26,9 @@ const barRange = CONFIG.machine.stock.diameter;   // cm
 const shown = { flat: [], gear: [] };
 const ticked = { flat: new Set(), gear: new Set() };
 function steps(key, lines) {
+  // Ticks stay while the same job is shown again (opening the card): only new inputs clear them
+  if (JSON.stringify(shown[key]) !== JSON.stringify(lines)) ticked[key].clear();
   shown[key] = lines;
-  ticked[key].clear();
   paintSteps(key);
 }
 function paintSteps(key) {
@@ -95,13 +96,15 @@ $('flat-program').addEventListener('click', () => {
   const end = flat && endMillFor(flat.width);
   if (!end) return notify('No end mill in the G-code tool table is wide enough');
   openProgram(flatProgram({ sides: flat.sides, across: flat.across, length: flat.length, barDia: flat.dia,
-    station: end.station, size: end.size, cfg: millCfg }), `Flat program written: ${flat.sides} sides`);
+    station: end.station, size: end.size, faceZ: CONFIG.gcode.facingAllowanceMm, cfg: millCfg }),
+  `Flat program written: ${flat.sides} sides`);
 });
 $('gear-program').addEventListener('click', () => {
   const station = gear && cutterStation(gear.module, gear.number);
   if (!station) return notify('No gear cutter in the G-code tool table for this gear');
   openProgram(gearProgram({ module: gear.module, teeth: gear.teeth, width: gear.width, station,
-    number: gear.number, cfg: millCfg }), `Gear program written: ${gear.teeth} teeth`);
+    number: gear.number, faceZ: CONFIG.gcode.facingAllowanceMm, cfg: millCfg }),
+  `Gear program written: ${gear.teeth} teeth`);
 });
 
 // ---- Bar check: the part in the chuck must be the size the card needs -------
@@ -134,6 +137,7 @@ async function mountBar(key) {
 }
 /** Opens the Milling and gears card on the Controls tab (the tool picker links here). */
 export function openMillingHelper() {
+  if ($('btn-drawer').getAttribute('aria-pressed') !== 'true') $('btn-drawer').click();   // the menu may be hidden
   document.querySelector('.tab-btn[data-tab="controls"]').click();
   const card = $('mill-card');
   card.open = true;
