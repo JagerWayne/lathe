@@ -58,6 +58,26 @@
       {"id": "save", "text": "Save project (Project tab)"}
     ]
   },
+  "text": {
+    "_about": "Short labels and messages: the load meter, the top view readout, the Cut / Look switch, the blank buttons and saved setups.",
+    "loadFix": {"CHATTER": "Chatter: slow down, or use tailstock support", "SPARKS": "Sparks: the cut is too deep. Take less per pass"},
+    "handCutLabel": "Cut",
+    "handLookLabel": "Look",
+    "handCut": "FREEHAND CARVE: Drag across workpiece (3D or top view)",
+    "handLook": "LOOK: drag turns the camera. Tap Cut to carve.",
+    "newBlank": "New blank",
+    "newBlankPending": "New blank (apply new size)",
+    "readout": {"diameter": "Diameter", "bore": "Bore", "tool": "Tool width", "cutDepth": "Cut depth", "off": "–"},
+    "setups": {
+      "title": "Saved setups",
+      "save": "Save setup",
+      "delete": "Delete",
+      "namePlaceholder": "Name, e.g. Brass Ø28 × 60",
+      "empty": "No saved setups yet. Set the blank, type a name and tap Save setup.",
+      "saved": "Saved setup {name}",
+      "deleted": "Deleted setup {name}"
+    }
+  },
   "askAboutCutPart": true,
   "partSave": {
     "_about": "The cut part is saved on this device after a change, at most once per delayMs while cutting goes on.",

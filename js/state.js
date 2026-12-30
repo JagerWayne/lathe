@@ -61,6 +61,7 @@ export const state = {
 
   // Runtime flags
   isManualDragging: false,
+  handCut: true,         // handheld: true = a drag at the work carves, false = a drag turns the camera
   manualWorldX: 0,
   manualWorldZ: machine.travel.crossSlideRadius.default,
   lastDOC: 0,           // mm removed this frame

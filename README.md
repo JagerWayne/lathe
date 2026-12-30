@@ -16,7 +16,7 @@ All paths are relative, so it also works on GitHub Pages under `/lathe/`.
 - **Machine tab:** spindle (power, direction, LO/HI gear, speed), 20 materials,
   blank shapes (round, square, hex, tube, live-edge log), size, workholding
   (faceplate, 3-jaw, 4-jaw, ER32 collet, spur drive) and steady rest. A wireframe
-  shows the new blank until you tap **Reset Stock Blank**.
+  shows the new blank until you tap **New blank** (at the bottom of the tab). Stock sizes are in mm: type one into its field or tap a common size. **Saved setups** keep a material, shape, holder and size under a name.
 - **Controls tab:** readout with zero-set, jog (0.1 or 0.05 mm), power feed in
   mm/rev with auto-stops, threading half-nut, compound rest, and the tailstock
   (live center, center drill, twist drill, Forstner bit).
@@ -30,7 +30,7 @@ All paths are relative, so it also works on GitHub Pages under `/lathe/`.
   move the tool, cut 2 mm off the diameter over 20 mm, back the tool out, spindle
   off, save project.
 - **Saved part:** a cut part is kept on this device. On the next visit, **Continue where you left off** brings it back, or **Start a new blank** discards it.
-- **Cut parts are asked about:** Reset Stock Blank, a blueprint start, loading a project or a sample asks first if the part has been cut.
+- **Cut parts are asked about:** New blank, a blueprint start, loading a project or a sample asks first if the part has been cut.
 - **Side buttons:** Menu, Widgets, Tools, Help, and Hide, which hides every widget until tapped again. On phones Along and Swivel start hidden; widgets fade when untouched for a few seconds.
 - **Remembered:** the camera, and the top view size (Off, Compact, Expanded, Split), are kept across reloads.
 - **In the 3D view:** drag the handwheels; the headstock buttons, speed knob and

@@ -284,9 +284,11 @@ export function renderPiP() {
   pipCtx.stroke();
 
   const i = sliceIndexAt(focusX);
-  let text = `Ø${(i >= 0 ? profileRadii[i] * 20 : 0).toFixed(1)}`;
-  if (i >= 0 && innerRadii[i] > 0) text += ` ID${(innerRadii[i] * 20).toFixed(1)}`;
-  text += `  W${(tool.profile.widthMm).toFixed(tool.profile.widthMm < 10 ? 1 : 0)}  Cut depth ${state.cutDepth.toFixed(2)}`;
+  const r = CONFIG.ui.text.readout;
+  const off = i < 0 ? r.off : null;   // a dash when the tool is off the part
+  let text = `${r.diameter} ${off ?? (profileRadii[i] * 20).toFixed(1)}`;
+  if (i >= 0 && innerRadii[i] > 0) text += `  ${r.bore} ${(innerRadii[i] * 20).toFixed(1)}`;
+  text += `  ${r.tool} ${(tool.profile.widthMm).toFixed(tool.profile.widthMm < 10 ? 1 : 0)}  ${r.cutDepth} ${off ?? state.cutDepth.toFixed(2)}`;
   footer(rect, text);
   pipCtx.restore();
 }

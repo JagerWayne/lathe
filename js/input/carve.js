@@ -55,7 +55,7 @@ function project3DPointerToCarve(clientX, clientY) {
 let activeTouchCount = 0;
 canvas.addEventListener('pointerdown', (e) => {
   activeTouchCount++;
-  if (state.carvingMode === 'manual' && !state.measuring && activeTouchCount === 1) {
+  if (state.carvingMode === 'manual' && !state.measuring && state.handCut && activeTouchCount === 1) {
     if (project3DPointerToCarve(e.clientX, e.clientY)) {
       // Lock orbit if user starts dragging near the workpiece envelope
       if (state.manualWorldZ < stock.dia * 0.5 + 3.0) {
@@ -99,7 +99,7 @@ function projectPiPPointerToCarve(clientX, clientY) {
 
 pipFrame.addEventListener('pointerdown', (e) => {
   if (e.target.id === 'btn-pip-cycle') return;
-  if (state.carvingMode === 'manual' && !state.measuring) {
+  if (state.carvingMode === 'manual' && !state.measuring && state.handCut) {
     startManualStroke();
     pipFrame.setPointerCapture(e.pointerId);
     projectPiPPointerToCarve(e.clientX, e.clientY);

@@ -8,7 +8,7 @@ import { clearHistory } from '../sim/history.js';
 import { stopFeed } from '../sim/feed.js';
 import { retractClear } from '../sim/collision.js';
 import { updateBlankPreview } from '../scene/preview.js';
-import { resetStock, setMaterial, setChuckType } from './panels.js';
+import { resetStock, setMaterial, setChuckType, showStockSize } from './panels.js';
 import { notify } from './toast.js';
 import { confirmCutAway } from './ask.js';
 import { lock } from '../sim/machine-control.js';
@@ -26,10 +26,7 @@ $('btn-bp-start').addEventListener('click', async () => {
   state.chuckType = 'faceplate';
   resetStock();
   setChuckType('faceplate');
-  $('rng-stock-dia').value = state.stockDia;
-  $('rng-stock-len').value = state.stockLen;
-  $('val-stock-dia').textContent = `${state.stockDia.toFixed(1)} cm`;
-  $('val-stock-len').textContent = `${state.stockLen.toFixed(1)} cm`;
+  showStockSize();
   updateScore();
 });
 $('btn-bp-stop').addEventListener('click', () => {
@@ -91,11 +88,8 @@ export function loadProjectText(text) {
   setMaterial(state.material);
   if (!setChuckType(state.chuckType)) setChuckType('faceplate');
   updateBlankPreview(false);
-  $('btn-reset-stock').textContent = 'Reset Stock Blank';
-  $('rng-stock-dia').value = stock.dia;
-  $('rng-stock-len').value = stock.len;
-  $('val-stock-dia').textContent = `${stock.dia.toFixed(1)} cm`;
-  $('val-stock-len').textContent = `${stock.len.toFixed(1)} cm`;
+  $('btn-reset-stock').textContent = CONFIG.ui.text.newBlank;
+  showStockSize();
   retractClear();
   updateScore();
   notify('Project loaded');
