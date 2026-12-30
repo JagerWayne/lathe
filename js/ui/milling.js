@@ -5,12 +5,18 @@ import { CONFIG } from '../config.js';
 import { state, stock } from '../state.js';
 import { flatData, gearData } from '../sim/gearmath.js';
 import { selectLiveCutter, setDivide, millingStatus } from '../sim/live.js';
+import { lock } from '../sim/machine-control.js';
+import { profileRadii } from '../workpiece/profile.js';
 import { notify } from './toast.js';
+import { mountBlank } from './panels.js';
+import { confirmCutAway } from './ask.js';
 
 const $ = (id) => document.getElementById(id);
 const set = (node, text) => { if (node.textContent !== text) node.textContent = text; };
 const { liveTools } = CONFIG.tools;
 const mm = (v) => v.toFixed(2);
+const BAR_TOLERANCE_MM = 0.05;
+const barRange = CONFIG.machine.stock.diameter;   // cm
 
 function steps(id, lines) {
   $(id).replaceChildren(...lines.map((line) => Object.assign(document.createElement('li'), { textContent: line })));
@@ -27,6 +33,37 @@ function divideBy(n) {
   notify(`Divide set to ${n}`);
 }
 
+// ---- Bar check: the part in the chuck must be the size the card needs -------
+const wanted = { flat: null, gear: null };   // bar Ø in mm the current inputs need, or null
+/** Largest diameter (mm) of the part now, over its whole length. */
+function partDia() {
+  let r = 0;
+  for (let i = 0; i < stock.end; i++) r = Math.max(r, profileRadii[i]);
+  return r * 20;   // radius in cm, diameter in mm
+}
+function checkBar(key) {
+  const box = $(`${key}-bar`);
+  const need = wanted[key];
+  const have = partDia();
+  const differs = need > 0 && Math.abs(have - need) > BAR_TOLERANCE_MM;
+  box.hidden = !differs;
+  if (!differs) return;
+  const fits = need >= barRange.min * 10 && need <= barRange.max * 10;
+  set($(`${key}-bar-text`), fits
+    ? `The mounted part is Ø${have.toFixed(1)} mm. This needs Ø${need.toFixed(1)}.`
+    : `Ø${need.toFixed(1)} mm is outside the lathe's bar range (${barRange.min * 10} to ${barRange.max * 10} mm).`);
+  $(`${key}-bar-mount`).disabled = !fits;
+  set($(`${key}-bar-mount`), `Mount Ø${need.toFixed(1)} bar`);
+}
+async function mountBar(key) {
+  const need = wanted[key];
+  if (!(need > 0) || lock.blocked() || !(await confirmCutAway())) return;
+  mountBlank(need / 10, stock.blankLen);
+  notify(`Mounted a Ø${need.toFixed(1)} mm bar`);
+}
+$('flat-bar-mount').addEventListener('click', () => mountBar('flat'));
+$('gear-bar-mount').addEventListener('click', () => mountBar('gear'));
+
 // ---- Flat or polygon --------------------------------------------------------
 let flat = null;   // { sides, size } of the last good input
 function updateFlat() {
@@ -37,6 +74,7 @@ function updateFlat() {
     : !(across > 0 && dia > 0) ? 'Enter both sizes.'
       : across >= dia ? 'Across must be less than the bar.' : null;
   const data = problem ? null : flatData(sides, across, dia);
+  wanted.flat = data ? dia : null;
   $('flat-cutter').disabled = !data;
   $('flat-divide').disabled = !data || sides < 2;
   if (!data) {
@@ -90,6 +128,7 @@ function updateGear() {
   const teeth = Number($('gear-teeth').value);
   const good = Number.isInteger(teeth) && teeth >= 12 && teeth <= 120;
   const data = good ? gearData(module, teeth) : null;
+  wanted.gear = data ? data.outsideDia : null;
   $('gear-cutter').disabled = $('gear-divide').disabled = !data;
   if (!data) {
     gear = null;
@@ -139,6 +178,7 @@ updateGear();
 const line = $('mill-line');
 /** Call once per frame. */
 export function updateMilling() {
+  if ($('mill-card').open) { checkBar('flat'); checkBar('gear'); }
   const s = millingStatus();
   const show = !!s.cutter || s.locked;
   if (line.hidden === show) line.hidden = !show;

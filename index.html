@@ -363,6 +363,10 @@
             <label>Across mm<input type="number" id="flat-across" inputmode="decimal" min="0.5" step="0.5" value="17" /></label>
             <label>Bar Ø mm<input type="number" id="flat-stock" inputmode="decimal" min="1" step="0.5" value="20" /></label>
           </div>
+          <div class="mill-bar" id="flat-bar" hidden>
+            <span id="flat-bar-text"></span>
+            <button class="btn" id="flat-bar-mount">Mount bar</button>
+          </div>
           <div class="mill-result" id="flat-result"></div>
           <ol class="mill-steps" id="flat-steps"></ol>
           <div class="row">
@@ -374,6 +378,10 @@
           <div class="mill-inputs">
             <label>Module<select id="gear-module"></select></label>
             <label>Teeth<input type="number" id="gear-teeth" inputmode="numeric" min="12" max="120" step="1" value="20" /></label>
+          </div>
+          <div class="mill-bar" id="gear-bar" hidden>
+            <span id="gear-bar-text"></span>
+            <button class="btn" id="gear-bar-mount">Mount bar</button>
           </div>
           <div class="mill-result" id="gear-result"></div>
           <ol class="mill-steps" id="gear-steps"></ol>
