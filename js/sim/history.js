@@ -20,6 +20,7 @@ export function groupEdits(on) {
 
 /** Call before modifying the profile. */
 export function beginEdit() {
+  events.partChanged();
   const now = performance.now();
   if (group ? group === 'open' : now - lastEdit > CONFIG.ui.undoStrokeGapMs) {
     if (group) group = 'done';
@@ -37,6 +38,7 @@ function step(direction) {
   const s = history[direction](current());
   if (!s) return false;
   restore(s);
+  events.partChanged();
   if (s.cAngle !== undefined) {
     state.cAngle = s.cAngle;
     applySpindleAngle();
@@ -50,6 +52,7 @@ export const redo = () => step('redo');
 
 export function clearHistory() {
   history.clear();
+  events.partChanged();
   endStroke();
   events.machineChanged();
 }

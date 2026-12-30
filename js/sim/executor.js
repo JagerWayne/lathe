@@ -23,10 +23,9 @@ import { CONFIG } from '../config.js';
 import { state, stock } from '../state.js';
 import { SEGMENTS, MIN_CUT_RPM } from '../constants.js';
 import { events } from '../events.js';
-import { kit } from '../kit.js';
 import { compile } from '../gcode/interpreter.js';
 import { showToolpath } from '../scene/toolpath.js';
-import { profileRadii, innerRadii, knurl, thread, threadIn, hasGaps, isMilled } from '../workpiece/profile.js';
+import { blankUntouched } from '../workpiece/profile.js';
 import {
   setPower, setGear, setRpm, setCarvingMode, selectTool, squareCompound, mountBlank
 } from '../ui/panels.js';
@@ -143,18 +142,13 @@ function setMode(next, text = '') {
 }
 
 // ---- loading -----------------------------------------------------------------
-function blankUntouched() {
-  if (stock.end !== SEGMENTS || Math.abs(stock.len - stock.blankLen) > 1e-6) return false;
-  const bore = kit.blankInnerRadius(stock.shape, stock.dia * 0.5);
-  for (let i = 0; i <= stock.end; i++) {
-    if (Math.abs(profileRadii[i] - stock.dia * 0.5) > 1e-5 || Math.abs(innerRadii[i] - bore) > 1e-5 ||
-      knurl[i] || thread[i] || threadIn[i] || hasGaps(i) || isMilled(i)) return false;
-  }
-  return true;
-}
 
 /** Something was parted off: the bar is shorter than the blank that was mounted. */
 const partedOff = () => stock.end < SEGMENTS;
+
+/** True when the next start mounts a new blank over a cut bar (a STOCK comment). The UI asks first. */
+export const freshBlankPending = () => mode !== 'running' && mode !== 'hold' && source !== null &&
+  partedOff() && STOCK_COMMENT.test(source);
 
 /**
  * Applies a (STOCK D40 L80 ALU) comment to an untouched blank; returns a warning otherwise.

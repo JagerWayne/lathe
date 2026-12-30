@@ -1,6 +1,7 @@
 // Digital readout (lathe X/Z, diameter or radius, zero set) and slider sync.
 import { CHUCK_FACE_X } from '../constants.js';
 import { state, dro } from '../state.js';
+import { keepSetting } from '../project/keep.js';
 
 const rngCarriage = document.getElementById('rng-carriage');
 const rngCross = document.getElementById('rng-cross');
@@ -56,6 +57,7 @@ export function refreshDroLabels() {
 }
 document.getElementById('btn-dro-mode').addEventListener('click', () => {
   dro.diameterMode = !dro.diameterMode;
+  keepSetting('droDiameterMode', dro.diameterMode);
   refreshDroLabels();
 });
 document.getElementById('btn-zero-x').addEventListener('click', () => {

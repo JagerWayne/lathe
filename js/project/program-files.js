@@ -11,6 +11,17 @@ const read = (key) => { try { return localStorage.getItem(key); } catch { return
 const write = (key, value) => { try { localStorage.setItem(key, value); } catch { /* storage blocked */ } };
 
 export const loadAutosave = () => read(PROGRAM);
+
+// The user's own program, kept while a sample or a file takes its place. One slot.
+const PREVIOUS = 'lathe-gcode-previous';
+export const loadPrevious = () => read(PREVIOUS);
+/** False when the browser refuses to keep it: the program must then stay where it is. */
+export function keepPrevious(source) {
+  try { localStorage.setItem(PREVIOUS, source); return true; } catch { return false; }
+}
+export function dropPrevious() {
+  try { localStorage.removeItem(PREVIOUS); } catch { /* storage blocked */ }
+}
 export const autosave = (source) => write(PROGRAM, source);
 
 export function saveProgramFile(source) {

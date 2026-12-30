@@ -4,9 +4,10 @@
 // shown as lathe "Z" and world Z (radius) as lathe "X".
 import { CONFIG } from './config.js';
 import { CHUCK_FACE_X, SEGMENTS } from './constants.js';
+import { readSettings } from './project/keep.js';
 
 const { machine, physics, ui } = CONFIG;
-const d = ui.defaults;
+const d = { ...ui.defaults, ...readSettings(CONFIG.materials.materials.map((m) => m.id)) };   // kept settings win
 
 export const state = {
   powerOn: false,

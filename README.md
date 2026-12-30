@@ -24,6 +24,8 @@ All paths are relative, so it also works on GitHub Pages under `/lathe/`.
   chisels and sandpaper grits.
 - **G-code tab:** run lathe programs (see below).
 - **Project tab:** blueprint challenges with a score, save/load, STL export.
+- **Saved part:** a cut part is kept on this device. On the next visit, **Continue where you left off** brings it back, or **Start a new blank** discards it.
+- **Cut parts are asked about:** Reset Stock Blank, a blueprint start, loading a project or a sample asks first if the part has been cut.
 - **Floating buttons:** undo, redo, caliper (tap the workpiece), sound.
 - **In the 3D view:** drag the handwheels; the headstock buttons, speed knob and
   gear lever work.
@@ -54,7 +56,7 @@ locked; **Reset** stops it and gives them back.
 
 X is a diameter, lengths are in mm (or inch with G20). A comment such as
 `(STOCK D40 L80 ALU)` mounts that blank if the current one is untouched. Choosing a
-sample, or Cycle Start after a part was cut off, mounts a fresh one.
+sample, or Cycle Start after a part was cut off, asks first and then mounts a fresh one. Picking a sample, opening a file or New keeps your own program: **Get back my program** brings it back, even after a reload.
 
 Supported (Fanuc, G-code system A):
 
