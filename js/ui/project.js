@@ -1,7 +1,7 @@
 // Project tab: blueprint challenge, save, load and STL export.
 import { state, stock } from '../state.js';
 import { blueprints, activeBlueprint, startBlueprint, stopBlueprint, currentScore } from '../project/blueprint.js';
-import { captureSlices, saveModel, suggestedStlName, fillQualityChoices, fillFormatChoices, formatNamed, hasTextures, saveProject, readProject, PROJECT_MAX_CHARS } from '../project/files.js';
+import { captureSlices, saveModel, suggestedStlName, fillQualityChoices, fillFormatChoices, formatNamed, leavesOut, saveProject, readProject, PROJECT_MAX_CHARS } from '../project/files.js';
 import { rebuildWorkpieceMesh } from '../workpiece/mesh.js';
 import { clearPieces } from '../workpiece/offcuts.js';
 import { clearHistory } from '../sim/history.js';
@@ -64,10 +64,19 @@ fillFormatChoices($('stl-format'));
 $('stl-format-label').textContent = stlText.formatLabel;
 const showStlExtension = () => { $('stl-ext').textContent = formatNamed($('stl-format').value).ext; };
 $('stl-format').addEventListener('change', showStlExtension);
-$('stl-note').textContent = stlText.threadNote;
+$('stl-real-label').textContent = stlText.realThreads;
+// The note and the real-thread box follow the part as it is now
+function showStlNote() {
+  const cap = captureSlices(), real = $('stl-real-threads').checked;
+  $('stl-real-row').hidden = !cap.threaded;
+  $('stl-note').hidden = !leavesOut(cap, real);
+  $('stl-note').textContent = real && cap.threaded ? stlText.realThreadNote : stlText.threadNote;
+}
+$('stl-real-threads').addEventListener('change', showStlNote);
 $('btn-stl').addEventListener('click', () => {
   $('stl-name').value = suggestedStlName(stlText.partDefault);
-  $('stl-note').hidden = !hasTextures();
+  $('stl-real-threads').checked = false;
+  showStlNote();
   showStlExtension();
   $('stl-dialog').showModal();
 });
@@ -75,7 +84,7 @@ $('stl-cancel').addEventListener('click', () => $('stl-dialog').close());
 $('stl-form').addEventListener('submit', (e) => {
   e.preventDefault();
   $('stl-dialog').close();
-  saveModel(captureSlices(), $('stl-name').value, stlText.partDefault, $('stl-quality').value, $('stl-format').value)
+  saveModel(captureSlices(), $('stl-name').value, stlText.partDefault, $('stl-quality').value, $('stl-format').value, $('stl-real-threads').checked)
     .catch((err) => notify(`Export failed: ${err.message}`));
 });
 $('btn-load').addEventListener('click', () => $('file-input').click());

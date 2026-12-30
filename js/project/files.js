@@ -3,7 +3,7 @@ import { CONFIG } from '../config.js';
 import { state, stock } from '../state.js';
 import { events } from '../events.js';
 import { kit } from '../kit.js';
-import { buildSTL, serializeProject, parseProject, PROJECT_MAX_CHARS } from '../modules/export.js';
+import { buildSTL, shapeThreads, spreadList, serializeProject, parseProject, PROJECT_MAX_CHARS } from '../modules/export.js';
 import { stlToThreeMF } from '../modules/threemf.js';
 import {
   profileRadii, innerRadii, roughness, heat, knurl, thread, threadIn,
@@ -41,11 +41,14 @@ export function fillFormatChoices(select) {
   select.replaceChildren(...FILE_FORMATS.map((f) => new Option(f.label, f.id, false, f.id === CONFIG.ui.modelFormat.default)));
 }
 
-/** Any thread or knurl on slices i0..i1 (the STL does not hold them). */
-export function hasTextures(i0 = 0, i1 = stock.end) {
-  for (let i = i0; i <= i1; i++) if (thread[i] || threadIn[i] || knurl[i]) return true;
+/** Any thread on slices i0..i1 (the STL holds one only with Real threads). */
+export function hasThreads(i0 = 0, i1 = stock.end) {
+  for (let i = i0; i <= i1; i++) if (thread[i] || threadIn[i]) return true;
   return false;
 }
+/** The note under the save box: what the file leaves out, given whether threads are cut in.
+    A thread on a milled slice's outside is never shaped (its flats are kept), so it is always left out. */
+export const leavesOut = (cap, realThreads) => cap.knurled || cap.milledOuter || (!realThreads && cap.threaded);
 
 /** Copies slices i0..i1 as they are now. Cheap: no triangles are made until saveStl(). */
 export function captureSlices(i0 = 0, i1 = stock.end) {
@@ -61,22 +64,40 @@ export function captureSlices(i0 = 0, i1 = stock.end) {
     gaps: { lo: gapLo.map(cut), hi: gapHi.map(cut) },
     // Tables are replaced, never edited, once their slices are cut off
     milled: milled.slice(i0, i1 + 1), angles: ANGLES,
-    textures: hasTextures(i0, i1)
+    thread: thread.slice(i0, i1 + 1), threadIn: threadIn.slice(i0, i1 + 1),
+    knurled: Array.from(knurl.subarray(i0, i1 + 1)).some((v) => v > 0),
+    milledOuter: milled.slice(i0, i1 + 1).some((t, k) => !!t && thread[i0 + k] > 0),
+    threaded: hasThreads(i0, i1)
   };
 }
 
-/** The STL (binary, mm) of a captured part at a quality id from config/ui.json. */
-export function buildStl(cap, qualityId) {
+/** The STL (binary, mm) of a captured part at a quality id from config/ui.json. realThreads: cut the threads into the surface. */
+export function buildStl(cap, qualityId, realThreads = false) {
   const q = stlQualityNamed(qualityId);
   const shape = cap.shape;
   // Square and hex corners need the ring count to be a multiple of the sides
   const segs = shape.sides ? shape.sides * Math.max(2, Math.round(q.radialSegments / shape.sides)) : q.radialSegments;
-  const clip = shape.sides || shape.harmonics
+  let clip = shape.sides || shape.harmonics
     ? (x, theta) => kit.blankRadius(cap.shapeId, theta, x + cap.x0, cap.dia * 0.5) : null;
   // Slices on a live-edge blank differ along the length, so they are kept as they are
   const simplify = shape.harmonics ? 0 : q.simplifyMm / 10;
-  return buildSTL(cap.outer, cap.inner, cap.L, segs, clip, cap.gaps,
-    { angles: cap.angles, tables: cap.milled, coarse: q.coarseAngles }, simplify);
+  let outer = cap.outer, inner = cap.inner, innerClip = null, threaded = null;
+  let gaps = cap.gaps, tables = cap.milled;
+  // Undercut bores are not threaded. Threaded slices are kept by the simplification; the rest may go
+  if (realThreads && cap.threaded) {
+    const undercut = cap.gaps.hi.some((a) => a.some((v) => v > 0));
+    const t = shapeThreads(cap.outer, cap.inner, cap.L, {
+      pitch: cap.thread, innerPitch: undercut ? null : cap.threadIn, depthRatio: CONFIG.materials.shader.threadDepthRatio
+    });
+    ({ outer, inner, innerClip, threaded } = t);
+    // Slices became stations: the per-slice lists follow them (milled slices keep their flats)
+    gaps = { lo: cap.gaps.lo.map((a) => spreadList(a, t.split)), hi: cap.gaps.hi.map((a) => spreadList(a, t.split)) };
+    tables = spreadList(cap.milled, t.split);
+    const threadClip = t.clip, shapeClip = clip;
+    clip = shapeClip ? (x, theta) => Math.min(shapeClip(x, theta), threadClip(x, theta)) : threadClip;
+  }
+  return buildSTL(outer, inner, cap.L, segs, clip, gaps,
+    { angles: cap.angles, tables, coarse: q.coarseAngles }, simplify, innerClip, threaded);
 }
 
 /** STL of slices i0..i1 at a quality; the whole workpiece by default. */
@@ -124,10 +145,10 @@ export function downloadModel(data, typed, fallback, format) {
 }
 
 /** Builds and downloads a captured part as STL or 3MF, showing "Saving..." first and the size after. */
-export async function saveModel(cap, typed, fallback, qualityId, format = 'stl') {
+export async function saveModel(cap, typed, fallback, qualityId, format = 'stl', realThreads = false) {
   events.notify('Saving…');
   await new Promise((done) => setTimeout(done, 30));   // let the message paint before the build
-  const stl = buildStl(cap, qualityId);
+  const stl = buildStl(cap, qualityId, realThreads);
   const buffer = format === '3mf' ? await stlToThreeMF(stl) : stl;
   const file = downloadModel(buffer, typed, fallback, format);
   const kb = buffer.byteLength / 1000;
