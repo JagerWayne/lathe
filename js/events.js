@@ -8,7 +8,7 @@ export const events = {
   stockChanged() {},
   /** The part changed in a way worth saving (a cut, undo, load, material). */
   partChanged() {},
-  /** A piece was parted off: {piece, stl, length, dia} (mm). */
+  /** A piece was parted off: {piece, cap (captureSlices), length, dia} (mm). */
   pieceCut(_cut) {},
   /** Short informational message. */
   notify(_text) {},

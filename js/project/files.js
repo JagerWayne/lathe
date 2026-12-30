@@ -1,10 +1,12 @@
 // Save / load projects and export the workpiece as STL.
 import { CONFIG } from '../config.js';
 import { state, stock } from '../state.js';
+import { events } from '../events.js';
+import { kit } from '../kit.js';
 import { buildSTL, serializeProject, parseProject, PROJECT_MAX_CHARS } from '../modules/export.js';
 import {
   profileRadii, innerRadii, roughness, heat, knurl, thread, threadIn,
-  gapLo, gapHi, normalizeSlice, blankLimit, getSliceSpacing, loadProfile, milled, commitSlices, ANGLES, isShortened
+  gapLo, gapHi, normalizeSlice, getSliceSpacing, loadProfile, milled, commitSlices, ANGLES, isShortened
 } from '../workpiece/profile.js';
 import { loadAutosave } from './program-files.js';
 
@@ -21,18 +23,55 @@ function download(data, name, type) {
 
 const used = (a) => a.subarray(0, stock.end + 1);
 
-/** STL of slices i0..i1; the whole workpiece by default. */
-export function stlBuffer(i0 = 0, i1 = stock.end) {
+const STL_QUALITIES = CONFIG.ui.stlQuality.options;
+export const stlQualityNamed = (id) => STL_QUALITIES.find((q) => q.id === id) ?? STL_QUALITIES.find((q) => q.id === CONFIG.ui.stlQuality.default);
+
+/** Fills a <select> with the STL qualities, the default one chosen. */
+export function fillQualityChoices(select) {
+  select.replaceChildren(...STL_QUALITIES.map((q) => new Option(q.label, q.id, false, q.id === CONFIG.ui.stlQuality.default)));
+}
+
+/** Any thread or knurl on slices i0..i1 (the STL does not hold them). */
+export function hasTextures(i0 = 0, i1 = stock.end) {
+  for (let i = i0; i <= i1; i++) if (thread[i] || threadIn[i] || knurl[i]) return true;
+  return false;
+}
+
+/** Copies slices i0..i1 as they are now. Cheap: no triangles are made until saveStl(). */
+export function captureSlices(i0 = 0, i1 = stock.end) {
   commitSlices();
-  const shape = CONFIG.materials.blankShapes[stock.shape];
-  const clip = shape.sides || shape.harmonics ? (x, theta) => blankLimit(theta, x + i0 * getSliceSpacing()) : null;
+  const spacing = getSliceSpacing();
+  const shapeId = stock.shape, dia = stock.dia;
+  const shape = CONFIG.materials.blankShapes[shapeId];
+  const x0 = i0 * spacing;
+  const cut = (a) => a.slice(i0, i1 + 1);
+  return {
+    L: (i1 - i0) * spacing, shape, shapeId, dia, x0,
+    outer: cut(profileRadii), inner: cut(innerRadii),
+    gaps: { lo: gapLo.map(cut), hi: gapHi.map(cut) },
+    // Tables are replaced, never edited, once their slices are cut off
+    milled: milled.slice(i0, i1 + 1), angles: ANGLES,
+    textures: hasTextures(i0, i1)
+  };
+}
+
+/** The STL (binary, mm) of a captured part at a quality id from config/ui.json. */
+export function buildStl(cap, qualityId) {
+  const q = stlQualityNamed(qualityId);
+  const shape = cap.shape;
   // Square and hex corners need the ring count to be a multiple of the sides
-  const segs = shape.sides ? shape.sides * Math.max(2, Math.round(CONFIG.ui.stlRadialSegments / shape.sides))
-    : CONFIG.ui.stlRadialSegments;
-  return buildSTL(profileRadii.subarray(i0, i1 + 1), innerRadii.subarray(i0, i1 + 1),
-    (i1 - i0) * getSliceSpacing(), segs, clip,
-    { lo: gapLo.map((a) => a.subarray(i0, i1 + 1)), hi: gapHi.map((a) => a.subarray(i0, i1 + 1)) },
-    { angles: ANGLES, tables: milled.slice(i0, i1 + 1) });
+  const segs = shape.sides ? shape.sides * Math.max(2, Math.round(q.radialSegments / shape.sides)) : q.radialSegments;
+  const clip = shape.sides || shape.harmonics
+    ? (x, theta) => kit.blankRadius(cap.shapeId, theta, x + cap.x0, cap.dia * 0.5) : null;
+  // Slices on a live-edge blank differ along the length, so they are kept as they are
+  const simplify = shape.harmonics ? 0 : q.simplifyMm / 10;
+  return buildSTL(cap.outer, cap.inner, cap.L, segs, clip, cap.gaps,
+    { angles: cap.angles, tables: cap.milled, coarse: q.coarseAngles }, simplify);
+}
+
+/** STL of slices i0..i1 at a quality; the whole workpiece by default. */
+export function stlBuffer(i0 = 0, i1 = stock.end, qualityId = CONFIG.ui.stlQuality.default) {
+  return buildStl(captureSlices(i0, i1), qualityId);
 }
 
 // ---- STL file names ----------------------------------------------------------
@@ -65,11 +104,23 @@ export function suggestedStlName(fallback) {
   return programName() || cleanName(last) || fallback;
 }
 
-/** Downloads the STL as `<typed>.stl` and remembers the name. */
+/** Downloads the STL as `<typed>.stl` and remembers the name. Returns the file name. */
 export function downloadStl(buffer, typed, fallback) {
   const name = cleanName(typed) || fallback;
   try { localStorage.setItem(NAME_KEY, name); } catch { /* not kept after a reload */ }
   download(buffer, `${name}.stl`, 'model/stl');
+  return `${name}.stl`;
+}
+
+/** Builds and downloads a captured part, showing "Saving..." first and the size after. */
+export async function saveStl(cap, typed, fallback, qualityId) {
+  events.notify('Saving…');
+  await new Promise((done) => setTimeout(done, 30));   // let the message paint before the build
+  const buffer = buildStl(cap, qualityId);
+  const file = downloadStl(buffer, typed, fallback);
+  const kb = buffer.byteLength / 1000;
+  const size = kb < 1000 ? `${Math.round(kb)} kB` : `${(kb / 1000).toFixed(1)} MB`;
+  events.notify(`Saved ${file}, ${size}. It is in your downloads.`);
 }
 
 export function projectText() {

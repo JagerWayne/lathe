@@ -21,12 +21,36 @@ const TABLE_STEP = 2e-4;            // cm per unit
 const PROJECT_MIN_ANGLES = 90;
 const PROJECT_MAX_ANGLES = 2880;
 
+/* Slices to keep so that dropped ones lie on the straight line between kept
+   neighbours, within tol (cm). caps: optional outer radius limit per ring angle
+   (flats, corners), applied before the test. Ends are always kept. */
+function simplifyIndices(outer, inner, tol, caps = null) {
+  const n = outer.length;
+  const J = caps ? caps.length : 1;
+  const ring = (i, j) => (caps ? Math.min(outer[i], caps[j]) : outer[i]);
+  const keep = [0];
+  let a = 0;
+  for (let b = 2; b < n; b++) {
+    let straight = true;
+    for (let i = a + 1; i < b && straight; i++) {
+      const t = (i - a) / (b - a);
+      for (let j = 0; j < J && straight; j++) {
+        straight = Math.abs(ring(i, j) - (ring(a, j) + (ring(b, j) - ring(a, j)) * t)) <= tol;
+      }
+      if (straight && inner) straight = Math.abs(inner[i] - (inner[a] + (inner[b] - inner[a]) * t)) <= tol;
+    }
+    if (!straight) { keep.push(b - 1); a = b - 1; }
+  }
+  keep.push(n - 1);
+  return keep;
+}
+
 /* Split the profile into disjoint solid runs. Each run is a list of stations
    {x, xi, ro, ri}: x = outer position, xi = inner-surface position (differs only
-   to keep a blind bore from touching an end face). A "tip" station has ro === ri. */
-function exportSolidRuns(outer, inner, L) {
+   to keep a blind bore from touching an end face). A "tip" station has ro === ri.
+   xs: x of each slice (cm), last one L. */
+function exportSolidRuns(outer, inner, xs) {
   const n = outer.length;
-  const dx = L / (n - 1);
   const ro = new Array(n), ri = new Array(n);
   for (let i = 0; i < n; i++) {
     const o = Number.isFinite(outer[i]) && outer[i] > EXPORT_SOLID_EPS ? outer[i] : 0;
@@ -45,7 +69,7 @@ function exportSolidRuns(outer, inner, L) {
     let r = ro[i] + (ro[j] - ro[i]) * f;
     if (ri[i] > 0) r = Math.max(r, EXPORT_SOLID_EPS);
     else if (r <= EXPORT_SOLID_EPS) r = 0;
-    const x = i * dx + (j - i) * dx * f;
+    const x = xs[i] + (xs[j] - xs[i]) * f;
     return { x, xi: x, ro: r, ri: r, tip: true };
   };
 
@@ -56,7 +80,7 @@ function exportSolidRuns(outer, inner, L) {
     if (i > 0) run.push(tip(i, i - 1));
     let k = i;
     for (; solid(k); k++) {
-      const x = k === n - 1 ? L : k * dx;
+      const x = xs[k];
       run.push({ x, xi: x, ro: ro[k], ri: ri[k], tip: false });
     }
     if (k < n) run.push(tip(k - 1, k));
@@ -180,7 +204,7 @@ const STL_SNAP = 0.05;              // cm
 const STL_STRIDE = 1 + 2 * (TABLE_SLOTS + 1);          // one ray: count, lo, hi ...
 const STL_MAX_COLUMNS = 700000;     // above this the angle count is halved
 
-function exportMilledSurfaces(outer, inner, L, gaps, milled, maxOuterRadius, emit) {
+function exportMilledSurfaces(outer, inner, L, gaps, milled, maxOuterRadius, emit, tol = 0) {
   const n = outer.length;
   const N = milled.angles;
   const dx = L / (n - 1);
@@ -228,7 +252,8 @@ function exportMilledSurfaces(outer, inner, L, gaps, milled, maxOuterRadius, emi
       scratch ??= new Float32Array((N / stride) * STL_STRIDE);
       readSlice(i, stride, scratch);
       const last = runs[runs.length - 1];
-      if (last && scratch.every((v, k) => v === last.rays[k])) last.count++;
+      // Slices whose rays differ by at most tol (cm) share one run, with the first slice's rays
+      if (last && scratch.every((v, k) => Math.abs(v - last.rays[k]) <= tol)) last.count++;
       else {
         runs.push({ first: i, count: 1, rays: scratch });
         scratch = null;
@@ -238,7 +263,7 @@ function exportMilledSurfaces(outer, inner, L, gaps, milled, maxOuterRadius, emi
   };
   let stride = 1;
   let runs = collect(stride);
-  if (runs.length * N > STL_MAX_COLUMNS && N % 2 === 0) runs = collect(stride = 2);
+  if ((milled.coarse || runs.length * N > STL_MAX_COLUMNS) && N % 2 === 0) runs = collect(stride = 2);
 
   const M = N / stride;
   const R = runs.length;
@@ -380,8 +405,10 @@ function exportMilledSurfaces(outer, inner, L, gaps, milled, maxOuterRadius, emi
 
 /** Binary STL (millimetres), revolved about +X, outward normals.
     gaps: optional {lo: [array per slot], hi: [...]} undercut radii per slice.
-    milled: optional {angles, tables: [table or null per slice]}. */
-export function buildSTL(outer, inner, L, radialSegments = 48, maxOuterRadius = null, gaps = null, milled = null) {
+    milled: optional {angles, tables: [table or null per slice], coarse}: coarse halves the angles.
+    simplify: optional tolerance (cm) for dropping slices on straight or tapered stretches
+    (round, square, hex and bored parts only; the clip must not vary along the length). */
+export function buildSTL(outer, inner, L, radialSegments = 48, maxOuterRadius = null, gaps = null, milled = null, simplify = 0) {
   if (!outer || outer.length < 2) throw new Error('buildSTL: need at least 2 slices');
   if (inner && inner.length !== outer.length) throw new Error('buildSTL: outer/inner length mismatch');
   if (!(L > 0) || !Number.isFinite(L)) throw new Error('buildSTL: length must be > 0');
@@ -424,7 +451,7 @@ export function buildSTL(outer, inner, L, radialSegments = 48, maxOuterRadius = 
   };
 
   const isMilled = !!milled && milled.tables.some(Boolean);
-  if (isMilled) exportMilledSurfaces(outer, inner, L, gaps, milled, maxOuterRadius, tri);
+  if (isMilled) exportMilledSurfaces(outer, inner, L, gaps, milled, maxOuterRadius, tri, simplify);
   const undercut = !isMilled && !!gaps && gaps.hi.some((a) => a.some((v) => v > 0));
   if (undercut) {
     const top = outer.reduce((m, r) => Math.max(m, r), 0);
@@ -444,7 +471,15 @@ export function buildSTL(outer, inner, L, radialSegments = 48, maxOuterRadius = 
     exportUndercutSurfaces(exportIntervals(outer, inner, gaps), L, { ring: clipped, band });
   }
 
-  for (const run of undercut || isMilled ? [] : exportSolidRuns(outer, inner, L)) {
+  const plain = !undercut && !isMilled;
+  const dx = L / (outer.length - 1);
+  const caps = plain && simplify > 0 && maxOuterRadius
+    ? Array.from({ length: segs }, (_, j) => maxOuterRadius(0, (j / segs) * Math.PI * 2)) : null;
+  const keep = plain && simplify > 0 ? simplifyIndices(outer, inner, simplify, caps)
+    : Array.from({ length: outer.length }, (_, i) => i);
+  const pick = (a) => (a ? keep.map((i) => a[i]) : null);
+  const xs = keep.map((i) => (i === outer.length - 1 ? L : i * dx));
+  for (const run of plain ? exportSolidRuns(pick(outer), pick(inner), xs) : []) {
     const outerRings = run.map((s) => ring(s.x, s.ro, true));
     const innerRings = run.map((s, i) => (s.tip ? outerRings[i] : ring(s.xi, s.ri)));
     const last = run.length - 1;

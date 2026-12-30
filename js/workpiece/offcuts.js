@@ -6,7 +6,7 @@ import { state } from '../state.js';
 import { scene } from '../scene/renderer.js';
 import { createPieceMesh, disposeMeshGeometry } from './mesh.js';
 import { profileRadii, getSliceSpacing } from './profile.js';
-import { stlBuffer } from '../project/files.js';
+import { captureSlices } from '../project/files.js';
 import { events } from '../events.js';
 
 const pieces = [];
@@ -27,7 +27,8 @@ export function dropPiece(i0, i1) {
   const piece = { pivot, radius, vy: 0, vz: 2, spin: (state.currentRPM * Math.PI) / 30, tumble: (Math.random() - 0.5) * 2 };
   pieces.push(piece);
   while (pieces.length > CONFIG.machine.parting.maxPieces) removePiece(pieces[0]);
-  events.pieceCut({ piece, stl: stlBuffer(i0, i1), length: (i1 - i0) * spacing * 10, dia: radius * 20 });
+  // The slices are erased after this; the STL is made only if the player saves it
+  events.pieceCut({ piece, cap: captureSlices(i0, i1), length: (i1 - i0) * spacing * 10, dia: radius * 20 });
 }
 
 export function removePiece(p) {
