@@ -917,7 +917,7 @@ export function updateWidgets() {
   };
   const roomH = baseline - ceiling;
   // Keep clear of the other floating controls
-  const blocked = ['float-bar', 'pip-frame', 'carve-banner', 'mill-line']
+  const blocked = ['float-bar', 'pip-frame', 'carve-banner', 'mill-line', 'mill-next']
     .map((id) => $(id).getBoundingClientRect())
     .filter((r) => r.width && r.height)
     .map((r) => ({ x: Math.round(r.left), y: Math.round(baseline - r.bottom), w: Math.round(r.width), h: Math.round(r.height) }));

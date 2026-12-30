@@ -18,3 +18,34 @@ test('the position line counts sides or teeth once the divide is set for this jo
   assert.equal(positionLine('Side', { divide: 8, tooth: 2 }, 6), '');        // divide set for another job
   assert.equal(positionLine('Side', { divide: 1, tooth: 1 }, 1), '');        // a single flat has no divide
 });
+
+import { machineDone } from '../js/modules/mill-steps.js';
+
+const facts = (over = {}) => ({
+  barOk: false, cutterOk: false, divideOk: false, locked: false, on: false, atDepth: false,
+  sideCut: [false, false, false, false, false, false], tooth: 1, ...over
+});
+
+test('machine facts tick the flat steps, and a side is ticked only while it is the one cut', () => {
+  assert.deepEqual(machineDone('flat', facts(), true), [false, false, false, false, false, false]);
+  assert.deepEqual(machineDone('flat', facts({ barOk: true, cutterOk: true, divideOk: true, locked: true, on: true, atDepth: true }), true),
+    [true, true, true, true, false, false]);
+  // Side 1 cut, divide tapped: side 2 is not cut, so the feed step is open again
+  const cut1 = facts({ barOk: true, cutterOk: true, divideOk: true, locked: true, on: true, sideCut: [true, false, false, false, false, false], tooth: 2 });
+  assert.deepEqual(machineDone('flat', cut1, true), [true, true, true, false, false, false]);
+  const all = facts({ barOk: true, cutterOk: true, divideOk: true, locked: true, on: false, sideCut: [true, true, true, true, true, true], tooth: 1 });
+  assert.deepEqual(machineDone('flat', all, true), [true, true, true, true, true, true]);
+});
+
+test('a single flat has no divide step, and a gear has six', () => {
+  assert.equal(machineDone('flat', facts({ sideCut: [false] }), false).length, 5);
+  assert.equal(machineDone('gear', facts(), true).length, 6);
+  assert.deepEqual(machineDone('flat', facts({ cutterOk: true, sideCut: [false] }), false), [false, true, false, false, false]);
+  assert.deepEqual(machineDone('flat', facts({ cutterOk: true, sideCut: [true] }), false), [true, true, true, true, true]);
+});
+
+test('gear steps need the gear cutter and the divide for the teeth', () => {
+  const gear = machineDone('gear', facts({ barOk: true, cutterOk: true, divideOk: false, sideCut: [false] }), true);
+  assert.equal(gear[1], false);
+  assert.equal(machineDone('gear', facts({ cutterOk: true, divideOk: true }), true)[1], true);
+});

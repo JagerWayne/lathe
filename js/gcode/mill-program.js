@@ -11,6 +11,20 @@ const pad = (n) => String(n).padStart(2, '0');
 /** Tool word for a tool-table station: T09 is station 9, the tool and its offset. */
 export const toolWord = (station) => `T${pad(station)}${pad(station)}`;
 
+const sameCutter = (t, tool, size) => t?.tool === tool && (tool === 'gear'
+  ? t.size?.module === size.module && t.size?.number === size.number
+  : t.size === size);
+/**
+ * Station of the tool table holding this cutter (exact size), else the lowest free station 1..99
+ * with `add: true` so the caller writes the cutter there. Null when the table is full.
+ */
+export function pickStation(tools, tool, size) {
+  const hit = Object.keys(tools).find((k) => sameCutter(tools[k], tool, size));
+  if (hit !== undefined) return { station: Number(hit), add: false };
+  for (let n = 1; n <= 99; n++) if (!tools[n]) return { station: n, add: true };
+  return null;
+}
+
 /**
  * Flats across `across` mm (the cutter centre is at X = across), `length` mm from the end face,
  * on a bar `barDia` mm across. The subprogram cuts one flat and the H word indexes the next.
@@ -19,7 +33,8 @@ export const toolWord = (station) => `T${pad(station)}${pad(station)}`;
 export function flatProgram({ sides, across, length, barDia, station, size, faceZ, cfg }) {
   const p = cfg.flat;
   const approach = word(barDia + p.approachMm);
-  const top = word(faceZ + p.clearanceMm);
+  // The cutter reaches size/2 either side of its Z: a wide end mill needs more than clearanceMm
+  const top = word(faceZ + Math.max(p.clearanceMm, size / 2 + p.endMarginMm));
   return [
     '%',
     `O0001 (${sides} FLAT${sides > 1 ? 'S' : ''}, ${word(across)} AF, ${word(length)} LONG)`,
