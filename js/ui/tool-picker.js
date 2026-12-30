@@ -7,6 +7,7 @@ import { state } from '../state.js';
 import { toolDefinition, selectedSize } from '../sim/tools.js';
 import { selectLiveCutter, removeLiveCutter } from '../sim/live.js';
 import { notify } from './toast.js';
+import { openMillingHelper } from './milling.js';
 import { previewElement, previewStage, showPreview, closePreview } from './tool-preview.js';
 
 const DEFAULT_WIDTHS_MM = [3, 6, 8, 10, 12, 15];
@@ -174,7 +175,9 @@ function liveTools() {
   const none = { id: 'none', name: 'No live cutter', note: 'Back to turning', current: !cutter,
     preview: { kind: 'mounted', key: state.mountedTool, size: selectedSize() },
     apply: () => { removeLiveCutter(); return true; } };
-  return [...types, none];
+  // Not a tool: a link to the flat and gear helper on the Controls tab
+  const helper = { id: 'helper', name: 'Flat and gear helper', note: 'Sizes, steps and a program', helper: openMillingHelper };
+  return [...types, none, helper];
 }
 
 const categories = () => [
@@ -406,6 +409,11 @@ function goTo(depth) {
 }
 
 function choose(node) {
+  if (node.helper) {
+    dialog.close();
+    node.helper();
+    return;
+  }
   if (node.children) {
     path.push(node.id);
     render();
