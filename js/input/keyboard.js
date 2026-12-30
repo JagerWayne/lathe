@@ -6,7 +6,12 @@ const JOG = {
   KeyA: ['carriage', -1], KeyD: ['carriage', 1], KeyW: ['cross', -1], KeyS: ['cross', 1]
 };
 
+/** True while the focus is somewhere that takes typed text. */
+const typing = (el) => !!el?.matches?.('textarea, [contenteditable]:not([contenteditable="false"]), ' +
+  'input:not([type=range]):not([type=checkbox]):not([type=radio]):not([type=button]):not([type=file])');
+
 window.addEventListener('keydown', (e) => {
+  if (typing(e.target)) return;
   if (e.ctrlKey || e.metaKey) {
     const key = e.key.toLowerCase();
     if (key === 'z') { e.preventDefault(); (e.shiftKey ? doRedo : doUndo)(); }
@@ -27,4 +32,4 @@ window.addEventListener('keydown', (e) => {
   jog(move[0], move[1], e.shiftKey || undefined);
 });
 // Space must not also "click" a focused button
-window.addEventListener('keyup', (e) => { if (e.code === 'Space') e.preventDefault(); });
+window.addEventListener('keyup', (e) => { if (e.code === 'Space' && !typing(e.target)) e.preventDefault(); });

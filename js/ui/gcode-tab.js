@@ -1,0 +1,357 @@
+// The G-code tab: editor, run controls, check view, tool table and the phone run view.
+import * as exec from '../sim/executor.js';
+import { stock } from '../state.js';
+import { refitOnResize } from '../scene/fit.js';
+import { notify } from './toast.js';
+import { createEditor } from './gcode-editor.js';
+import { createView } from './gcode-view.js';
+import { createSettings } from './gcode-settings.js';
+import { addProgramWidgets } from './gcode-widgets.js';
+import { GCODE, sampleText, loadAutosave, autosave, saveProgramFile, renumber } from '../project/program-files.js';
+
+const $ = (id) => document.getElementById(id);
+const panel = $('tab-gcode');
+const body = document.body;
+const BUSY = ['running', 'hold'];
+const phone = () => window.innerWidth < 820 || window.innerHeight <= 500;
+
+let loaded = null;      // the result of the last load()
+let dirty = true;       // the editor or the settings differ from what was loaded
+let ran = false;
+let path = [];
+let view = 'edit';
+
+// ---- Editor -----------------------------------------------------------------
+
+let timer = 0;
+const editor = createEditor($('gc-editor'), {
+  keypad: GCODE.keypad,
+  onChange(text) {
+    dirty = true;
+    autosave(text);
+    $('gc-info').textContent = '';
+    clearTimeout(timer);
+    timer = setTimeout(check, 500);
+  },
+  onCursor() { preview.draw(); },
+  onWord(text) { $('gc-info').textContent = text; }
+});
+$('gc-pad').appendChild(editor.pad);
+
+const isBusy = () => BUSY.includes(exec.status().state);
+
+const active = () => panel.classList.contains('active');
+
+/**
+ * Loads the program into the machine control, which finds the errors and the path.
+ * Only while G-code is in use: a (STOCK ...) comment may mount a new blank.
+ */
+function check() {
+  clearTimeout(timer);
+  if (!dirty || isBusy() || !(active() || body.classList.contains('gc-runview'))) return;
+  dirty = false;
+  ran = false;
+  loaded = exec.load(editor.text);
+  path = exec.getPath();
+  preview.draw();
+  big.draw();
+  refresh();
+}
+
+const options = $('gc-sample');
+for (const sample of GCODE.samples) options.appendChild(new Option(sample.name, sample.id));
+options.addEventListener('change', () => {
+  const sample = GCODE.samples.find((s) => s.id === options.value);
+  options.value = '';
+  if (sample) open(sampleText(sample), `Sample loaded: ${sample.name}`);
+});
+
+function open(text, message) {
+  if (isBusy()) return notify('Press Reset first');
+  editor.replace(text.replace(/\r\n?/g, '\n'));
+  check();
+  if (message) notify(message);
+}
+
+const fileInput = $('gc-file');
+$('gc-open').addEventListener('click', () => fileInput.click());
+fileInput.addEventListener('change', async () => {
+  const file = fileInput.files[0];
+  fileInput.value = '';
+  if (!file) return;
+  if (file.size > (GCODE.maxSourceBytes ?? 200000)) return notify('That file is too large');
+  open(await file.text(), `Opened ${file.name}`);
+});
+$('gc-save').addEventListener('click', () => saveProgramFile(editor.text));
+$('gc-new').addEventListener('click', () => open('%\nO0001\nG21 G99\n\nM30\n%', 'New program. Undo brings the old one back.'));
+$('gc-renum').addEventListener('click', () => open(renumber(editor.text), 'Blocks renumbered'));
+$('gc-undo').addEventListener('click', () => editor.undo());
+$('gc-redo').addEventListener('click', () => editor.redo());
+let system = false;
+$('gc-keyboard').addEventListener('click', () => {
+  system = !system;
+  $('gc-keyboard').setAttribute('aria-pressed', system);
+  $('gc-pad').hidden = system;
+  editor.keyboard(system);
+});
+$('gc-find-toggle').addEventListener('click', () => {
+  $('gc-findbar').hidden = !$('gc-findbar').hidden;
+  if (!$('gc-findbar').hidden) $('gc-find').focus();
+});
+const findNext = () => { if (!editor.find($('gc-find').value)) notify('Not found'); };
+$('gc-find-next').addEventListener('click', findNext);
+$('gc-find').addEventListener('keydown', (e) => { if (e.key === 'Enter') findNext(); });
+
+// ---- Views ------------------------------------------------------------------
+
+const scene = (all) => {
+  const status = exec.status();
+  return {
+    path, all,
+    stock: { dia: stock.dia * 10, len: stock.len * 10 },
+    line: BUSY.includes(status.state) ? status.line : editor.cursor,
+    tool: status.position?.machine
+  };
+};
+let fitAll = false;
+const preview = createView($('gc-preview'), () => scene(false), null);
+const big = createView($('gc-check'), () => scene(fitAll), (line) => {
+  show('edit');
+  editor.goto(line);
+});
+$('gc-preview').addEventListener('click', () => show('check'));
+$('gc-fit').addEventListener('click', () => {
+  fitAll = !fitAll;
+  $('gc-fit').textContent = fitAll ? 'Show the part' : 'Show all moves';
+  big.draw();
+});
+
+const drawSettings = createSettings($('gc-view-setup'), {
+  get: () => exec.getSettings(),
+  set: (partial) => applySettings(() => exec.setSettings(partial)),
+  zeroZ: () => applySettings(() => exec.setZeroHere()),
+  defaults: () => applySettings(() => {
+    const now = exec.getSettings();
+    const none = (table) => Object.fromEntries(Object.keys(table).map((key) => [key, null]));
+    exec.setSettings({ tools: none(now.tools), workOffsets: none(now.workOffsets) });
+  })
+});
+function applySettings(change) {
+  if (isBusy()) return notify('Press Reset first');
+  change();
+  dirty = true;
+  check();
+}
+
+function show(name) {
+  view = name;
+  for (const node of panel.querySelectorAll('.gc-view')) node.hidden = node.id !== `gc-view-${name}`;
+  for (const node of panel.querySelectorAll('[data-view]')) node.setAttribute('aria-pressed', node.dataset.view === name);
+  check();
+  if (name === 'setup') drawSettings();
+  if (name === 'check') big.draw();
+}
+for (const node of panel.querySelectorAll('[data-view]')) node.addEventListener('click', () => show(node.dataset.view));
+
+// ---- Run controls -------------------------------------------------------------
+
+function cycleStart(line) {
+  const { state } = exec.status();
+  if (state === 'running') return;
+  if (state !== 'hold') {
+    if (ran && (state === 'alarm' || state === 'stopped')) return notify('Press Reset first');
+    if (dirty) {
+      clearTimeout(timer);
+      dirty = false;
+      loaded = exec.load(editor.text);
+      path = exec.getPath();
+    }
+  }
+  // The machine comes into view first: the run starts from the screen the user will watch
+  if (line === undefined) exec.start();
+  else exec.runToLine(line);
+  const now = exec.status();
+  if (BUSY.includes(now.state)) {
+    ran = true;
+    if (phone()) runView(true);
+  } else if (now.state === 'ready' && now.message) notify(now.message);
+  refresh();
+}
+$('gc-start').addEventListener('click', () => cycleStart());
+$('gc-runto').addEventListener('click', () => cycleStart(editor.cursor));
+$('gc-hold').addEventListener('click', () => { exec.hold(); refresh(); });
+$('gc-reset').addEventListener('click', () => {
+  exec.reset();
+  ran = false;
+  check();
+  refresh();
+});
+const OPTIONS = { 'gc-single': 'singleBlock', 'gc-ostop': 'optionalStop', 'gc-skip': 'blockSkip', 'gc-dry': 'dryRun' };
+for (const [id, name] of Object.entries(OPTIONS)) {
+  $(id).addEventListener('click', () => {
+    exec.setOption(name, !exec.status().options?.[name]);
+    // Block skip changes which lines run, so the path too
+    if (name === 'blockSkip') { dirty = true; check(); }
+    refresh();
+  });
+}
+
+const { feed, rapid, spindle } = GCODE.overrides;
+for (const [name, cfg] of Object.entries({ feed, spindle })) {
+  const input = $(`gc-ov-${name}`);
+  Object.assign(input, { min: cfg.min, max: cfg.max, step: cfg.step });
+  input.addEventListener('input', () => { exec.setOverride(name, Number(input.value)); refresh(); });
+}
+for (const value of rapid.steps) $('gc-ov-rapid').appendChild(new Option(value ? `${value} %` : 'F0', value));
+$('gc-ov-rapid').addEventListener('change', () => { exec.setOverride('rapid', Number($('gc-ov-rapid').value)); refresh(); });
+for (const value of GCODE.simSpeeds) $('gc-speed').appendChild(new Option(value ? `${value}×` : 'Max', value));
+$('gc-speed').value = 1;
+$('gc-speed').addEventListener('change', () => { exec.setSpeed(Number($('gc-speed').value)); refresh(); });
+
+// ---- Run view (the machine stays in sight) --------------------------------------
+
+function runView(on) {
+  if (on === body.classList.contains('gc-runview')) return;
+  body.classList.toggle('gc-runview', on);
+  body.classList.remove('gc-full');
+  if (on !== body.classList.contains('drawer-hidden')) $('btn-drawer').click();
+  setTimeout(refitOnResize, 400);
+  refresh();
+}
+$('gc-runview').addEventListener('click', () => { check(); runView(true); });
+$('gc-exit').addEventListener('click', () => {
+  runView(false);
+  if (active()) body.classList.add('gc-full');
+  sizeButton();
+});
+
+// ---- Status -----------------------------------------------------------------
+
+const setText = (id, text) => { const node = $(id); if (node.textContent !== text) node.textContent = text; };
+const num = (v, d = 3) => (Number.isFinite(v) ? v.toFixed(d) : '–');
+const clock = (s) => (Number.isFinite(s) ? `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}` : '–');
+
+const lineText = (i) => {
+  const rows = editor.text.split('\n');
+  return i >= 0 && i < rows.length ? `${i + 1}  ${rows[i]}` : '';
+};
+function nextLine(status) {
+  const blocks = loaded?.blocks ?? [];
+  const next = Number.isInteger(status.block) ? blocks[status.block + 1] : null;
+  return next ? next.line : status.line + 1;
+}
+const NAMES = { idle: 'Empty', ready: 'Ready', running: 'Running', hold: 'Feed hold', stopped: 'Stopped', alarm: 'Alarm', done: 'Finished' };
+
+/** The alarm to show: the running one, else the first found when the program was checked. */
+function alarmOf(status) {
+  return status.alarm ?? loaded?.alarms?.[0] ?? null;
+}
+
+export function programReadout() {
+  const status = exec.status();
+  const line = Number.isInteger(status.line) && status.line >= 0 ? status.line : 0;
+  const now = BUSY.includes(status.state) || status.state === 'done' || status.state === 'alarm';
+  return {
+    status,
+    current: lineText(now ? line : 0),
+    next: lineText(now ? nextLine(status) : 1)
+  };
+}
+
+function refresh() {
+  const { status, current, next } = programReadout();
+  const busy = BUSY.includes(status.state);
+  body.classList.toggle('gc-busy', busy);
+  editor.lock(busy);
+  for (const node of panel.querySelectorAll('.gc-lockable')) node.disabled = busy;
+
+  const alarm = alarmOf(status);
+  const errorLine = alarm && Number.isInteger(alarm.line) ? alarm.line : -1;
+  editor.setMarks(busy || status.state === 'done' ? status.line : -1, errorLine);
+
+  const more = (loaded?.alarms?.length ?? 0) - 1;
+  const box = $('gc-alarm');
+  box.hidden = !alarm;
+  if (alarm) {
+    const rows = editor.text.split('\n');
+    const n = /^\s*\/?\s*(N\d+)/i.exec(rows[alarm.line] ?? '')?.[1];
+    setText('gc-alarm-head', `Error ${alarm.code} · line ${alarm.line + 1}${n ? ` · ${n}` : ''}${more > 0 ? ` · ${more} more` : ''}`);
+    setText('gc-alarm-text', alarm.message);
+    setText('gc-alarm-hint', alarm.hint ? `Fix: ${alarm.hint}` : '');
+  }
+  const warning = loaded?.warnings?.[0];
+  setText('gc-warn', !alarm && warning ? `Note, line ${warning.line + 1}: ${warning.message}` : '');
+
+  const name = NAMES[status.state] ?? status.state;
+  const state = status.message && !alarm ? `${name} · ${status.message}` : name;
+  setText('gc-state', name);
+  $('gc-state').title = status.message;
+
+  const o = status.options ?? {};
+  for (const [id, name] of Object.entries(OPTIONS)) $(id).setAttribute('aria-pressed', !!o[name]);
+  for (const name of ['feed', 'rapid', 'spindle']) {
+    const value = status.overrides?.[name] ?? 100;
+    const input = $(`gc-ov-${name}`);
+    if (Number(input.value) !== value) input.value = value;
+    if (name !== 'rapid') setText(`gc-ov-${name}-val`, `${value} %`);
+  }
+  if (Number($('gc-speed').value) !== status.speed) $('gc-speed').value = status.speed;
+
+  const p = status.position ?? {};
+  setText('gc-pos', `X ${num(p.work?.x)}\nZ ${num(p.work?.z)}`);
+  setText('gc-togo', `X ${num(p.toGo?.x)}\nZ ${num(p.toGo?.z)}`);
+  const feedUnit = status.feedMode === 'min' ? 'mm/min' : 'mm/rev';
+  setText('gc-fst', `S ${status.spindle} rpm   F ${+status.feed.toFixed(3)} ${feedUnit}   ${status.tool || 'T –'}`);
+  setText('gc-time', `Time ${clock(status.elapsed)} of about ${clock(status.estimated)}`);
+  setText('gc-blocks', `Now   ${current}\nNext  ${next}`);
+
+  if (body.classList.contains('gc-runview')) {
+    if (!body.classList.contains('drawer-hidden')) runView(false);       // the Menu button was used
+    const at = busy || status.state === 'done' || status.state === 'alarm' ? status.line : 0;
+    setText('gc-prev', lineText(at - 1) || ' ');
+    setText('gc-cur', lineText(at) || ' ');
+    setText('gc-next', lineText(at + 1) || ' ');
+    setText('gc-strip-state', alarm ? `Error ${alarm.code}, line ${alarm.line + 1}: ${alarm.message} ${alarm.hint ?? ''}` : state);
+    $('gc-strip').classList.toggle('alarm', !!alarm);
+  }
+  if (view === 'check' && busy) big.draw();
+}
+$('gc-alarm').addEventListener('click', () => {
+  const alarm = alarmOf(exec.status());
+  if (!alarm) return;
+  show('edit');
+  editor.goto(alarm.line);
+});
+
+// ---- The drawer -----------------------------------------------------------
+
+function sizeButton() {
+  $('gc-size').textContent = body.classList.contains('gc-full') ? '▼ Smaller' : '▲ Full';
+}
+$('gc-size').addEventListener('click', () => {
+  body.classList.toggle('gc-full');
+  sizeButton();
+});
+$('sheet-handle-area').addEventListener('pointerdown', () => { body.classList.remove('gc-full'); sizeButton(); });
+for (const tab of document.querySelectorAll('.tab-btn')) {
+  tab.addEventListener('click', () => {
+    const mine = tab.dataset.tab === 'gcode';
+    body.classList.toggle('gc-full', mine);
+    sizeButton();
+    if (mine) { check(); preview.draw(); }
+  });
+}
+// Typing here must not jog the machine or trip the E-stop
+panel.addEventListener('keydown', (e) => {
+  if (e.target.matches('input, textarea, select')) e.stopPropagation();
+});
+
+editor.replace(loadAutosave() ?? (GCODE.samples[0] ? sampleText(GCODE.samples[0]) : ''));
+show('edit');
+sizeButton();
+addProgramWidgets(exec, { active, readout: programReadout });
+exec.subscribe(refresh);
+setInterval(() => { if (active() || isBusy() || body.classList.contains('gc-runview')) refresh(); }, 120);
+
+// Handle for tests
+window.latheGcode = { exec, editor, check, big };

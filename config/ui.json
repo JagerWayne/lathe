@@ -30,7 +30,7 @@
   },
   "askAboutCutPart": true,
   "widgets": {
-    "_about": "items: the widget menu, in screen order. on: where the widget is offered (mounted, handheld, tailstock) and whether it starts switched on there.",
+    "_about": "items: the widget menu, in screen order. on: where the widget is offered (mounted, handheld, tailstock, program) and whether it starts switched on there.",
     "items": [
       {"id": "w-position", "label": "Position dial", "on": {"mounted": true}},
       {"id": "w-diameter", "label": "Diameter dial", "on": {"mounted": true}},
@@ -51,7 +51,17 @@
       {"id": "w-dir", "label": "Spindle direction button", "on": {"mounted": false, "handheld": false, "tailstock": false}},
       {"id": "w-gear", "label": "Gear button", "on": {"mounted": false, "handheld": false, "tailstock": false}},
       {"id": "w-zero-x", "label": "Zero X button", "on": {"mounted": false}},
-      {"id": "w-zero-z", "label": "Zero Z button", "on": {"mounted": false}}
+      {"id": "w-zero-z", "label": "Zero Z button", "on": {"mounted": false}},
+      {"id": "w-gc-start", "label": "Cycle Start button", "on": {"program": true}},
+      {"id": "w-gc-hold", "label": "Feed Hold button", "on": {"program": true}},
+      {"id": "w-gc-single", "label": "Single Block button", "on": {"program": true}},
+      {"id": "w-gc-reset", "label": "Program Reset button", "on": {"program": true}},
+      {"id": "w-gc-ostop", "label": "Optional Stop button", "on": {"program": false}},
+      {"id": "w-gc-dry", "label": "Dry Run button", "on": {"program": false}},
+      {"id": "w-gc-feed", "label": "Feed override lever", "on": {"program": true}},
+      {"id": "w-gc-spindle", "label": "Spindle override lever", "on": {"program": false}},
+      {"id": "w-gc-block", "label": "Block readout", "on": {"program": true}},
+      {"id": "w-gc-pos", "label": "Program position readout", "on": {"program": true}}
     ],
     "stepsMm": [0.01, 0.1, 1, 10],
     "defaultStepMm": 0.1,

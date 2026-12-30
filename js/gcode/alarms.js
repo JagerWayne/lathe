@@ -1,0 +1,33 @@
+// Alarm numbers and texts. 0xx follow Fanuc PS numbers; 9xx are the simulator's own checks.
+export const ALARMS = {
+  '004': 'Check the word: a letter or number is in the wrong place.',
+  '005': 'Write a number directly after the letter.',
+  '010': 'Remove the code or use a supported one.',
+  '011': 'Program a feed, for example F0.2 (G99, mm/rev) or F100 (G98, mm/min).',
+  '020': 'Check the end point, R or I and K.',
+  '029': 'Use a work offset that is set up (G54-G59).',
+  '030': 'Use a station and offset from the tool table, for example T0101.',
+  '061': 'A cycle needs both P (first block number) and Q (last block number).',
+  '062': 'Check the cycle values (depth, pecks, finish stock, start point).',
+  '063': 'P and Q must match N numbers in the program.',
+  '064': 'The cycle needs X and Z to move in one direction only along the profile.',
+  '065': 'Start the profile with G00 or G01, with only the axis the cycle allows.',
+  '066': 'Keep only G00-G03, F and S between blocks P and Q.',
+  '901': 'Start the spindle with M03 or M04 before cutting.',
+  '902': 'Keep the move inside the machine travel; check the work offset.',
+  '903': 'Make the program shorter or use larger depth, peck or radius values.',
+  '905': 'Use G97 (fixed rpm) for threading.',
+  '906': 'Lower the spindle speed or the thread lead.'
+};
+
+export class Alarm extends Error {
+  constructor(code, message, col = 0, hint) {
+    super(message);
+    this.code = code;
+    this.col = col;
+    this.hint = hint ?? ALARMS[code] ?? '';
+  }
+  toJSON(line) {
+    return { code: this.code, line, col: this.col, message: this.message, hint: this.hint };
+  }
+}

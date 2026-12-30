@@ -6,6 +6,7 @@
   <title>3D Benchtop Mini-Lathe Simulator</title>
   <link rel="stylesheet" href="css/styles.css" />
   <link rel="stylesheet" href="css/picker.css" />
+  <link rel="stylesheet" href="css/gcode.css" />
   <link rel="manifest" href="manifest.webmanifest" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -100,6 +101,7 @@
       <button class="tab-btn active" data-tab="machine">Machine</button>
       <button class="tab-btn" data-tab="controls">Controls</button>
       <button class="tab-btn in-widget" data-tab="tools">Tools</button>
+      <button class="tab-btn" data-tab="gcode">G-code</button>
       <button class="tab-btn" data-tab="view">View</button>
       <button class="tab-btn" data-tab="project">Project</button>
     </nav>
@@ -270,6 +272,86 @@
         </div>
       </div>
 
+      <div class="tab-panel" id="tab-gcode">
+        <div class="gc-training"><span>Training simulator. Verify programs on your machine.</span><span id="gc-state"></span></div>
+        <div class="gc-head">
+          <button data-view="edit">Edit</button>
+          <button data-view="check">Check</button>
+          <button data-view="run">Run</button>
+          <button data-view="setup">Tools</button>
+          <button id="gc-size">▲ Full</button>
+        </div>
+        <div class="gc-run">
+          <button id="gc-start">Cycle Start</button>
+          <button id="gc-hold">Feed Hold</button>
+          <button id="gc-reset">Reset</button>
+          <button id="gc-runview">Run view</button>
+        </div>
+        <div id="gc-alarm" hidden><b id="gc-alarm-head"></b><div id="gc-alarm-text"></div><div id="gc-alarm-hint"></div></div>
+
+        <div class="gc-view" id="gc-view-edit">
+          <div class="gc-tools">
+            <select id="gc-sample" class="gc-lockable" aria-label="Sample programs"><option value="">Samples…</option></select>
+            <button id="gc-new" class="gc-lockable">New</button>
+            <button id="gc-open" class="gc-lockable">Open</button>
+            <button id="gc-save">Save</button>
+            <button id="gc-undo" class="gc-lockable">Undo</button>
+            <button id="gc-redo" class="gc-lockable">Redo</button>
+            <button id="gc-find-toggle">Find</button>
+            <button id="gc-renum" class="gc-lockable">Renumber</button>
+            <button id="gc-keyboard" aria-pressed="false">Keyboard</button>
+          </div>
+          <input type="file" id="gc-file" accept=".nc,.txt,.tap,.gcode,.cnc,text/plain" hidden />
+          <div class="gc-findbar" id="gc-findbar" hidden><input id="gc-find" type="text" placeholder="Find" aria-label="Find" /><button id="gc-find-next">Next</button></div>
+          <canvas id="gc-preview" aria-label="Toolpath preview"></canvas>
+          <div id="gc-editor"></div>
+          <div id="gc-warn"></div>
+          <div id="gc-info"></div>
+          <div id="gc-pad"></div>
+        </div>
+
+        <div class="gc-view" id="gc-view-check" hidden>
+          <canvas id="gc-check" aria-label="Toolpath. Tap a move to go to its line."></canvas>
+          <div class="hint">Dashed: rapid. Blue: cut. Orange: thread. Tap a move to go to its line.</div>
+          <button id="gc-fit">Show all moves</button>
+        </div>
+
+        <div class="gc-view" id="gc-view-run" hidden>
+          <div class="row">
+            <button id="gc-single">Single Block</button>
+            <button id="gc-ostop">Optional Stop</button>
+          </div>
+          <div class="row">
+            <button id="gc-skip">Block Skip</button>
+            <button id="gc-dry">Dry Run</button>
+          </div>
+          <div class="card">
+            <div class="slider-group">
+              <div class="slider-header"><span>Feed override</span><span class="val" id="gc-ov-feed-val"></span></div>
+              <input type="range" id="gc-ov-feed" aria-label="Feed override" />
+            </div>
+            <div class="slider-group">
+              <div class="slider-header"><span>Spindle override</span><span class="val" id="gc-ov-spindle-val"></span></div>
+              <input type="range" id="gc-ov-spindle" aria-label="Spindle override" />
+            </div>
+            <div class="row"><span>Rapid override</span><select id="gc-ov-rapid" aria-label="Rapid override"></select></div>
+            <div class="row"><span>Simulation speed</span><select id="gc-speed" aria-label="Simulation speed"></select></div>
+            <button id="gc-runto">Run to the cursor line</button>
+          </div>
+          <div class="card">
+            <div class="gc-two">
+              <div><div class="card-title">Position (work)</div><div class="gc-mono" id="gc-pos"></div></div>
+              <div><div class="card-title">To go</div><div class="gc-mono" id="gc-togo"></div></div>
+            </div>
+            <div class="gc-mono" id="gc-blocks"></div>
+            <div class="gc-mono" id="gc-fst"></div>
+            <div class="gc-mono" id="gc-time"></div>
+          </div>
+        </div>
+
+        <div class="gc-view" id="gc-view-setup" hidden></div>
+      </div>
+
       <div class="tab-panel" id="tab-view">
         <div class="card">
           <div class="card-title"><span>Widgets</span></div>
@@ -338,6 +420,12 @@
 
   <div id="widgets" hidden></div>
 
+  <div id="gc-strip" aria-label="Program">
+    <div class="gc-strip-lines"><div id="gc-prev"></div><div id="gc-cur"></div><div id="gc-next"></div></div>
+    <div class="gc-strip-foot"><div id="gc-strip-state" role="status"></div><button id="gc-exit">Editor</button></div>
+    <div class="gc-note">Training simulator. Verify programs on your machine.</div>
+  </div>
+
   <div id="webgl-fallback">
     <div>
       <h2 style="color:var(--yellow);margin:0 0 8px">WebGL Unavailable</h2>
@@ -357,5 +445,6 @@
     }, true);
   </script>
   <script type="module" src="js/main.js"></script>
+  <script type="module" src="js/ui/gcode-tab.js"></script>
 </body>
 </html>

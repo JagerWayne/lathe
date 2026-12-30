@@ -6,11 +6,19 @@ import { events } from '../events.js';
 
 export const history = createUndoStack(CONFIG.ui.undoLimit);
 let lastEdit = -Infinity;
+let group = null;                              // null, 'open' (no edit yet) or 'done'
+
+/** While on, every edit belongs to one undo entry (a whole program run). */
+export function groupEdits(on) {
+  group = on ? 'open' : null;
+  lastEdit = -Infinity;
+}
 
 /** Call before modifying the profile. */
 export function beginEdit() {
   const now = performance.now();
-  if (now - lastEdit > CONFIG.ui.undoStrokeGapMs) {
+  if (group ? group === 'open' : now - lastEdit > CONFIG.ui.undoStrokeGapMs) {
+    if (group) group = 'done';
     history.push(snapshot());
     events.machineChanged();
   }

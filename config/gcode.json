@@ -1,0 +1,333 @@
+{
+  "_about": "G-code simulator settings. X values are diameters in mm, lengths mm. Offsets: machine = program + work offset + tool offset; machine Z0 is the chuck face.",
+  "dialect": "fanuc-a",
+  "rapidMmMin": 3000,
+  "maxRpm": 3000,
+  "maxFeedMmMin": 24000,
+  "maxSteps": 100000,
+  "maxSourceBytes": 200000,
+  "arcTolerance": 0.02,
+  "threadPulloutLeads": 0.5,
+  "facingAllowanceMm": 1,
+  "dryRunMmMin": 2000,
+  "home": {
+    "x": 200,
+    "z": 280
+  },
+  "limits": {
+    "xMin": -4,
+    "xMax": 200,
+    "zMin": 0,
+    "zMax": 280
+  },
+  "start": {
+    "x": 150,
+    "z": 50
+  },
+  "tools": {
+    "1": {
+      "tool": "turnRH",
+      "size": null,
+      "offsetX": 0,
+      "offsetZ": 0,
+      "noseRadius": 0.8,
+      "tip": 3
+    },
+    "2": {
+      "tool": "turnRH",
+      "size": null,
+      "offsetX": 0,
+      "offsetZ": 0,
+      "noseRadius": 0.4,
+      "tip": 3
+    },
+    "3": {
+      "tool": "parting",
+      "size": 3,
+      "offsetX": 0,
+      "offsetZ": 1.5,
+      "noseRadius": 0.1,
+      "tip": 3
+    },
+    "4": {
+      "tool": "threadExt",
+      "size": 2,
+      "offsetX": 0,
+      "offsetZ": 0,
+      "noseRadius": 0.1,
+      "tip": 8
+    },
+    "5": {
+      "tool": "parting",
+      "size": 3,
+      "offsetX": 0,
+      "offsetZ": 1.5,
+      "noseRadius": 0.1,
+      "tip": 3
+    },
+    "6": {
+      "tool": "boring",
+      "size": null,
+      "offsetX": 0,
+      "offsetZ": 0,
+      "noseRadius": 0.4,
+      "tip": 2
+    },
+    "7": {
+      "tool": "facing",
+      "size": null,
+      "offsetX": 0,
+      "offsetZ": 0,
+      "noseRadius": 0.8,
+      "tip": 3
+    },
+    "8": {
+      "tool": "carbide",
+      "size": 0.8,
+      "offsetX": 0,
+      "offsetZ": 0,
+      "noseRadius": 0.8,
+      "tip": 3
+    }
+  },
+  "workOffsets": {
+    "G54": {
+      "x": 0,
+      "z": 79
+    },
+    "G55": {
+      "x": 0,
+      "z": 79
+    },
+    "G56": {
+      "x": 0,
+      "z": 79
+    },
+    "G57": {
+      "x": 0,
+      "z": 79
+    },
+    "G58": {
+      "x": 0,
+      "z": 79
+    },
+    "G59": {
+      "x": 0,
+      "z": 79
+    }
+  },
+  "overrides": {
+    "feed": {
+      "min": 0,
+      "max": 150,
+      "step": 10,
+      "default": 100
+    },
+    "rapid": {
+      "steps": [
+        0,
+        25,
+        50,
+        100
+      ],
+      "default": 100
+    },
+    "spindle": {
+      "min": 50,
+      "max": 120,
+      "step": 10,
+      "default": 100
+    }
+  },
+  "simSpeeds": [
+    0.25,
+    1,
+    2,
+    5,
+    10,
+    0
+  ],
+  "keypad": [
+    [
+      "G",
+      "M",
+      "T",
+      "S",
+      "F"
+    ],
+    [
+      "X",
+      "Z",
+      "U",
+      "W",
+      "R"
+    ],
+    [
+      "I",
+      "K",
+      "P",
+      "Q",
+      "N"
+    ],
+    [
+      "7",
+      "8",
+      "9",
+      "(",
+      ")"
+    ],
+    [
+      "4",
+      "5",
+      "6",
+      "/",
+      ";"
+    ],
+    [
+      "1",
+      "2",
+      "3",
+      ",",
+      "%"
+    ],
+    [
+      "-",
+      "0",
+      ".",
+      "space",
+      "backspace",
+      "newline"
+    ]
+  ],
+  "samples": [
+    {
+      "id": "face-turn",
+      "name": "Facing and turning",
+      "lines": [
+        "%",
+        "O0001 (FACE AND TURN)",
+        "(STOCK D40 L80 ALU)",
+        "G21 G40 G80 G99",
+        "G18 G97 G54",
+        "T0707",
+        "G50 S2500",
+        "G96 S180 M03",
+        "M08",
+        "G00 X44.0 Z0.0",
+        "G01 X-1.6 F0.12",
+        "G00 Z2.0",
+        "G00 X44.0",
+        "T0101",
+        "G00 X42.0",
+        "G90 X37.0 Z-30.0 F0.2",
+        "X34.0",
+        "X31.0",
+        "X30.0",
+        "G00 X36.0 Z1.0",
+        "G01 X26.0 F0.15",
+        "X30.0 Z-1.0",
+        "G00 X150.0 Z50.0",
+        "M09",
+        "M05",
+        "M30",
+        "%"
+      ]
+    },
+    {
+      "id": "arcs",
+      "name": "Corner radius and fillet",
+      "lines": [
+        "%",
+        "O0002 (ROUNDED PIN)",
+        "(STOCK D40 L80 ALU)",
+        "G21 G40 G80 G99",
+        "G18 G97 G54",
+        "T0707",
+        "G50 S2500",
+        "G96 S160 M03",
+        "M08",
+        "G00 X44.0 Z0.0",
+        "G01 X-1.6 F0.12",
+        "G00 Z2.0",
+        "G00 X44.0",
+        "T0101",
+        "G00 X42.0",
+        "G90 X38.0 Z-30.0 F0.2",
+        "X34.0",
+        "X31.0",
+        "G00 X20.0 Z1.0",
+        "G01 Z0.0 F0.15",
+        "G03 X30.0 Z-5.0 R5.0 F0.1",
+        "G01 Z-27.0",
+        "G02 X36.0 Z-30.0 I3.0 K0.0",
+        "G01 X42.0",
+        "G00 X150.0 Z50.0",
+        "M09",
+        "M05",
+        "M30",
+        "%"
+      ]
+    },
+    {
+      "id": "thread-pin",
+      "name": "Threaded pin (G71, G70, G75, G76)",
+      "lines": [
+        "%",
+        "O0003 (THREADED PIN M24X2)",
+        "(STOCK D40 L80 ALU)",
+        "G21 G40 G80 G99",
+        "G18 G97 G54",
+        "T0707",
+        "G50 S2500",
+        "G96 S180 M03",
+        "M08",
+        "G00 X44.0 Z0.0",
+        "G01 X-1.6 F0.12",
+        "G00 Z2.0",
+        "G00 X44.0",
+        "T0101",
+        "G00 X42.0 Z2.0",
+        "G71 U1.5 R0.5",
+        "G71 P100 Q200 U0.4 W0.1 F0.2",
+        "N100 G00 X15.8",
+        "G01 X23.8 Z-2.0 F0.1",
+        "Z-30.0",
+        "X28.0",
+        "G03 X30.0 Z-31.0 R1.0",
+        "G01 Z-37.0",
+        "G02 X36.0 Z-40.0 R3.0",
+        "G01 X37.0",
+        "X39.0 Z-41.0",
+        "Z-45.0",
+        "N200 X42.0",
+        "G00 X150.0 Z50.0",
+        "T0202",
+        "G96 S220 M03",
+        "G00 X42.0 Z2.0",
+        "G70 P100 Q200",
+        "G00 X150.0 Z50.0",
+        "(GROOVE 20.5 DIA, 3 MM TOOL)",
+        "T0303",
+        "G97 S800 M03",
+        "G00 X44.0 Z-30.0",
+        "X32.0",
+        "G01 X26.0 F0.1",
+        "G75 R0.5",
+        "G75 X20.5 Z-28.0 P1500 Q2000 F0.06",
+        "G00 X44.0",
+        "X150.0 Z50.0",
+        "(THREAD)",
+        "T0404",
+        "G97 S800 M03",
+        "G00 X28.0 Z6.0",
+        "G76 P010060 Q100 R0.05",
+        "G76 X21.546 Z-27.0 P1227 Q350 F2.0",
+        "G00 X150.0 Z50.0",
+        "M09",
+        "M05",
+        "M30",
+        "%"
+      ]
+    }
+  ]
+}

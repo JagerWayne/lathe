@@ -51,8 +51,16 @@ const firstFree = () => (chuckEnvelope.reach > 0 ? Math.floor(chuckEnvelope.reac
 
 const surfaceSpeed = (r) => kit.surfaceSpeed(r * 20, state.currentRPM);
 
+// Set while a program runs: its feed (mm/rev) and thread lead (cm). The programmed
+// cut is then removed in full, so a deep cut raises the load instead of leaving stock.
+let program = null;
+export function setProgramCut(cut) {
+  program = cut;
+}
+
 /** Feed in mm/rev used for finish and load. */
 export function feedPerRev() {
+  if (program) return program.feed;
   if (state.threading.engaged) return state.threading.pitch;
   return state.feed.dir ? state.feed.rate : feedCfg.defaultRate;
 }
@@ -129,7 +137,7 @@ function applyCutting(x0, z0, x1, z1, opts) {
 
   const material = materialDef(state.material);
   const rpmFactor = Math.min(rates.maxRpmFactor, Math.abs(state.currentRPM) / rates.referenceRpm);
-  const stepLimit = maxStep * rpmFactor * material.rate * Math.min(dt * rates.passesPerSecond, 1.0);
+  const stepLimit = program ? Infinity : maxStep * rpmFactor * material.rate * Math.min(dt * rates.passesPerSecond, 1.0);
   const feed = feedPerRev();
   let removedMax = 0;
   for (let i = lo; i <= hi; i++) {
@@ -147,7 +155,7 @@ function applyCutting(x0, z0, x1, z1, opts) {
     // A bar whose tip is outside the work is not in the bore at all
     if (internal && (innerRadii[i] <= 0 || target >= profileRadii[i])) continue;
     if (internal ? want <= from + EPS : want >= from - EPS) continue;
-    if (state.chatter > chatterCfg.threshold) {
+    if (!program && state.chatter > chatterCfg.threshold) {   // a program cuts to size
       const wave = 1 + Math.sin((i * spacing * Math.PI * 2) / chatterCfg.wavelengthCm);
       want += (internal ? -1 : 1) * wave * chatterCfg.rippleCm * state.chatter;
     }
@@ -301,7 +309,7 @@ export function updateCutting(dt) {
       } else {
         applyCutting(from.x, from.z, now.x, now.z, {
           profile: tool.profile, internal: tool.internal, maxStep: tool.maxStep, finish: tool.finish, dt,
-          thread: tool.threading && state.threading.engaged ? state.threading.pitch / 10 : 0
+          thread: !tool.threading ? 0 : program ? program.thread : state.threading.engaged ? state.threading.pitch / 10 : 0
         });
       }
     }

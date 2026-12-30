@@ -21,13 +21,14 @@ import { updateCutting } from './cutting.js';
 import { updateFeed, stopFeed } from './feed.js';
 import { updateLoad, loadSag } from './load.js';
 import { chips } from './chips.js';
+import { lock } from './machine-control.js';
 import { getMountedToolSpec } from './tools.js';
 import { setChiselTarget } from '../input/carve.js';
 
 const { spindle } = CONFIG.physics;
 
-export function updateMachineTransforms(dt) {
-  // Spindle RPM ramp-up / ramp-down, sagging under load
+/** Spindle RPM ramp-up / ramp-down, sagging under load. */
+export function stepSpindle(dt) {
   const desired = getSpindleDemandRPM() * (1 - loadSag());
   const accel = state.estop ? spindle.estopRpmPerSec : spindle.accelRpmPerSec;
   const wasTurning = Math.abs(state.currentRPM) >= MIN_CUT_RPM;
@@ -39,16 +40,25 @@ export function updateMachineTransforms(dt) {
   if (getSpindleDemandRPM() === 0) stopFeed();
 
   // Spindle coasting to a halt with the tool still touching
-  if (wasTurning && isSpindleStopped() && state.collisionEnabled &&
+  const halted = wasTurning && isSpindleStopped();
+  const quiet = halted && lock.quietStop;
+  if (halted) lock.quietStop = false;
+  if (halted && !quiet && state.collisionEnabled &&
       state.carvingMode === 'mounted' && toolOverlapsStock(readPose(), -CONFIG.machine.safety.stoppedTouchTolerance)) {
     raiseCollision({
       kind: 'contact', part: 'tool', title: 'SPINDLE STOPPED IN CUT',
       msg: 'The spindle stopped with the tool still touching the stock.', mat: matAnodized
     });
   }
+}
 
-  updateFeed(dt);
-  if (enforceCollisions()) stopFeed('Feed stopped');
+/** `program`: a G-code run has already done this frame's motion, cutting and load. */
+export function updateMachineTransforms(dt, program = false) {
+  if (!program) {
+    stepSpindle(dt);
+    updateFeed(dt);
+    if (enforceCollisions()) stopFeed('Feed stopped');
+  }
 
   const radPerSec = (state.currentRPM * Math.PI * 2) / 60;
   spindleGroup.rotation.x += radPerSec * dt;
@@ -91,8 +101,7 @@ export function updateMachineTransforms(dt) {
   }
   updateExtras(dt);
 
-  const contact = updateCutting(dt);
-  updateLoad(dt, contact);
+  if (!program) updateLoad(dt, updateCutting(dt));
   flushWorkpieceGeometry();
 
   coolantHose.userData.setMist(mounted && state.coolant && Math.abs(state.currentRPM) >= MIN_CUT_RPM);

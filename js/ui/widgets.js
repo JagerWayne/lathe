@@ -28,7 +28,7 @@ const save = (key, value) => {
 };
 const POSITIONS = 'lathe-widget-positions';
 const SWITCHES = 'lathe-widgets-on';
-const ENVS = { mounted: 'Mounted', handheld: 'Handheld', tailstock: 'Tailstock' };
+const ENVS = { mounted: 'Mounted', handheld: 'Handheld', tailstock: 'Tailstock', program: 'Program' };
 const moved = load(POSITIONS);    // env -> id -> { x, rise }: left edge, height above the drawer
 const switches = load(SWITCHES);  // env -> id -> true/false, only where the user chose
 for (const env in ENVS) {
@@ -61,7 +61,10 @@ const isOn = (id, env) => offered(id, env) && (switches[env][id] ?? items.get(id
 
 // Which work the user is doing: the last tool they picked decides
 let drilling = state.tailTool !== 'live';
+let programMode = () => false;     // true while a G-code program is in use
+export function setProgramMode(test) { programMode = test; }
 const environment = () => {
+  if (programMode()) return 'program';
   if (drilling && state.tailTool !== 'live') return 'tailstock';
   return state.carvingMode === 'manual' ? 'handheld' : 'mounted';
 };
@@ -88,7 +91,7 @@ function el(parent, tag, className, text) {
  * moving (blocked during E-stop), control (element that is operated),
  * drag(event, grab), tap(event), settings() for the hold modal.
  */
-function createWidget(id, kind, opts) {
+export function createWidget(id, kind, opts) {
   const box = el(root, 'div', `widget ${kind}`);
   box.id = id;
   const widget = { id, box, cols: 1, rows: 1, ...opts };
@@ -411,7 +414,7 @@ createDial('w-tailstock', {
 
 // ---- Levers ---------------------------------------------------------------
 
-function createLever(id, opts) {
+export function createLever(id, opts) {
   const widget = createWidget(id, 'lever', { cols: 0.5, ...opts });
   const track = el(widget.box, 'div', 'w-control w-track');
   const knob = el(track, 'div', 'w-knob');
@@ -516,7 +519,7 @@ power.refresh = () => {
 };
 
 /** A small square button standing in for a drawer button. view() -> { label, text, lit }. */
-function createButton(id, { target, view, ...opts }) {
+export function createButton(id, { target, view, ...opts }) {
   const widget = createWidget(id, 'button', { cols: 0.5, rows: 0.5, ...opts });
   widget.control = el(widget.box, 'button', 'w-control w-push');
   widget.control.type = 'button';
@@ -643,7 +646,7 @@ syncDrawer();
 
 // ---- Layout -----------------------------------------------------------------
 
-const setText = (node, text) => { if (node.textContent !== text) node.textContent = text; };
+export const setText = (node, text) => { if (node.textContent !== text) node.textContent = text; };
 const setStyle = (node, name, value) => {
   if (node.style.getPropertyValue(name) !== value) node.style.setProperty(name, value);
 };
@@ -697,16 +700,20 @@ const pager = el(root, 'button', 'w-pager');
 pager.type = 'button';
 pager.addEventListener('click', () => { page++; });
 
+// The G-code tab's full height, which only small screens have
+const smallScreen = () => window.innerWidth < 820 || window.innerHeight <= 500;
+
 /** Call once per frame: the widgets follow the drawer, also while it slides. */
 export function updateWidgets() {
   if (env !== environment()) {
     stopReposition();
     env = environment();
     syncDrawer();
-    notify(`${ENVS[env]} widgets`);
+    if (env !== 'program') notify(`${ENVS[env]} widgets`);    // it would cover the G-code tab
   }
   const drawerHidden = document.body.classList.contains('drawer-hidden');
-  root.hidden = !drawerHidden && sheet.classList.contains('snap-full');
+  const full = sheet.classList.contains('snap-full') || (document.body.classList.contains('gc-full') && smallScreen());
+  root.hidden = !drawerHidden && full;
   if (placing && (root.hidden || placing.box.hidden && !isOn(placing.id, env))) stopReposition();
   if (root.hidden) return;
 
@@ -715,6 +722,10 @@ export function updateWidgets() {
   const drawer = sheet.getBoundingClientRect();
   const sidePanel = drawer.width < w * 0.6;      // wide screens: the drawer is on the right
   baseline = sidePanel ? h - 18 : Math.min(drawer.top, h - 10) - 2;
+
+  // The run view's program strip is below the widgets
+  const strip = $('gc-strip').getBoundingClientRect();
+  if (strip.height) baseline = Math.min(baseline, strip.top - GAP);
 
   const usable = sideBar.getBoundingClientRect().left - 6;
   const size = Math.round(Math.min(cfg.maxSizePx, Math.max(cfg.minSizePx, (usable - 24) / 2.5)));

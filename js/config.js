@@ -11,6 +11,7 @@ const FILES = {
   materials: ['materials', 'shader', 'blankShapes', 'chips', 'physics'],
   audio: ['materials', 'motor', 'cutting', 'clank'],
   blueprints: ['toleranceMm', 'blueprints'],
+  gcode: ['rapidMmMin', 'limits', 'tools', 'workOffsets', 'samples'],
   version: ['version']
 };
 

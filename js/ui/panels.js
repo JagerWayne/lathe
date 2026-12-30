@@ -25,6 +25,7 @@ import { materialDef, isWood, isMetal } from '../kit.js';
 import { setChiselTarget, pipFrame } from '../input/carve.js';
 import { getDroPosition, syncSlidersToState, refreshDroLabels } from './dro.js';
 import { notify } from './toast.js';
+import { lock } from '../sim/machine-control.js';
 
 const { machine, physics, ui, view, tools, materials } = CONFIG;
 const { travel } = machine;
@@ -177,6 +178,7 @@ function holderProblem(type, dia) {
 }
 
 export function setChuckType(type) {
+  if (lock.blocked()) { buildChuckChips(); return false; }
   const problem = holderProblem(type, stock.dia);
   if (problem) {
     notify(problem);
@@ -203,6 +205,7 @@ function buildChuckChips() {
 
 /** Mounts a fresh blank and moves the tools to a safe distance. */
 export function resetStock() {
+  if (lock.blocked()) return;
   if (holderProblem(state.chuckType, state.stockDia)) {
     notify(`${holderProblem(state.chuckType, state.stockDia)}; switched to faceplate`);
     state.chuckType = 'faceplate';
@@ -230,6 +233,7 @@ export function resetStock() {
 }
 
 on('sel-material', () => {
+  if (lock.blocked()) { $('sel-material').value = state.material; return; }
   const id = $('sel-material').value;
   const h = machine.workholding[state.chuckType];
   setMaterial(id);
@@ -248,12 +252,27 @@ on('rng-stock-len', () => {
 }, 'input');
 on('btn-reset-stock', resetStock);
 
+/** Mounts a fresh blank of the given size (cm) and keeps the sliders in step. */
+export function mountBlank(dia, len, material) {
+  if (material) setMaterial(material);
+  state.blankShape = 'round';
+  buildShapeChips();
+  for (const [id, key, range, value] of [['dia', 'stockDia', machine.stock.diameter, dia],
+    ['len', 'stockLen', machine.stock.length, len]]) {
+    state[key] = THREE.MathUtils.clamp(Math.round(value / range.step) * range.step, range.min, range.max);
+    $(`rng-stock-${id}`).value = state[key];
+    $(`val-stock-${id}`).textContent = `${state[key].toFixed(1)} cm`;
+  }
+  resetStock();
+}
+
 function setRestPosition(pos) {
   state.steadyRest.pos = Math.min(pos, Math.max(machine.steadyRest.min, stock.len - 1));
   $('rng-rest').value = state.steadyRest.pos;
   $('val-rest').textContent = `${(state.steadyRest.pos * 10).toFixed(0)} mm`;
 }
 on('btn-rest', () => {
+  if (lock.blocked()) return;
   state.steadyRest.on = !state.steadyRest.on;
   toggle('btn-rest', state.steadyRest.on, `Steady Rest: ${state.steadyRest.on ? 'ON' : 'OFF'}`);
   $('rest-group').hidden = !state.steadyRest.on;
@@ -261,6 +280,7 @@ on('btn-rest', () => {
   if (state.steadyRest.on) teleportTo(resolvePose(readPose()));
 });
 on('rng-rest', () => {
+  if (lock.blocked()) { $('rng-rest').value = state.steadyRest.pos; return; }
   setRestPosition(Number($('rng-rest').value));
   if (state.collisionEnabled) teleportTo(resolvePose(readPose()));
 }, 'input');
@@ -271,6 +291,7 @@ export function requestPose(key, value) {
 }
 /** Several axes in one move, so the collision walk goes straight from here to there. */
 function requestPoses(pose) {
+  if (lock.blocked()) return syncSlidersToState();
   Object.assign(state, pose);
   if (!enforceCollisions()) syncSlidersToState();
   else stopFeed();
@@ -288,7 +309,7 @@ export function toolAxis() {
 
 /** Moves along the tool: cm > 0 goes in. Travel limits shorten both axes alike. */
 export function moveAlong(cm) {
-  if (state.carvingMode !== 'mounted') return;
+  if (state.carvingMode !== 'mounted' || lock.blocked()) return;
   const axis = toolAxis();
   const keys = ['carriageX', 'carriageZ'];
   const ranges = [travel.carriageZ, travel.crossSlideRadius];
@@ -344,7 +365,7 @@ on('btn-step', () => {
   $('btn-step').textContent = `Step ${microStep ? ui.microStepMm : ui.jogStepMm}`;
   $('btn-step').classList.toggle('active', microStep);
 });
-on('btn-backoff', backOff);
+on('btn-backoff', () => { if (!lock.blocked()) backOff(); });
 
 // ---- Power feed, threading, compound -----------------------------------------
 function updateFeedUI() {
@@ -367,6 +388,7 @@ on('btn-feed-axis', () => {
 for (const b of document.querySelectorAll('[data-feed]')) {
   b.addEventListener('click', () => {
     const dir = Number(b.dataset.feed);
+    if (lock.blocked()) return;
     stopFeed();
     if (dir && state.carvingMode !== 'mounted') return notify('Power feed needs the toolpost');
     if (dir && !(state.powerOn && !state.estop)) notify('Feed starts when the spindle runs');
@@ -387,6 +409,7 @@ on('btn-limit-clear', () => {
   updateFeedUI();
 });
 on('btn-halfnut', () => {
+  if (lock.blocked()) return;
   if (state.threading.engaged) return stopFeed();
   if (state.carvingMode !== 'mounted' || !state.mountedTool.startsWith('thread')) return notify('Mount a 60° thread tool first');
   if (!state.powerOn) return notify('Start the spindle first');
@@ -396,6 +419,7 @@ on('btn-halfnut', () => {
 });
 
 on('rng-compound', () => {
+  if (lock.blocked()) { $('rng-compound').value = state.compoundAngle; return; }
   $('rng-compound').value = setCompoundAngle(Number($('rng-compound').value));
   $('val-compound').textContent = `${state.compoundAngle}°`;
 }, 'input');
@@ -413,6 +437,7 @@ for (const b of document.querySelectorAll('[data-compound]')) {
 
 // ---- Tailstock tooling ---------------------------------------------------------
 function setTailTool(key) {
+  if (lock.blocked()) return buildTailChips();
   state.tailTool = key;
   if (key !== 'live') {
     // Pull back first so a new bit never appears inside the work
@@ -424,6 +449,7 @@ function setTailTool(key) {
   const def = tools.tailstockTools[key];
   const sizes = def ? def.sizes ?? [def.diaMm] : [];
   chipRow('bit-chips', sizes.map((value) => ({ value, label: `Ø${value}` })), state.drillDia[key] ?? def?.diaMm, (dia) => {
+    if (lock.blocked()) return;
     state.drillDia[key] = dia;
     state.quillExt = travel.quill.min;
     state.tailstockSlide = travel.tailstockSlide.max;
@@ -439,6 +465,7 @@ function buildTailChips() {
 
 // ---- Tools & manual mode -------------------------------------------------------
 export function setCarvingMode(mode) {
+  if (lock.blocked()) return;
   stopFeed();
   state.carvingMode = mode;
   $('btn-mode-mounted').classList.toggle('active', mode === 'mounted');
@@ -459,12 +486,32 @@ export function renderToolSizeChips() {
   const def = toolDefinition(state.mountedTool);
   $('size-title').hidden = !def.sizes.length;
   chipRow('tool-size-chips', def.sizes.map((value, i) => ({ value, label: def.labels[i] })), selectedSize(), (size) => {
+    if (lock.blocked()) return renderToolSizeChips();
     state.mountedSize[state.mountedTool] = size;
     rebuildMountedToolVisual();
     retractClear();
   });
 }
+/** Puts an app tool (and size) in the post without moving anything; for programs. */
+export function selectTool(key, size) {
+  if (size !== null && size !== undefined) state.mountedSize[key] = size;
+  state.mountedTool = key;
+  for (const c of $('mounted-tool-grid').children) c.classList.toggle('active', c.dataset.tool === key);
+  renderToolSizeChips();
+  rebuildMountedToolVisual();
+}
+/** Squares the tool post (programs assume it). */
+export function squareCompound() {
+  state.compoundAngle = 0;
+  $('rng-compound').value = 0;
+  $('val-compound').textContent = '0°';
+  rebuildMountedToolVisual();
+}
 function pickMounted(key) {
+  if (lock.blocked()) {
+    for (const c of $('mounted-tool-grid').children) c.classList.toggle('active', c.dataset.tool === state.mountedTool);
+    return;
+  }
   stopFeed();
   state.mountedTool = key;
   renderToolSizeChips();
@@ -497,6 +544,7 @@ on('btn-coolant', () => {
 
 // ---- Safety, light, PiP, camera -------------------------------------------------
 on('btn-collision-toggle', () => {
+  if (lock.blocked()) return;
   state.collisionEnabled = !state.collisionEnabled;
   toggle('btn-collision-toggle', state.collisionEnabled, `Collision Guard: ${state.collisionEnabled ? 'ON' : 'OFF'}`);
   if (!state.collisionEnabled) clearCollisionToast();
@@ -545,6 +593,7 @@ for (const b of document.querySelectorAll('[data-cam]')) {
 
 // ---- Undo / redo ------------------------------------------------------------------
 function historyStep(fn) {
+  if (lock.blocked()) return;
   stopFeed();
   clearPieces();
   if (!fn()) return;

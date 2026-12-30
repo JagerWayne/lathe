@@ -10,12 +10,14 @@ import { retractClear } from '../sim/collision.js';
 import { updateBlankPreview } from '../scene/preview.js';
 import { resetStock, setMaterial, setChuckType } from './panels.js';
 import { notify } from './toast.js';
+import { lock } from '../sim/machine-control.js';
 
 const $ = (id) => document.getElementById(id);
 const select = $('sel-blueprint');
 blueprints.forEach((bp, i) => select.appendChild(new Option(bp.name, i)));
 
 $('btn-bp-start').addEventListener('click', () => {
+  if (lock.blocked()) return;
   const bp = blueprints[Number(select.value)];
   setMaterial(bp.material);
   startBlueprint(Number(select.value));
@@ -52,6 +54,7 @@ $('btn-stl').addEventListener('click', () => {
 $('btn-load').addEventListener('click', () => $('file-input').click());
 
 export function loadProjectText(text) {
+  if (lock.blocked()) return false;
   stopFeed();
   try {
     readProject(text);

@@ -1,6 +1,23 @@
 # Lathe G-code simulator: plan
 
-Status: plan only. Nothing in this file is built.
+Status: first release built in version 0.6 (G-code tab). The rest of this file is the plan and reference; where the two differ, the app is what counts.
+
+**Built**
+
+- Fanuc A programs: G00-G04, G18, G20/G21, G28, G32, G50, G54-G59, G96-G99, single cycles G90/G92/G94, repetitive cycles G70, G71, G72, G75, G76, G80.
+- M00, M01, M02, M30, M03-M05, M08/M09, M41/M42, and T words with a tool table and work offsets.
+- Cycle Start, Feed Hold, Reset, Single Block, Optional Stop, Block Skip, Dry Run, run to a line, feed, rapid and spindle override, simulation speed.
+- Editor with keypad, samples, .nc open and save, renumber, find, 2D path view, run view and widgets.
+- Errors with line numbers. Alarms for rapid into stock, collision, stall and travel limits.
+
+**Not built**
+
+- Nose radius compensation (G40 is accepted, G41/G42 are rejected).
+- G73, G74, G71 Type II, G34, drilling and tapping cycles G83-G89.
+- G09, G10, G17/G19, G22/G23, G27, G30, G52, G53.
+- Chamfer and corner rounding words (`,C` `,R`), subprograms (M98/M99), macros and variables.
+- Other dialects (Fanuc B/C, Haas, LinuxCNC), timeline scrubbing, lessons.
+- The reference values marked [C] are still unconfirmed against a Fanuc manual.
 Researched on 30 December 2026.
 
 Marks used in this file:

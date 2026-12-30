@@ -1,0 +1,53 @@
+// G-code program storage: samples, autosave, .nc files and renumbering.
+import { CONFIG } from '../config.js';
+
+const PROGRAM = 'lathe-gcode-program';
+
+export const GCODE = CONFIG.gcode;
+
+export const sampleText = (sample) => sample.lines.join('\n');
+
+const read = (key) => { try { return localStorage.getItem(key); } catch { return null; } };
+const write = (key, value) => { try { localStorage.setItem(key, value); } catch { /* storage blocked */ } };
+
+export const loadAutosave = () => read(PROGRAM);
+export const autosave = (source) => write(PROGRAM, source);
+
+export function saveProgramFile(source) {
+  const o = /^\s*O(\d+)/m.exec(source);
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([source], { type: 'text/plain' }));
+  link.download = `${o ? `O${o[1]}` : 'program'}.nc`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+
+/** Splits a line into comments (odd parts) and code (even parts). */
+const parts = (line) => line.split(/(\([^)]*\)?)/);
+const mapCode = (line, fn) => parts(line).map((p, i) => (i % 2 ? p : fn(p))).join('');
+
+/** Numbers every block N10, N20... and moves the P and Q of G70-G73 with them. */
+export function renumber(source, step = 10) {
+  const lines = source.split('\n');
+  const map = new Map();
+  let n = 0;
+  const numbered = lines.map((line) => {
+    const code = parts(line).filter((_, i) => !(i % 2)).join('').trim();
+    if (!code || /^[%O]/i.test(code)) return line;
+    n += step;
+    const skip = /^\s*\/\s*/.exec(line)?.[0] ?? '';
+    let rest = line.slice(skip.length);
+    const old = /^\s*N\s*(\d+)[ \t]*/i.exec(rest);
+    if (old) {
+      if (!map.has(Number(old[1]))) map.set(Number(old[1]), n);
+      rest = rest.slice(old[0].length);
+    }
+    return `${skip}N${n} ${rest.trimStart()}`;
+  });
+  return numbered.map((line) => {
+    const code = parts(line).filter((_, i) => !(i % 2)).join('');
+    if (!/G\s*7[0-3](?!\d)/i.test(code)) return line;
+    return mapCode(line, (p) => p.replace(/([PQ])(\s*)(\d+)/gi,
+      (all, letter, gap, value) => (map.has(Number(value)) ? `${letter}${gap}${map.get(Number(value))}` : all)));
+  }).join('\n');
+}

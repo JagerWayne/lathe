@@ -22,6 +22,7 @@ All paths are relative, so it also works on GitHub Pages under `/lathe/`.
   (live center, center drill, twist drill, Forstner bit).
 - **Tools tab:** quick-change tools, or hand turning with a tool rest, gouges,
   chisels and sandpaper grits.
+- **G-code tab:** run lathe programs (see below).
 - **Project tab:** blueprint challenges with a score, save/load, STL export.
 - **Floating buttons:** undo, redo, caliper (tap the workpiece), sound.
 - **In the 3D view:** drag the handwheels; the headstock buttons, speed knob and
@@ -31,6 +32,32 @@ All paths are relative, so it also works on GitHub Pages under `/lathe/`.
 
 Drill a hole before using the boring bar. The thread tools cut a thread only
 while the half-nut is engaged.
+
+## G-code simulator
+
+The **G-code** tab runs lathe programs on the same machine you turn by hand.
+Pick a sample, or type, paste or open a `.nc` file, then tap **Cycle Start**.
+**Check** shows the toolpath as a flat drawing, **Run** has Single Block, Optional
+Stop, Block Skip, Dry Run and the overrides, and **Tools** sets the tool table and
+work offsets. Errors name the line. While a program runs the manual controls are
+locked; **Reset** stops it and gives them back.
+
+X is a diameter, lengths are in mm (or inch with G20). A comment such as
+`(STOCK D40 L80 ALU)` mounts that blank if the current one is untouched.
+
+Supported (Fanuc, G-code system A):
+
+- G00-G04, G18, G20, G21, G28, G32, G40, G50, G54-G59, G96-G99
+- Cycles: G90, G92, G94, G70, G71, G72, G75, G76, G80
+- M00-M05, M08, M09, M30, M41, M42, and T words (T0101 = station 1, offset 1)
+
+Other codes are rejected with an error. There are no subprograms or macros, no
+`,C`/`,R` chamfer words, and **no nose radius compensation** (G41/G42): the path
+is not corrected for the tool tip, so tapers and arcs can differ from a real part.
+
+This is a training simulator. A program that runs here is not proven safe: verify
+it on your own machine and control. The full plan and code reference are in
+`gcode-sim.md`.
 
 ## Changing settings
 
@@ -49,6 +76,7 @@ notes and are ignored. 1 unit = 1 cm unless a key says otherwise.
 | `config/blueprints.json` | Challenge target profiles, tolerance and holding allowance |
 | `config/appearance.json` | UI theme, scene, lights, surface colors of the machine, ghost overlays |
 | `config/view.json` | Camera, camera presets, top-down PiP |
+| `config/gcode.json` | G-code simulator: speeds, travel limits, default tool table and work offsets, samples |
 | `config/version.json` | Version shown on the welcome screen |
 
 For parts shared by the machine and the add-on hardware (red, yellow, steel and
@@ -69,7 +97,8 @@ they are built around. The three.js version is set in the import map in
 | `js/scene/` | Renderer, cameras, lights, textures, new-blank preview |
 | `js/machine/` | The lathe model: frame, spindle and workholding, carriage, tailstock, lamp, hand tool, add-ons |
 | `js/workpiece/` | Outer and bore profile, the mesh built from it, parted-off pieces |
-| `js/sim/` | Per-frame update, cutting, collisions, feed, load, undo, tool shapes, chips |
+| `js/sim/` | Per-frame update, cutting, collisions, feed, load, undo, tool shapes, chips, G-code executor |
+| `js/gcode/` | G-code lexer, parser, interpreter and cycles (no DOM; tested with `node --test tests/*.test.mjs`) |
 | `js/input/`, `js/ui/`, `js/project/` | Carving, handwheels, keyboard, caliper; panels and PiP; blueprints and files |
 | `js/modules/` | Self-contained libraries: materials, hardware, audio, export, blueprint scoring |
 

@@ -25,6 +25,7 @@ import { renderPiP } from './ui/pip.js';
 import { updateMeasure, measureAt } from './input/measure.js';
 import './input/handwheels.js';
 import './input/keyboard.js';
+import * as executor from './sim/executor.js';
 import { updateSound, audio } from './sound.js';
 import { events } from './events.js';
 
@@ -47,7 +48,7 @@ window.latheSim = {
   profileRadii, innerRadii, roughness, knurl, thread, gapLo, gapHi,
   get workpieceMesh() { return workpieceMesh; },
   markWorkpieceDirty, flushWorkpieceGeometry,
-  getCollision, readPose, backOff, currentScore, stlBuffer, projectText, loadProjectText, measureAt
+  getCollision, readPose, backOff, currentScore, stlBuffer, projectText, loadProjectText, measureAt, executor
 };
 
 const timer = typeof THREE.Timer === 'function' ? new THREE.Timer() : null;
@@ -80,7 +81,7 @@ function animate(now) {
 
   if (splashActive) updateSplash(dt);
   else controls.update();
-  updateMachineTransforms(dt);
+  updateMachineTransforms(dt, executor.frame(dt));
 
   renderer.setScissorTest(false);
   renderer.setViewport(0, 0, window.innerWidth, window.innerHeight);
