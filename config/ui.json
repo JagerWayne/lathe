@@ -59,14 +59,15 @@
     "_about": "A short note after an update, shown once on the first load of that version. Keys are the version numbers in config/version.json: the entry for the release being pushed must have the same number. Nothing shows for a version with no entry.",
     "close": "Got it",
     "notes": {
-      "0.21": {
+      "0.26": {
         "title": "What's new",
         "items": [
           "Your part is saved and can be continued after a reload.",
           "Works offline and can be added to the home screen.",
-          "Much smaller STL files.",
-          "Settings tab: sound, vibration, text size, full screen and reset.",
-          "Help, a first-part checklist and easier milling."
+          "New G-code editor, saved programs and sample cards.",
+          "Work view, two-point Measure and a part drawing.",
+          "3MF export, photos and a parts list.",
+          "A better layout when the phone is sideways."
         ]
       }
     }

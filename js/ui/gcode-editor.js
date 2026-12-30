@@ -110,20 +110,45 @@ export function createEditor(host, { keypad, onChange, onCursor, onWord }) {
     insert(/[A-Z(/]/.test(key) && /[\d.)]/.test(before) ? ` ${key}` : key);
   }
 
+  // Keypad: one page of 7-key rows at a time, and a bottom row with the page switch and the control keys
   const pad = document.createElement('div');
   pad.className = 'gc-keypad';
-  // Two keypad rows side by side, so it stays low on a phone
-  for (let i = 0; i < keypad.length; i += 2) {
-    const row = pad.appendChild(document.createElement('div'));
-    for (const key of [...keypad[i], ...(keypad[i + 1] ?? [])]) {
-      const b = row.appendChild(document.createElement('button'));
-      b.type = 'button';
-      b.textContent = KEY_TEXT[key] ?? key;
-      b.setAttribute('aria-label', KEY_NAME[key] ?? key);
-      b.addEventListener('pointerdown', (e) => e.preventDefault());   // the text keeps the focus
-      b.addEventListener('click', () => press(key));
+  const keyButton = (key, parent) => {
+    const b = parent.appendChild(document.createElement('button'));
+    b.type = 'button';
+    b.textContent = KEY_TEXT[key] ?? key;
+    b.setAttribute('aria-label', KEY_NAME[key] ?? key);
+    b.addEventListener('pointerdown', (e) => e.preventDefault());   // the text keeps the focus
+    b.addEventListener('click', () => press(key));
+  };
+  const pages = keypad.map((page) => {
+    const box = pad.appendChild(document.createElement('div'));
+    box.className = 'gc-page';
+    for (const keys of page.rows) {
+      const row = box.appendChild(document.createElement('div'));
+      row.className = 'gc-keyrow';
+      for (const key of keys) keyButton(key, row);
     }
+    return box;
+  });
+  let shown = 0;
+  const switcher = document.createElement('div');
+  switcher.className = 'gc-keyrow gc-keyctl';
+  const toggle = document.createElement('button');
+  toggle.type = 'button';
+  toggle.className = 'gc-page-switch';
+  toggle.addEventListener('pointerdown', (e) => e.preventDefault());
+  toggle.addEventListener('click', () => showPage((shown + 1) % pages.length));
+  switcher.appendChild(toggle);
+  for (const key of ['space', 'backspace', 'newline']) keyButton(key, switcher);
+  pad.appendChild(switcher);
+  function showPage(i) {
+    shown = i;
+    pages.forEach((box, j) => { box.hidden = j !== i; });
+    toggle.textContent = keypad[(i + 1) % pages.length].name;
+    toggle.setAttribute('aria-label', `Show the ${toggle.textContent} keys`);
   }
+  showPage(0);
 
   return {
     pad,

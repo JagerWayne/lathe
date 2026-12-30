@@ -609,17 +609,10 @@
       <div class="tab-panel" id="tab-gcode">
         <div class="gc-training"><span>Training simulator. Verify programs on your machine.</span><span id="gc-state"></span></div>
         <div class="gc-head">
-          <button data-view="edit">Edit</button>
-          <button data-view="check">Check</button>
+          <button data-view="edit">Write</button>
           <button data-view="run">Run</button>
-          <button data-view="setup">Tools</button>
+          <button data-view="setup">Setup</button>
           <button id="gc-size">▲ Full</button>
-        </div>
-        <div class="gc-run">
-          <button id="gc-start">Cycle Start</button>
-          <button id="gc-hold">Feed Hold</button>
-          <button id="gc-reset">Reset</button>
-          <button id="gc-runview">Run view</button>
         </div>
         <div id="gc-alarm" hidden><b id="gc-alarm-head"></b><div id="gc-alarm-text"></div><div id="gc-alarm-hint"></div></div>
         <button id="gc-fix" class="gc-lockable" hidden></button>
@@ -627,17 +620,21 @@
         <div class="gc-view" id="gc-view-edit">
           <div class="gc-tools">
             <button id="gc-samples" class="gc-lockable">Samples…</button>
-            <button id="gc-new" class="gc-lockable">New</button>
-            <button id="gc-back" class="gc-lockable" hidden>Get back my program</button>
-            <button id="gc-open" class="gc-lockable">Open</button>
-            <button id="gc-mine" class="gc-lockable">My programs</button>
-            <button id="gc-save">Save</button>
-            <button id="gc-undo" class="gc-lockable">Undo typing</button>
-            <button id="gc-redo" class="gc-lockable">Redo typing</button>
-            <button id="gc-find-toggle">Find</button>
-            <button id="gc-renum" class="gc-lockable">Renumber</button>
-            <button id="gc-keyboard" aria-pressed="false">Keyboard</button>
+            <button id="gc-check-btn" data-view="check">Check</button>
+            <details class="gc-more" id="gc-more">
+              <summary>More</summary>
+              <div class="gc-more-list">
+                <button id="gc-mine" class="gc-lockable">My programs</button>
+                <button id="gc-new" class="gc-lockable">New</button>
+                <button id="gc-open" class="gc-lockable">Open</button>
+                <button id="gc-save">Save</button>
+                <button id="gc-renum" class="gc-lockable">Renumber</button>
+                <button id="gc-find-toggle">Find</button>
+                <button id="gc-keyboard" aria-pressed="false">Keyboard</button>
+              </div>
+            </details>
           </div>
+          <button id="gc-back" class="gc-lockable" hidden>Get back my program</button>
           <input type="file" id="gc-file" accept=".nc,.txt,.tap,.gcode,.cnc,text/plain" hidden />
           <div class="gc-findbar" id="gc-findbar" hidden><input id="gc-find" type="text" placeholder="Find" aria-label="Find" /><button id="gc-find-next">Next</button></div>
           <canvas id="gc-preview" aria-label="Toolpath preview"></canvas>
@@ -654,6 +651,7 @@
         </div>
 
         <div class="gc-view" id="gc-view-run" hidden>
+          <button id="gc-runview">Run view</button>
           <div class="row">
             <button id="gc-single">Single Block</button>
             <button id="gc-ostop">Optional Stop</button>
@@ -687,6 +685,14 @@
         </div>
 
         <div class="gc-view" id="gc-view-setup" hidden></div>
+
+        <div class="gc-run">
+          <button id="gc-undo" class="gc-lockable">Undo typing</button>
+          <button id="gc-redo" class="gc-lockable">Redo typing</button>
+          <button id="gc-hold">Hold</button>
+          <button id="gc-reset">Reset</button>
+          <button id="gc-start">Start</button>
+        </div>
       </div>
 
       <div class="tab-panel" id="tab-view">
