@@ -9,7 +9,7 @@ export const profileRadii = new Float32Array(SLICES);
 export const innerRadii = new Float32Array(SLICES);
 export const roughness = new Float32Array(SLICES);
 export const heat = new Float32Array(SLICES);
-export const knurl = new Float32Array(SLICES);     // 0 none, 1 knurl, 2 spiral texture
+export const knurl = new Float32Array(SLICES);     // 0 none, else pattern + pitch in cm (see materials.js); 2 = spiral
 export const thread = new Float32Array(SLICES);    // external thread pitch (cm)
 export const threadIn = new Float32Array(SLICES);  // internal thread pitch (cm)
 

@@ -17,7 +17,20 @@
     "muted": false
   },
   "fullscreenOnFirstTap": true,
+  "splash": {
+    "enabled": true,
+    "welcome": "Welcome to",
+    "title": "Lathe Sim Version",
+    "author": "by Wayne Scicluna",
+    "start": "Press here to start!",
+    "rotateDegPerSec": 20,
+    "startAzimuthDeg": 25,
+    "elevationDeg": 24,
+    "distanceFactor": 1.05
+  },
   "askAboutCutPart": true,
+  "flywheels": {"stepsMm": [0.01, 0.1, 1, 10], "defaultStepMm": 0.1, "pxPerStep": 14},
+  "pickerChiselWidthsMm": [3, 6, 8, 10, 12, 15],
   "jogStepMm": 0.1,
   "mountedTools": [
     {"key": "turnRH", "name": "RH Turning", "subtitle": "Feeds toward chuck"},
@@ -27,6 +40,8 @@
     {"key": "carbide", "name": "Carbide Insert", "subtitle": "Fine finish"},
     {"key": "parting", "name": "Parting Blade", "subtitle": "Groove / cut off"},
     {"key": "form", "name": "Round-Nose Form", "subtitle": "Fillets & coves"},
+    {"key": "square", "name": "Square Nose", "subtitle": "Flats & shoulders"},
+    {"key": "vgroove", "name": "90° V-Groove", "subtitle": "V grooves & chamfers"},
     {"key": "boring", "name": "Boring Bar", "subtitle": "Enlarge a hole"},
     {"key": "threadExt", "name": "60° Thread Ext", "subtitle": "Use half-nut"},
     {"key": "threadInt", "name": "60° Thread Int", "subtitle": "Inside a bore"},

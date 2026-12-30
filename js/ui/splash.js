@@ -1,0 +1,81 @@
+// Welcome screen: title and version over the slowly turning lathe. The start
+// button enters full screen and removes it. Settings: config/ui.json "splash".
+import * as THREE from 'three';
+import { CONFIG } from '../config.js';
+import { camera, controls, scene } from '../scene/renderer.js';
+import { applyPreset } from '../scene/fit.js';
+import { latheGroup } from '../machine/parts.js';
+import { enterFullscreen } from './fullscreen.js';
+
+const cfg = CONFIG.ui.splash;
+const root = document.getElementById('splash');
+const start = document.getElementById('splash-start');
+
+export let splashActive = cfg.enabled;
+
+const rad = THREE.MathUtils.degToRad;
+let azimuth = rad(cfg.startAzimuthDeg);
+let saved = null;   // scene settings to restore on leaving
+let centre;
+let radius;
+
+/** Orbits the whole lathe; call once per frame instead of controls.update(). */
+export function updateSplash(dt) {
+  if (!saved) {
+    const box = new THREE.Box3().setFromObject(latheGroup);
+    const size = box.getSize(new THREE.Vector3());
+    centre = box.getCenter(new THREE.Vector3());
+    radius = Math.hypot(size.x, size.z) / 2;
+    saved = { far: camera.far, fog: scene.fog };
+    scene.fog = null;          // the camera stands far back on upright screens
+    camera.clearViewOffset();
+  }
+  azimuth += rad(cfg.rotateDegPerSec) * dt;
+  // Far enough that the longest side stays on screen at every angle
+  const half = Math.atan(Math.tan(rad(camera.fov) / 2) * Math.min(1, camera.aspect));
+  const distance = radius / Math.tan(half) * cfg.distanceFactor;
+  const elevation = rad(cfg.elevationDeg);
+  camera.position.set(
+    centre.x + Math.sin(azimuth) * Math.cos(elevation) * distance,
+    centre.y + Math.sin(elevation) * distance,
+    centre.z + Math.cos(azimuth) * Math.cos(elevation) * distance);
+  camera.lookAt(centre);
+  camera.far = Math.max(saved.far, distance * 2);
+  camera.updateProjectionMatrix();
+}
+
+function leave() {
+  if (!splashActive) return;
+  splashActive = false;
+  if (saved) {
+    camera.far = saved.far;
+    scene.fog = saved.fog;
+  }
+  if (CONFIG.ui.fullscreenOnFirstTap) enterFullscreen();
+  root.remove();
+  document.body.classList.remove('splash');
+  controls.enabled = true;
+  applyPreset(CONFIG.view.camera.startPreset);
+  window.removeEventListener('keydown', holdKeys, true);
+}
+
+/** No machine shortcuts behind the welcome screen. */
+function holdKeys(e) {
+  if (e.key === 'Tab' || e.key === 'F5' || e.ctrlKey || e.metaKey) return;
+  e.stopImmediatePropagation();
+  e.preventDefault();
+  if (e.key === 'Enter' || e.key === ' ') leave();
+}
+
+if (splashActive) {
+  document.getElementById('splash-welcome').textContent = cfg.welcome;
+  document.getElementById('splash-title').textContent = `${cfg.title} ${CONFIG.version.version}`;
+  document.getElementById('splash-author').textContent = cfg.author;
+  start.textContent = cfg.start;
+  start.disabled = false;
+  start.addEventListener('click', leave);
+  window.addEventListener('keydown', holdKeys, true);
+} else {
+  root.remove();
+  document.body.classList.remove('splash');
+}

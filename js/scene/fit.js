@@ -47,6 +47,7 @@ function freeArea(w, h) {
   if (sheet.width > w * cfg.wideOverlayFraction) bottom = sheet.top;
   else if (h - sheet.top > h * cfg.sidePanelFraction) right = sheet.left;
   else bottom = sheet.top;
+  bottom = Math.min(bottom, h); // a hidden sheet sits below the screen
   // A fully open sheet leaves nothing to frame: keep a usable minimum
   bottom = Math.max(bottom, top + h * cfg.minHeightFraction);
   // Right edge of the buttons/PiP standing along the left side

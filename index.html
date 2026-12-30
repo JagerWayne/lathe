@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>3D Benchtop Mini-Lathe Simulator</title>
   <link rel="stylesheet" href="css/styles.css" />
+  <link rel="stylesheet" href="css/picker.css" />
   <link rel="manifest" href="manifest.webmanifest" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -20,7 +21,15 @@
   }
   </script>
 </head>
-<body>
+<body class="splash">
+  <div id="splash">
+    <div>
+      <p id="splash-welcome">Welcome to</p>
+      <h1 id="splash-title">Lathe Sim</h1>
+      <p id="splash-author">by Wayne Scicluna</p>
+    </div>
+    <button id="splash-start" disabled>Loading…</button>
+  </div>
   <div id="viewport">
     <canvas id="gl-canvas"></canvas>
   </div>
@@ -303,6 +312,27 @@
       </div>
     </div>
   </section>
+
+  <div id="side-bar">
+    <button id="btn-drawer" aria-pressed="true" title="Hide or show the menu"><b>▼</b>Menu</button>
+    <button id="btn-wheels" aria-pressed="true" title="Hide or show the dials"><b>◎</b>Dials</button>
+    <button id="btn-tool-picker" title="Choose a tool and size"><b>🛠</b>Tools</button>
+  </div>
+
+  <div id="flywheels" hidden>
+    <div class="flywheel" id="fly-position">
+      <div class="fly-label">◀ Position mm ▶</div>
+      <div class="fly-wheel" aria-label="Position dial"></div>
+      <div class="fly-steps"></div>
+    </div>
+    <div class="flywheel" id="fly-diameter">
+      <div class="fly-steps"></div>
+      <div class="fly-main">
+        <div class="fly-label">Ø mm</div>
+        <div class="fly-wheel" aria-label="Diameter dial"></div>
+      </div>
+    </div>
+  </div>
 
   <div id="webgl-fallback">
     <div>

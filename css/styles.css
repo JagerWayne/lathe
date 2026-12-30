@@ -748,3 +748,200 @@ select {
 #cut-part-dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
 #cut-part-dialog h2 { margin: 0 0 6px; font-size: 16px; }
 #cut-part-dialog p { margin: 0 0 14px; color: var(--text-dim); }
+
+/* Flywheels, shown while the machine is on. They ride above the bottom sheet. */
+#flywheels {
+  position: fixed;
+  left: 10px;
+  right: 10px;
+  bottom: calc(94px + var(--safe-bottom));
+  z-index: 34;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+#flywheels[hidden] { display: none; }
+#bottom-sheet.snap-half ~ #flywheels { bottom: calc(43dvh + 8px + var(--safe-bottom)); }
+#bottom-sheet.snap-full ~ #flywheels { display: none; }
+.flywheel {
+  display: flex;
+  gap: 6px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+  pointer-events: auto;
+}
+#fly-position { flex-direction: column; align-items: center; }
+#fly-diameter { order: 2; align-items: flex-end; }
+.fly-label { font-size: 11px; font-weight: 700; color: var(--text-dim); text-align: center; }
+.fly-main { display: flex; flex-direction: column; align-items: center; gap: 3px; }
+.fly-wheel {
+  --roll: 0px;
+  border-radius: 10px;
+  border: 2px solid #111;
+  touch-action: none;
+  cursor: grab;
+}
+#fly-diameter .fly-wheel {
+  width: 54px;
+  height: clamp(100px, 22vh, 160px);
+  background:
+    linear-gradient(to bottom, rgba(0,0,0,0.75), transparent 35%, transparent 65%, rgba(0,0,0,0.75)),
+    repeating-linear-gradient(to bottom, #cbd5e1 0 4px, #475569 4px 14px) 0 var(--roll);
+}
+#fly-position .fly-wheel {
+  width: 180px;
+  height: 54px;
+  background:
+    linear-gradient(to right, rgba(0,0,0,0.75), transparent 35%, transparent 65%, rgba(0,0,0,0.75)),
+    repeating-linear-gradient(to right, #cbd5e1 0 4px, #475569 4px 14px) var(--roll) 0;
+}
+.fly-steps { display: flex; gap: 4px; }
+#fly-diameter .fly-steps { flex-direction: column; }
+.fly-steps button {
+  min-width: 42px;
+  min-height: 32px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface-elev);
+  color: var(--text-dim);
+  font: 700 12px monospace;
+}
+.fly-steps button[aria-pressed="true"] { border-color: #facc15; color: #facc15; }
+@media (min-width: 820px) {
+  #flywheels, #bottom-sheet.snap-half ~ #flywheels, #bottom-sheet.snap-full ~ #flywheels {
+    display: flex;
+    left: 190px;
+    right: 420px;
+    bottom: 18px;
+  }
+  #flywheels[hidden] { display: none !important; }
+}
+
+/* Room for the flywheels */
+.fly-steps button { min-width: 44px; min-height: 44px; }
+#info-toast { top: calc(64px + var(--safe-top)); bottom: auto; }
+@media (max-width: 819px) and (max-height: 700px) {
+  #bottom-sheet.snap-half ~ #flywheels .fly-steps button { min-height: 32px; }
+  body:has(#bottom-sheet.snap-half):has(#flywheels:not([hidden])) #float-bar { flex-direction: row; gap: 2px; top: calc(84px + var(--safe-top)); }
+  body:has(#bottom-sheet.snap-half):has(#flywheels:not([hidden])) #pip-frame:not(.expanded):not(.split) { height: 96px; }
+}
+@media (max-width: 819px) and (max-height: 500px) {
+  #bottom-sheet.snap-half ~ #flywheels { display: none; }
+  body:has(#flywheels:not([hidden])) #float-bar { flex-direction: row; top: calc(84px + var(--safe-top)); }
+  body:has(#flywheels:not([hidden])) #pip-frame:not(.split) { right: 136px; }
+  body:has(#flywheels:not([hidden])) #pip-frame.split { left: 215px; right: 136px; width: auto; }
+  body:has(#flywheels:not([hidden])) #measure-panel { top: calc(224px + var(--safe-top)); right: 136px; }
+}
+@media (max-width: 819px) and (min-height: 501px) { #measure-panel { z-index: 36; } }
+@media (min-width: 820px) {
+  #flywheels, #bottom-sheet.snap-half ~ #flywheels, #bottom-sheet.snap-full ~ #flywheels { left: 216px; }
+}
+@media (min-width: 820px) and (max-height: 500px) {
+  #flywheels, #bottom-sheet.snap-half ~ #flywheels, #bottom-sheet.snap-full ~ #flywheels { left: 14px; }
+  #float-bar, #pip-frame.expanded ~ #float-bar, #pip-frame.split ~ #float-bar { top: calc(84px + var(--safe-top)); bottom: auto; left: 196px; }
+  #measure-panel { top: calc(136px + var(--safe-top)); bottom: auto; left: 196px; }
+}
+
+/* Buttons on the right edge */
+#side-bar {
+  position: fixed;
+  right: 10px;
+  bottom: calc(94px + var(--safe-bottom));
+  z-index: 36;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+#side-bar button {
+  width: 48px;
+  height: 46px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-dim);
+  font-size: 10px;
+  font-weight: 700;
+}
+#side-bar button b { font-size: 16px; line-height: 1.2; }
+#side-bar button[aria-pressed="true"] { border-color: #facc15; color: #facc15; }
+#bottom-sheet.snap-half ~ #side-bar { bottom: calc(43dvh + 8px + var(--safe-bottom)); }
+#bottom-sheet.snap-full ~ #side-bar { bottom: calc(76dvh + 6px); flex-direction: row; }
+#flywheels { right: 62px; }
+@media (max-width: 430px) {
+  #flywheels { left: 6px; right: 60px; }
+  .fly-steps button { min-width: 38px; }
+  #fly-position .fly-wheel { width: 164px; }
+  #fly-diameter .fly-wheel { width: 44px; }
+}
+@media (max-width: 819px) and (max-height: 500px) {
+  body #pip-frame:not(.split) { right: 68px; }
+  body:has(#flywheels:not([hidden])) #pip-frame:not(.split) { right: 180px; }
+}
+@media (min-width: 820px) {
+  #side-bar, #bottom-sheet.snap-half ~ #side-bar, #bottom-sheet.snap-full ~ #side-bar { right: 414px; bottom: 18px; flex-direction: column; }
+  #flywheels, #bottom-sheet.snap-half ~ #flywheels, #bottom-sheet.snap-full ~ #flywheels { right: 472px; }
+}
+body.drawer-hidden #bottom-sheet { transform: translateY(calc(100% + 40px)); }
+body.drawer-hidden #bottom-sheet[class] ~ #side-bar { right: 10px; bottom: calc(18px + var(--safe-bottom)); flex-direction: column; }
+body.drawer-hidden #bottom-sheet[class] ~ #flywheels { right: 62px; bottom: calc(18px + var(--safe-bottom)); }
+body.drawer-hidden #bottom-sheet[class] ~ #flywheels:not([hidden]) { display: flex; }
+
+/* The wheels and side buttons travel with the drawer and rest on its top edge */
+#flywheels, #side-bar { transition: bottom 0.26s cubic-bezier(0.22, 1, 0.36, 1); }
+@media (max-width: 819px) {
+  #flywheels, #side-bar { bottom: calc(88px + var(--safe-bottom)); }
+  #bottom-sheet.snap-half ~ #flywheels, #bottom-sheet.snap-half ~ #side-bar { bottom: calc(43dvh + 2px + var(--safe-bottom)); }
+}
+
+/* Welcome screen */
+#splash {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  text-align: center;
+  padding: calc(32px + var(--safe-top)) 16px calc(40px + var(--safe-bottom));
+}
+#splash p, #splash h1 { margin: 0; text-shadow: 0 2px 10px rgba(0, 0, 0, 0.9); }
+#splash-welcome { font-size: 18px; color: var(--text-dim); }
+#splash-title { font-size: clamp(28px, 8.5vw, 52px); margin: 6px 0 !important; color: #facc15; }
+#splash-author { font-size: 16px; }
+#splash-start {
+  min-height: 56px;
+  padding: 0 28px;
+  border: 0;
+  border-radius: 99px;
+  background: #facc15;
+  color: #111318;
+  font-size: 18px;
+  font-weight: 800;
+}
+#splash-start:disabled { opacity: 0.5; }
+/* Only the machine shows behind the welcome screen */
+body.splash > *:not(#viewport):not(#splash):not(#webgl-fallback):not(#startup-error) { visibility: hidden; }
+/* Short screens: smaller text so the lathe stays visible */
+@media (max-height: 500px) {
+  #splash { padding-top: calc(10px + var(--safe-top)); padding-bottom: calc(14px + var(--safe-bottom)); }
+  #splash-welcome, #splash-author { font-size: 13px; }
+  #splash-title { font-size: 26px; margin: 2px 0 !important; }
+  #splash-start { min-height: 44px; font-size: 15px; }
+}
+
+/* Narrow desktop windows: the dials need the bottom left corner */
+@media (min-width: 820px) and (max-width: 1019px) and (min-height: 501px) {
+  #flywheels, #bottom-sheet.snap-half ~ #flywheels, #bottom-sheet.snap-full ~ #flywheels { left: 14px; }
+  #float-bar, #pip-frame.expanded ~ #float-bar, #pip-frame.split ~ #float-bar { top: calc(84px + var(--safe-top)); bottom: auto; left: 196px; }
+  #measure-panel { top: calc(136px + var(--safe-top)); bottom: auto; left: 196px; }
+}

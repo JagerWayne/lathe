@@ -96,12 +96,13 @@ function writeGeometry(geom, i0, i1) {
   const atLimit = (theta, x) => (round ? nom : blankLimit(theta, x));
   const colRadius = (i, c) => Math.min(profileRadii[i], atLimit(c.theta, i * spacing));
 
-  const put = (v, x, y, z, nx, ny, nz, i, t) => {
+  const put = (v, x, y, z, nx, ny, nz, i, t, seg) => {
     pos[v * 3] = x; pos[v * 3 + 1] = y; pos[v * 3 + 2] = z;
     nrm[v * 3] = nx; nrm[v * 3 + 1] = ny; nrm[v * 3 + 2] = nz;
     A.aRough.array[v] = roughness[i];
     A.aHeat.array[v] = heat[i];
-    A.aKnurl.array[v] = t === 0 ? knurl[i] : 0;
+    // one code per segment: blending two codes would read as a third pattern
+    A.aKnurl.array[v] = t === 0 ? knurl[seg] || knurl[seg + 1] : 0;
     A.aThread.array[v] = t === 0 ? thread[i] : t === 1 ? threadIn[i] : 0;
   };
 
@@ -152,7 +153,7 @@ function writeGeometry(geom, i0, i1) {
           } else if (side === 1) {
             r = Math.min(r, colRadius(i, c));
           }
-          put(row + j, x, c.cos * r, c.sin * r, nx * flip, ny * nr * flip, nz * nr * flip, i, side);
+          put(row + j, x, c.cos * r, c.sin * r, nx * flip, ny * nr * flip, nz * nr * flip, i, side, s);
         }
       }
     }

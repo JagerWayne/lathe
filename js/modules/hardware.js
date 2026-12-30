@@ -355,13 +355,22 @@ export function createHardware(config, { materials = {} } = {}) {
         break;
       }
       case 'knurl': {
+        const code = opts.size ?? def.defaultSize ?? 1;
+        const pattern = Math.floor(code + 0.005);
+        const pitchMm = (code - pattern > 0.005 ? code - pattern : 0.2) * 10;
         const wheel = new THREE.Group();
         wheel.position.set(0, 0, 0.8);
         g.add(wheel);
         hwCyl(wheel, mat('steel'), 'x', 0.76, 0.76, 0.8, 0, 0, 0, 24);
-        for (let i = 0; i < def.teeth; i++) {
-          const a = (i / def.teeth) * Math.PI * 2;
-          hwBox(wheel, mat('darkSteel'), 0.8, 0.06, 0.06, 0, Math.sin(a) * 0.76, Math.cos(a) * 0.76).rotation.x = -a;
+        // one rib per pitch round the wheel: axial, slanted or crossed like the print
+        const teeth = Math.round((2 * Math.PI * 7.6) / pitchMm);
+        const slants = pattern === 3 ? [0] : pattern === 4 ? [30] : [30, -30];
+        for (let i = 0; i < teeth; i++) {
+          const a = (i / teeth) * Math.PI * 2;
+          for (const slant of slants) {
+            const rib = hwBox(wheel, mat('darkSteel'), 0.8 / Math.cos(slant * DEG), 0.035, 0.06, 0, Math.sin(a) * 0.76, Math.cos(a) * 0.76);
+            rib.rotation.set(-a, 0, slant * DEG);
+          }
         }
         for (const side of [-1, 1]) block(0.16, 0.6, 0.5, 2.4, side * 0.52, 0);
         hwCyl(g, mat('brass'), 'x', 0.16, 0.16, 1.3, 0, 0, 0.8, 10);

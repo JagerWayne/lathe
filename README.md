@@ -49,6 +49,7 @@ notes and are ignored. 1 unit = 1 cm unless a key says otherwise.
 | `config/blueprints.json` | Challenge target profiles, tolerance and holding allowance |
 | `config/appearance.json` | UI theme, scene, lights, surface colors of the machine, ghost overlays |
 | `config/view.json` | Camera, camera presets, top-down PiP |
+| `config/version.json` | Version shown on the welcome screen |
 
 For parts shared by the machine and the add-on hardware (red, yellow, steel and
 so on) the colors in `appearance.json` apply, not the ones in `tools.json`.

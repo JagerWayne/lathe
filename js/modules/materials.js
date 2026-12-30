@@ -60,7 +60,8 @@ float liveEdgeR(float th, float x, float R) {
   return R * (uLive.x + uLive.y * n);
 }
 
-// 0..1 groove depth of knurl diamonds (vKnurl 1), spiral flutes (2) and threads
+// 0..1 groove depth of knurls, spiral flutes and threads. vKnurl: whole part is the
+// pattern (1 diamond, 2 spiral, 3 straight, 4 diagonal), fraction is the knurl pitch in cm (0 = default)
 float lGroove(out float depth) {
   float th = atan(vLPos.z, vLPos.y), rr = length(vLPos.yz), g = 0.0;
   depth = 0.0;
@@ -69,16 +70,21 @@ float lGroove(out float depth) {
     g = abs(fract(ph) - 0.5) * 2.0;
     depth = vThread * LATHE_THREAD;
     g = mix(0.5, g, lfade(vLPos.x, vThread));
-  } else if (vKnurl > 1.5) {
+  } else if (vKnurl > 1.5 && vKnurl < 2.5) {
     float ph = vLPos.x / LATHE_SPIRAL + th * 8.0 / 6.2831853;
     g = abs(fract(ph) - 0.5) * 2.0;
     depth = LATHE_KDEPTH;
   } else if (vKnurl > 0.5) {
-    float n = max(1.0, floor(6.2831853 * rr / LATHE_KNURL + 0.5));
-    float a = vLPos.x / LATHE_KNURL, b = th * n / 6.2831853;
-    g = max(abs(fract(a + b) - 0.5), abs(fract(a - b) - 0.5)) * 2.0;
-    depth = LATHE_KDEPTH;
-    g = mix(0.6, g, lfade(vLPos.x, LATHE_KNURL * 0.6));
+    float pattern = floor(vKnurl + 0.005);
+    float pitch = vKnurl - pattern;
+    pitch = (pitch > 0.005 ? pitch : LATHE_KNURL) * LATHE_KSCALE;
+    float n = max(1.0, floor(6.2831853 * rr / pitch + 0.5));
+    float a = vLPos.x / pitch, b = th * n / 6.2831853;
+    if (pattern > 3.5) g = abs(fract(a + b) - 0.5) * 2.0;       // diagonal
+    else if (pattern > 2.5) g = abs(fract(b) - 0.5) * 2.0;      // straight, along the axis
+    else g = max(abs(fract(a + b) - 0.5), abs(fract(a - b) - 0.5)) * 2.0;
+    depth = LATHE_KDEPTH * sqrt(pitch / (LATHE_KNURL * LATHE_KSCALE));
+    g = mix(0.6, g, lfade(vLPos.x, pitch * 0.6));
   }
   return g;
 }
@@ -331,6 +337,7 @@ export function createMaterialsKit(config) {
       LATHE_HARMONICS: live.harmonics.length,
       LATHE_KNURL: glslFloat(shader.knurlPitch),
       LATHE_KDEPTH: glslFloat(shader.knurlDepth),
+      LATHE_KSCALE: glslFloat(shader.knurlDisplayScale ?? 1),
       LATHE_THREAD: glslFloat(shader.threadDepthRatio),
       LATHE_SPIRAL: glslFloat(shader.spiralPitch)
     };

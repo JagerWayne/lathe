@@ -163,7 +163,7 @@ function applyCutting(x0, z0, x1, z1, opts) {
 }
 
 /** Sandpaper smooths the surface; knurl and spiral wheels press a texture into it. */
-function applySurface(x, z, profile, dt, kind) {
+function applySurface(x, z, profile, dt, kind, code = 2) {
   const spacing = getSliceSpacing();
   const grit = sanding.grits.find((g) => g.id === state.grit) ?? sanding.grits[0];
   const rpmFactor = Math.min(rates.maxRpmFactor, Math.abs(state.currentRPM) / rates.referenceRpm);
@@ -183,7 +183,7 @@ function applySurface(x, z, profile, dt, kind) {
     } else {
       if (z > r + 0.02 || r - z > knurlCfg.maxPressCm) return;
       beginEdit();
-      knurl[i] = kind === 'spiral' ? 2 : 1;
+      knurl[i] = code;
     }
     touched = true;
     lastContact = { i, r: profileRadii[i] };
@@ -259,7 +259,7 @@ export function updateCutting(dt) {
     const from = prevMounted || now;
     if (spinning) {
       if (tool.knurl) {
-        applySurface(now.x, now.z, tool.profile, dt, 'knurl');
+        applySurface(now.x, now.z, tool.profile, dt, 'knurl', tool.size ?? 1);
       } else {
         applyCutting(from.x, from.z, now.x, now.z, {
           profile: tool.profile, internal: tool.internal, maxStep: tool.maxStep, finish: tool.finish, dt,

@@ -365,6 +365,7 @@
     "clearAlpha": [0.22, 0.94],
     "knurlPitch": 0.2,
     "knurlDepth": 0.03,
+    "knurlDisplayScale": 2,
     "threadDepthRatio": 0.6,
     "spiralPitch": 0.6
   },

@@ -12,12 +12,15 @@ import { history } from './sim/history.js';
 import { currentScore } from './project/blueprint.js';
 import { stlBuffer, projectText } from './project/files.js';
 import './ui/sheet.js';
-import './ui/fullscreen.js';
+import { splashActive, updateSplash } from './ui/splash.js';
 import './ui/cut-part.js';
+import './ui/sidebar.js';
+import './ui/tool-picker.js';
 import { applyPreset, refitOnResize } from './scene/fit.js';
 import { initPanels } from './ui/panels.js';
 import { updateScore, loadProjectText } from './ui/project.js';
 import { updateHud } from './ui/hud.js';
+import { updateFlywheels } from './ui/flywheels.js';
 import { renderPiP } from './ui/pip.js';
 import { updateMeasure, measureAt } from './input/measure.js';
 import './input/handwheels.js';
@@ -75,16 +78,18 @@ function animate(now) {
     fallbackLast = now;
   }
 
-  controls.update();
+  if (splashActive) updateSplash(dt);
+  else controls.update();
   updateMachineTransforms(dt);
 
   renderer.setScissorTest(false);
   renderer.setViewport(0, 0, window.innerWidth, window.innerHeight);
   renderer.clear();
   renderer.render(scene, camera);
-  renderPiP();
+  if (!splashActive) renderPiP();
 
   updateHud();
+  updateFlywheels();
   updateSound();
   if (frame++ % 20 === 0) {
     updateScore();

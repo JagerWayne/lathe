@@ -10,7 +10,8 @@ const FILES = {
   tools: ['materials', 'mountedTools', 'manualTools', 'tailstockTools', 'workholding'],
   materials: ['materials', 'shader', 'blankShapes', 'chips', 'physics'],
   audio: ['materials', 'motor', 'cutting', 'clank'],
-  blueprints: ['toleranceMm', 'blueprints']
+  blueprints: ['toleranceMm', 'blueprints'],
+  version: ['version']
 };
 
 /** Full-page message for anything that stops the app from starting. */

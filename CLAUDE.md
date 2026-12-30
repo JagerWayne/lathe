@@ -1,0 +1,3 @@
+# Lathe Sim
+
+- Each new release pushed to `main` (the live page) raises `version` in `config/version.json`: 0.1, 0.2, 0.3 ...
