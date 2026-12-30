@@ -23,8 +23,8 @@ All paths are relative, so it also works on GitHub Pages under `/lathe/`.
 - **Tools tab:** quick-change tools, or hand turning with a tool rest, gouges,
   chisels and sandpaper grits.
 - **G-code tab:** run lathe programs (see below).
-- **Project tab:** blueprint challenges with a score, save/load, STL export.
-- **Floating buttons:** undo, redo, Measure (caliper: tap the workpiece), sound, Help.
+- **Project tab:** blueprint challenges with a score, save/load (the file keeps the part, the G-code program and the tool table), **Parts** (pieces cut off in this visit, kept until the app closes, each can be saved again), **Photo** (a picture of the 3D view, shared or saved), and **Export file** as STL or 3MF (mm).
+- **Floating buttons:** Undo cut and Redo cut (the part), Measure (caliper: tap the workpiece), sound, Help. In the G-code tab, Undo typing and Redo typing.
 - **First visit:** a few tips open once. **Help** shows them again, and starts
   **Make your first part**, a checklist that ticks itself as you work: spindle on,
   move the tool, cut 2 mm off the diameter over 20 mm, back the tool out, spindle
