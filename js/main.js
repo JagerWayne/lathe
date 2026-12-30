@@ -5,7 +5,7 @@ import { state, stock, dro } from './state.js';
 import { renderer, scene, camera, controls } from './scene/renderer.js';
 import './machine/frame.js';
 import { buildWorkpieceMesh, workpieceMesh, markWorkpieceDirty, flushWorkpieceGeometry } from './workpiece/mesh.js';
-import { profileRadii, innerRadii, roughness, knurl, thread } from './workpiece/profile.js';
+import { profileRadii, innerRadii, roughness, knurl, thread, gapLo, gapHi } from './workpiece/profile.js';
 import { getCollision, readPose, backOff } from './sim/collision.js';
 import { updateMachineTransforms } from './sim/update.js';
 import { history } from './sim/history.js';
@@ -44,7 +44,7 @@ events.halted = () => {
 // Handle for tests, debugging and add-ons
 window.latheSim = {
   config: CONFIG, state, stock, dro, camera, controls, scene, renderer, history,
-  profileRadii, innerRadii, roughness, knurl, thread,
+  profileRadii, innerRadii, roughness, knurl, thread, gapLo, gapHi,
   get workpieceMesh() { return workpieceMesh; },
   markWorkpieceDirty, flushWorkpieceGeometry,
   getCollision, readPose, backOff, currentScore, stlBuffer, projectText, loadProjectText, measureAt

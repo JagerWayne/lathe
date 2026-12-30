@@ -6,6 +6,16 @@ import { makeProfile } from '../modules/hardware.js';
 
 const { tools } = CONFIG;
 const cache = new Map();
+const SHANK_MM = 200;                            // how far a swivelled tool's body is taken to run
+
+/**
+ * Body of a swivelled tool before turning: everything above the front cutting edge
+ * across the tool width, running back along the tool axis.
+ */
+function solidOutline({ outline, profile }) {
+  const xs = [...new Set(outline.map((p) => p[0]))].sort((a, b) => a - b);
+  return [...xs.map((x) => [x, profile.edgeOffset(x)]), [profile.xMax, SHANK_MM], [profile.xMin, SHANK_MM]];
+}
 
 export function toolDefinition(key) {
   const k = tools.mountedToolAliases?.[key] ?? key;
@@ -47,6 +57,11 @@ export function getMountedToolSpec() {
       outline = turned.map(([x, z]) => [x, z + shiftMm]);
       // Width keeps the value of the unturned cutting edge (load and readouts)
       profile = makeProfile(outline, { internal, knurl: !!def.knurl, widthMm: shape.profile.widthMm });
+      if (!internal && !def.knurl) {
+        // Upper side of the body, so it can reach in under the skin (undercuts)
+        const solid = solidOutline(shape).map(turn).map(([x, z]) => [x, z + shiftMm]);
+        profile.upperOffset = makeProfile(solid, { internal: true }).edgeOffset;   // highest Z at dx
+      }
     }
     const body = hardware.getMountedToolBody(key, { size, setback: CONFIG.machine.carriage.toolpostSetback });
     const boxes = body.boxes.map(([x0, x1, z0, z1]) =>
@@ -97,7 +112,11 @@ export function getChiselSpec() {
   return chiselCache.get(id);
 }
 
-/** Calls fn(i, radius) for each slice under an external profile whose tip is at (localX, tipR). */
+/**
+ * Calls fn(i, radius, upper) for each slice under an external profile whose tip is at
+ * (localX, tipR). `upper` is where the tool body ends above the edge (Infinity: it
+ * reaches the outside).
+ */
 export function forEachToolSlice(profile, localX, tipR, spacing, first, last, fn) {
   const lo = Math.max(first, Math.ceil((localX + profile.xMin / 10) / spacing - 1e-6));
   const hi = Math.min(last, Math.floor((localX + profile.xMax / 10) / spacing + 1e-6));
@@ -105,7 +124,9 @@ export function forEachToolSlice(profile, localX, tipR, spacing, first, last, fn
   const visit = (i) => {
     const dx = Math.min(profile.xMax, Math.max(profile.xMin, (i * spacing - localX) * 10));
     const off = profile.edgeOffset(dx);
-    if (Number.isFinite(off)) fn(i, tipR + off / 10);
+    if (!Number.isFinite(off)) return;
+    const top = profile.upperOffset?.(dx) ?? Infinity;
+    fn(i, tipR + off / 10, Number.isFinite(top) ? tipR + top / 10 : Infinity);
   };
   for (let i = lo; i <= hi; i++) visit(i);
   if ((near < lo || near > hi) && near >= first && near <= last) visit(near);

@@ -4,7 +4,7 @@ import { CONFIG } from '../config.js';
 import { CHUCK_FACE_X, SPINDLE_Y } from '../constants.js';
 import { state } from '../state.js';
 import { scene } from '../scene/renderer.js';
-import { createPieceMesh } from './mesh.js';
+import { createPieceMesh, disposeMeshGeometry } from './mesh.js';
 import { profileRadii, getSliceSpacing } from './profile.js';
 import { stlBuffer } from '../project/files.js';
 import { events } from '../events.js';
@@ -35,7 +35,7 @@ export function removePiece(p) {
   if (k < 0) return;
   pieces.splice(k, 1);
   scene.remove(p.pivot);
-  p.pivot.children[0].geometry.dispose();
+  disposeMeshGeometry(p.pivot.children[0]);
 }
 
 export function clearPieces() {

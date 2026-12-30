@@ -5,7 +5,7 @@
 // work each keep their own set and positions. Settings: config/ui.json "widgets".
 import { CONFIG } from '../config.js';
 import { state, dro } from '../state.js';
-import { nudge, setRpm } from './panels.js';
+import { nudge, setRpm, moveAlong, toolAxis } from './panels.js';
 import { stopFeed } from '../sim/feed.js';
 import { notify } from './toast.js';
 import { openDialog } from './widget-dialog.js';
@@ -367,6 +367,22 @@ createDial('w-diameter', {
     { label: 'Radius R', on: !dro.diameterMode, press: () => { if (dro.diameterMode) $('btn-dro-mode').click(); } },
     { label: 'Zero X here', press: press('btn-zero-x'), close: true }
   ] }]
+});
+
+// Distance along the tool from the zero point, positive into the work
+let alongZero = null;
+const zeroAlong = () => { alongZero = [state.carriageX, state.carriageZ]; };
+createDial('w-along', {
+  vertical: true, steps: cfg.stepsMm, start: cfg.defaultStepMm,
+  name: () => 'Tool', format: (n) => n.toFixed(2),
+  read: () => {
+    if (!alongZero) zeroAlong();
+    const [x, z] = toolAxis();
+    const mm = ((state.carriageX - alongZero[0]) * x + (state.carriageZ - alongZero[1]) * z) * 10;
+    return Math.round(mm * 1000) / 1000 || 0;                  // no "-0.00"
+  },
+  turn: (clicks, mm) => moveAlong((clicks * mm) / 10),
+  more: () => [{ title: 'Readout', items: [{ label: 'Zero here', press: zeroAlong, close: true }] }]
 });
 
 const swivelSlider = $('rng-compound');

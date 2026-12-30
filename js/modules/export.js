@@ -5,7 +5,11 @@ const EXPORT_SOLID_EPS = 1e-3;      // cm; walls/radii thinner than this count a
 const PROJECT_APP_ID = 'lathe-simulator';
 const PROJECT_VERSION = 1;
 // Safety limits for untrusted project files (not user preferences).
-const PROJECT_EXTRAS = ['rough', 'heat', 'knurl', 'thread', 'threadIn'];
+// Undercut ring gaps (see workpiece/profile.js); all-zero arrays are left out of files.
+const GAP_SLOTS = 3;
+const GAP_LO = Array.from({ length: GAP_SLOTS }, (_, k) => `gapLo${k}`);
+const GAP_HI = Array.from({ length: GAP_SLOTS }, (_, k) => `gapHi${k}`);
+const PROJECT_EXTRAS = ['rough', 'heat', 'knurl', 'thread', 'threadIn', ...GAP_LO, ...GAP_HI];
 const PROJECT_MAX_CHARS = 2000000;
 const PROJECT_MAX_SLICES = 4096;
 const PROJECT_MAX_RADIUS = 50;      // cm
@@ -68,8 +72,101 @@ function exportSolidRuns(outer, inner, L) {
   return runs;
 }
 
-/** Binary STL (millimetres), revolved about +X, outward normals. */
-export function buildSTL(outer, inner, L, radialSegments = 48, maxOuterRadius = null) {
+const EXPORT_MIN_STEP = 2e-4;       // cm; radii closer than this are one ring
+const EXPORT_CLIP_SKIN = 2e-3;      // cm; skin kept where an undercut meets a flat
+
+/* Solid radial ranges of each slice, centre outwards, for a profile with undercuts. */
+function exportIntervals(outer, inner, gaps) {
+  const out = [];
+  for (let i = 0; i < outer.length; i++) {
+    const o = Number.isFinite(outer[i]) && outer[i] > 0 ? outer[i] : 0;
+    let lo = inner && inner[i] > EXPORT_SOLID_EPS ? inner[i] : 0;
+    const list = [];
+    const add = (a, b) => { if (b - a > EXPORT_SOLID_EPS) list.push([a, b]); };
+    for (let k = 0; k < gaps.hi.length && gaps.hi[k][i] > 0; k++) {
+      add(lo, Math.min(o, gaps.lo[k][i]));
+      lo = Math.max(lo, gaps.hi[k][i]);
+    }
+    add(lo, o);
+    out.push(list);
+  }
+  return out;
+}
+
+/* Surfaces of a profile with undercuts. Between two slices, ranges that overlap
+   radially join into one piece with a bottom and a top band. At each slice plane
+   a face closes whatever is solid on one side only. */
+function exportUndercutSurfaces(slices, L, { ring, band }) {
+  const n = slices.length;
+  const dx = L / (n - 1);
+  const left = slices.map(() => []);    // pieces arriving at slice i: {lo, hi}
+  const right = slices.map(() => []);   // pieces leaving slice i
+  const pieces = [];
+  for (let i = 0; i + 1 < n; i++) {
+    const a = slices[i], b = slices[i + 1];
+    let p = 0, q = 0;
+    let piece = null;
+    while (p < a.length && q < b.length) {
+      if (Math.min(a[p][1], b[q][1]) - Math.max(a[p][0], b[q][0]) > EXPORT_SOLID_EPS) {
+        // ranges are visited in order, so a shared range continues the same piece
+        if (piece && (piece.p === p || piece.q === q)) {
+          piece.from.hi = a[p][1];
+          piece.to.hi = b[q][1];
+        } else {
+          piece = { i, from: { lo: a[p][0], hi: a[p][1] }, to: { lo: b[q][0], hi: b[q][1] } };
+          right[i].push(piece.from);
+          left[i + 1].push(piece.to);
+          pieces.push(piece);
+        }
+        piece.p = p;
+        piece.q = q;
+      }
+      if (a[p][1] < b[q][1]) p++;
+      else q++;
+    }
+  }
+
+  for (let i = 0; i < n; i++) {
+    // Pieces that would only touch along a circle are pulled apart.
+    for (const l of left[i]) {
+      for (const r of right[i]) {
+        if (Math.abs(l.hi - r.lo) < EXPORT_MIN_STEP) r.lo = l.hi + EXPORT_MIN_STEP;
+        else if (Math.abs(r.hi - l.lo) < EXPORT_MIN_STEP) l.lo = r.hi + EXPORT_MIN_STEP;
+      }
+    }
+    // Nearly equal radii become exactly equal.
+    const ends = [];
+    for (const s of [...left[i], ...right[i]]) ends.push([s, 'lo'], [s, 'hi']);
+    ends.sort((u, v) => u[0][u[1]] - v[0][v[1]]);
+    const cuts = [];
+    for (const [s, key] of ends) {
+      if (!cuts.length || s[key] - cuts[cuts.length - 1] >= EXPORT_MIN_STEP) cuts.push(s[key]);
+      s[key] = cuts[cuts.length - 1];
+    }
+  }
+
+  const x = (i) => (i === n - 1 ? L : i * dx);
+  for (const { i, from, to } of pieces) {
+    band(ring(x(i), from.hi), ring(x(i + 1), to.hi));
+    if (from.lo > 0 || to.lo > 0) band(ring(x(i + 1), to.lo), ring(x(i), from.lo));
+  }
+  for (let i = 0; i < n; i++) {
+    const cuts = [...new Set([...left[i], ...right[i]].flatMap((s) => [s.lo, s.hi]))].sort((u, v) => u - v);
+    for (let c = 0; c + 1 < cuts.length; c++) {
+      const mid = (cuts[c] + cuts[c + 1]) / 2;
+      const inside = (s) => mid > s.lo && mid < s.hi;
+      const l = left[i].some(inside);
+      if (l === right[i].some(inside)) continue;
+      const lo = ring(x(i), cuts[c]), hi = ring(x(i), cuts[c + 1]);
+      if (l) band(hi, lo);
+      else band(lo, hi);
+    }
+  }
+}
+
+/** Binary STL (millimetres), revolved about +X, outward normals.
+    gaps: optional {lo: [array per slot], hi: [...]} undercut radii per slice. */
+export function buildSTL(outer, inner, L, radialSegments = 48, maxOuterRadius = null, gaps = null) {
   if (!outer || outer.length < 2) throw new Error('buildSTL: need at least 2 slices');
   if (inner && inner.length !== outer.length) throw new Error('buildSTL: outer/inner length mismatch');
   if (!(L > 0) || !Number.isFinite(L)) throw new Error('buildSTL: length must be > 0');
@@ -111,7 +208,26 @@ export function buildSTL(outer, inner, L, radialSegments = 48, maxOuterRadius = 
     }
   };
 
-  for (const run of exportSolidRuns(outer, inner, L)) {
+  const undercut = !!gaps && gaps.hi.some((a) => a.some((v) => v > 0));
+  if (undercut) {
+    const top = outer.reduce((m, r) => Math.max(m, r), 0);
+    // Every radius is clipped to flats and bark, keeping their order so walls never merge.
+    const clipped = (x, r) => {
+      const X = Math.fround(x * 10);
+      if (r === 0) return new Array(segs).fill([X, 0, 0]);
+      return Array.from({ length: segs }, (_, j) => {
+        let rj = r;
+        if (maxOuterRadius) {
+          const knee = maxOuterRadius(x, (j / segs) * Math.PI * 2) - EXPORT_CLIP_SKIN;
+          if (r > knee && top > knee) rj = knee + EXPORT_CLIP_SKIN * Math.min(1, (r - knee) / (top - knee));
+        }
+        return [X, Math.fround(cos[j] * rj * 10), Math.fround(sin[j] * rj * 10)];
+      });
+    };
+    exportUndercutSurfaces(exportIntervals(outer, inner, gaps), L, { ring: clipped, band });
+  }
+
+  for (const run of undercut ? [] : exportSolidRuns(outer, inner, L)) {
     const outerRings = run.map((s) => ring(s.x, s.ro, true));
     const innerRings = run.map((s, i) => (s.tip ? outerRings[i] : ring(s.xi, s.ri)));
     const last = run.length - 1;
@@ -177,6 +293,32 @@ function projectLength(v, name) {
   return v;
 }
 
+// Keeps only well formed gaps (ascending, inside the outer radius), packed into the first slots.
+function projectGaps(out) {
+  const zero = new Float32Array(out.outer.length);
+  const lo = GAP_LO.map((key) => out[key] ?? zero), hi = GAP_HI.map((key) => out[key] ?? zero);
+  const fixedLo = GAP_LO.map(() => new Float32Array(zero.length));
+  const fixedHi = GAP_HI.map(() => new Float32Array(zero.length));
+  for (let i = 0; i < zero.length; i++) {
+    let used = 0;
+    let floor = out.inner[i];
+    for (let k = 0; k < GAP_SLOTS; k++) {
+      if (!(hi[k][i] > lo[k][i] && lo[k][i] >= floor && hi[k][i] <= out.outer[i])) continue;
+      fixedLo[used][i] = lo[k][i];
+      fixedHi[used][i] = hi[k][i];
+      floor = hi[k][i];
+      used++;
+    }
+  }
+  for (let k = 0; k < GAP_SLOTS; k++) {
+    delete out[GAP_LO[k]];
+    delete out[GAP_HI[k]];
+    if (!fixedHi[k].some((v) => v > 0)) continue;
+    out[GAP_LO[k]] = fixedLo[k];
+    out[GAP_HI[k]] = fixedHi[k];
+  }
+}
+
 // Whitelisted fields only; anything else in the input is dropped.
 function projectFields(src) {
   if (!src || typeof src !== 'object' || Array.isArray(src)) {
@@ -195,6 +337,7 @@ function projectFields(src) {
     out[key] = projectProfile(src[key], key);
     if (out[key].length !== outer.length) throw new Error(`Invalid project: ${key} length mismatch`);
   }
+  projectGaps(out);
   for (const key of ['stockDia', 'stockLen']) {
     if (src[key] !== undefined && src[key] !== null) out[key] = projectLength(src[key], key);
   }

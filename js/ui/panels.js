@@ -14,7 +14,7 @@ import { rebuildChisel } from '../machine/chisel.js';
 import { controlPanel } from '../machine/extras.js';
 import { buildWorkpieceMesh, setStockMaterial, markWorkpieceDirty, flushWorkpieceGeometry } from '../workpiece/mesh.js';
 import { clearPieces } from '../workpiece/offcuts.js';
-import { toolDefinition, selectedSize } from '../sim/tools.js';
+import { toolDefinition, selectedSize, getMountedToolSpec } from '../sim/tools.js';
 import {
   readPose, resolvePose, teleportTo, enforceCollisions, clearCollisionToast, backOff, setCompoundAngle, retractClear
 } from '../sim/collision.js';
@@ -267,7 +267,11 @@ on('rng-rest', () => {
 
 // ---- Carriage, cross-slide & tailstock ----------------------------------------
 export function requestPose(key, value) {
-  state[key] = value;
+  requestPoses({ [key]: value });
+}
+/** Several axes in one move, so the collision walk goes straight from here to there. */
+function requestPoses(pose) {
+  Object.assign(state, pose);
   if (!enforceCollisions()) syncSlidersToState();
   else stopFeed();
 }
@@ -276,6 +280,32 @@ export function nudge(key, delta) {
     tailstockSlide: travel.tailstockSlide, quillExt: travel.quill }[key];
   requestPose(key, THREE.MathUtils.clamp(state[key] + delta, range.min, range.max));
 }
+/** Unit vector [carriageX, carriageZ] of "into the work" along the mounted tool's own axis. */
+export function toolAxis() {
+  const a = THREE.MathUtils.degToRad(getMountedToolSpec().angle);   // 0 for boring bars
+  return [-Math.sin(a), -Math.cos(a)];
+}
+
+/** Moves along the tool: cm > 0 goes in. Travel limits shorten both axes alike. */
+export function moveAlong(cm) {
+  if (state.carvingMode !== 'mounted') return;
+  const axis = toolAxis();
+  const keys = ['carriageX', 'carriageZ'];
+  const ranges = [travel.carriageZ, travel.crossSlideRadius];
+  const uses = axis.map((u) => Math.abs(u) > 1e-6);
+  if (uses[0] && state.threading.engaged) return notify('Disengage the half-nut first');
+  if (state.feed.dir && uses[state.feed.axis === 'z' ? 0 : 1]) stopFeed('Feed stopped');
+  let far = Math.abs(cm);
+  keys.forEach((key, i) => {
+    if (!uses[i]) return;
+    const u = axis[i] * Math.sign(cm);
+    far = Math.min(far, Math.max(0, ((u > 0 ? ranges[i].max : ranges[i].min) - state[key]) / u));
+  });
+  if (!far) return;
+  requestPoses(Object.fromEntries(keys.map((key, i) => [key,
+    uses[i] ? THREE.MathUtils.clamp(state[key] + axis[i] * Math.sign(cm) * far, ranges[i].min, ranges[i].max) : state[key]])));
+}
+
 for (const [id, key] of [['rng-carriage', 'carriageX'], ['rng-cross', 'carriageZ'], ['rng-ts-x', 'tailstockSlide'], ['rng-quill', 'quillExt']]) {
   on(id, () => requestPose(key, Number($(id).value)), 'input');
 }
@@ -289,6 +319,25 @@ export function jog(axis, dir, micro = microStep) {
 }
 for (const btn of document.querySelectorAll('.step-btn')) {
   btn.addEventListener('click', () => jog(btn.dataset.jog, Number(btn.dataset.dir)));
+}
+// Held down, these keep stepping along the tool
+for (const btn of document.querySelectorAll('[data-along]')) {
+  const step = () => moveAlong((Number(btn.dataset.along) * (microStep ? ui.microStepMm : ui.jogStepMm)) / 10);
+  let timer = null;
+  const release = () => { clearTimeout(timer); timer = null; };
+  const repeat = (wait) => {
+    timer = setTimeout(() => { step(); repeat(ui.holdRepeatMs); }, wait);
+  };
+  btn.addEventListener('pointerdown', (e) => {
+    if (e.button) return;
+    btn.setPointerCapture(e.pointerId);
+    release();
+    step();
+    repeat(ui.widgets.longPressMs);
+  });
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture', 'blur']) btn.addEventListener(type, release);
+  btn.addEventListener('contextmenu', (e) => e.preventDefault());
+  btn.addEventListener('click', (e) => { if (!e.detail) step(); });   // keyboard
 }
 on('btn-step', () => {
   microStep = !microStep;

@@ -5,7 +5,7 @@ import { CHUCK_FACE_X, SPINDLE_Y } from '../constants.js';
 import { state, stock } from '../state.js';
 import { createBlueprints, score } from '../modules/blueprints.js';
 import { scene } from '../scene/renderer.js';
-import { profileRadii, innerRadii, getSliceSpacing } from '../workpiece/profile.js';
+import { profileRadii, innerRadii, solidIntervals, hasGaps, getSliceSpacing } from '../workpiece/profile.js';
 
 const config = CONFIG.blueprints;
 export const blueprints = createBlueprints(config);
@@ -65,8 +65,17 @@ export function currentScore() {
   if (!activeBlueprint) return null;
   const sp = getSliceSpacing();
   const i0 = Math.min(stock.end - 1, Math.round(allowance / sp));
-  return score(profileRadii.subarray(i0, stock.end + 1), innerRadii.subarray(i0, stock.end + 1),
-    stock.len - i0 * sp, activeBlueprint);
+  const outer = profileRadii.slice(i0, stock.end + 1);
+  // An undercut counts against the outer radius: its width adds to the error.
+  for (let i = i0; i <= stock.end; i++) {
+    if (!hasGaps(i)) continue;
+    const solid = solidIntervals(i);
+    let missing = 0;
+    for (let k = 1; k < solid.length; k++) missing += solid[k][0] - solid[k - 1][1];
+    const x = Math.min((i - i0) * sp, activeBlueprint.lengthCm);
+    outer[i - i0] += outer[i - i0] >= activeBlueprint.outer(x) ? missing : -missing;
+  }
+  return score(outer, innerRadii.subarray(i0, stock.end + 1), stock.len - i0 * sp, activeBlueprint);
 }
 
 /** Draws the target outline on the PiP overlay. */

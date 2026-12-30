@@ -4,7 +4,8 @@ import { CONFIG } from '../config.js';
 import { SLICES, MIN_CUT_RPM, CHUCK_FACE_X, SPINDLE_Y } from '../constants.js';
 import { state, stock, getToolWorldX } from '../state.js';
 import {
-  profileRadii, innerRadii, roughness, heat, knurl, thread, threadIn, getSliceSpacing, truncateAt, blankLimit
+  profileRadii, innerRadii, roughness, heat, knurl, thread, threadIn, getSliceSpacing, truncateAt, blankLimit,
+  solidIntervals, removeRange, normalizeSlice, dropLooseRings
 } from '../workpiece/profile.js';
 import { markWorkpieceDirty } from '../workpiece/mesh.js';
 import { dropPiece } from '../workpiece/offcuts.js';
@@ -22,7 +23,9 @@ const { parting } = CONFIG.machine;
 const EPS = 0.0008;
 
 // ---- Swept-path bookkeeping -------------------------------------------------
-const sweepTarget = new Float32Array(SLICES);
+const sweepTarget = new Float32Array(SLICES);   // lowest radius the edge reached
+const sweepUpper = new Float32Array(SLICES);    // highest radius the tool body reached
+const pendingUpper = new Float32Array(SLICES);  // the same, while the depth limit still lags behind
 let prevMounted = null;                         // tool tip last frame
 let prevManual = null;
 let manualStrokePending = false;
@@ -32,6 +35,15 @@ let lastContact = null;                         // { i, r } of this frame's deep
 export function resetCutSweep() {
   prevMounted = null;
   prevManual = null;
+  pendingUpper.fill(0);
+}
+
+/** Outside of the highest material below `upper` (-1 if there is none). */
+function topBelow(i, upper) {
+  if (upper >= profileRadii[i] - 0.002) return profileRadii[i];
+  let top = -1;
+  for (const [a, b] of solidIntervals(i)) if (a < upper) top = Math.min(b, upper);
+  return top;
 }
 
 /** Slices under the workholding cannot be reached. */
@@ -99,14 +111,16 @@ function applyCutting(x0, z0, x1, z1, opts) {
   const steps = Math.min(3000, Math.max(1, Math.ceil(Math.max(Math.abs(x1 - x0), Math.abs(z1 - z0)) / spacing)));
   const first = firstFree();
   sweepTarget.fill(internal ? -Infinity : Infinity);
+  sweepUpper.fill(-Infinity);
   let lo = SLICES;
   let hi = -1;
   for (let n = 0; n <= steps; n++) {
     const t = n / steps;
     const localX = x0 + (x1 - x0) * t - CHUCK_FACE_X;
     const tipR = z0 + (z1 - z0) * t;
-    forEachToolSlice(profile, localX, tipR, spacing, first, stock.end, (i, r) => {
+    forEachToolSlice(profile, localX, tipR, spacing, first, stock.end, (i, r, upper) => {
       if (internal ? r > sweepTarget[i] : r < sweepTarget[i]) sweepTarget[i] = r;
+      if (upper > sweepUpper[i]) sweepUpper[i] = upper;
       if (i < lo) lo = i;
       if (i > hi) hi = i;
     });
@@ -122,31 +136,49 @@ function applyCutting(x0, z0, x1, z1, opts) {
     const target = sweepTarget[i];
     if (!Number.isFinite(target)) continue;
     const arr = internal ? innerRadii : profileRadii;
+    // A swivelled tool may only reach part way out: what is above it stays as a lip
+    let upper = internal ? Infinity : sweepUpper[i];
+    if (pendingUpper[i] > target) upper = Math.max(upper, pendingUpper[i]);
+    pendingUpper[i] = 0;
+    const from = internal ? arr[i] : topBelow(i, upper);
+    const under = !internal && from < profileRadii[i];
     let want = internal ? Math.min(target, profileRadii[i] - parting.minBoreWall) : Math.max(0, target);
     // Only the part of a flat/bark blank that reaches this radius is really cut
     // A bar whose tip is outside the work is not in the bore at all
     if (internal && (innerRadii[i] <= 0 || target >= profileRadii[i])) continue;
-    if (internal ? want <= arr[i] + EPS : want >= arr[i] - EPS) continue;
+    if (internal ? want <= from + EPS : want >= from - EPS) continue;
     if (state.chatter > chatterCfg.threshold) {
       const wave = 1 + Math.sin((i * spacing * Math.PI * 2) / chatterCfg.wavelengthCm);
       want += (internal ? -1 : 1) * wave * chatterCfg.rippleCm * state.chatter;
     }
-    const depth = Math.abs(arr[i] - want);
+    const depth = Math.abs(from - want);
     if (depth < EPS) continue;
     beginEdit();
     const amount = Math.min(depth, Math.max(stepLimit, EPS));
-    arr[i] += internal ? amount : -amount;
-    if (!internal && arr[i] < parting.severRadius && want <= parting.severRadius) arr[i] = 0;
+    if (amount < depth && Number.isFinite(upper)) pendingUpper[i] = upper;
+    const radius = internal ? from + amount : from - amount;
+    if (under) {
+      removeRange(i, radius, upper);
+      // Nothing left at the centre: the slice is cut through, lip or not
+      if (innerRadii[i] <= 0 && want <= parting.severRadius && radius <= parting.severRadius) profileRadii[i] = 0;
+    } else {
+      arr[i] = radius;
+      if (!internal && arr[i] < parting.severRadius && want <= parting.severRadius) arr[i] = 0;
+    }
+    normalizeSlice(i);
     const depthMm = depth * 10;
+    const cutR = under ? radius : arr[i];
     state.engagement = Math.max(state.engagement, depthMm);
-    roughness[i] = finishFor(opts.finish, arr[i], depthMm, feed);
-    addHeat(i, arr[i], depthMm, dt);
-    knurl[i] = 0;
-    (internal ? threadIn : thread)[i] = opts.thread || 0;
+    roughness[i] = finishFor(opts.finish, cutR, depthMm, feed);
+    addHeat(i, cutR, depthMm, dt);
+    if (!under) {                               // the skin above an undercut keeps its marks
+      knurl[i] = 0;
+      (internal ? threadIn : thread)[i] = opts.thread || 0;
+    }
     markWorkpieceDirty();
     if (amount > removedMax) {
       removedMax = amount;
-      lastContact = { i, r: arr[i] };
+      lastContact = { i, r: cutR };
     }
   }
   state.lastDOC = Math.max(state.lastDOC, removedMax * 10);
@@ -159,7 +191,10 @@ function applyCutting(x0, z0, x1, z1, opts) {
     }
     markWorkpieceDirty();
   }
-  if (!internal && removedMax > 0) severIfThrough(lo, hi);
+  if (removedMax > 0) {
+    const fell = dropLooseRings();
+    if (!internal) severIfThrough(fell ? 0 : lo, fell ? stock.end : hi);
+  }
 }
 
 /** Sandpaper smooths the surface; knurl and spiral wheels press a texture into it. */
@@ -176,6 +211,7 @@ function applySurface(x, z, profile, dt, kind, code = 2) {
       if (i > 0 && i < stock.end && grit.removal > 0) {
         const avg = (profileRadii[i - 1] + r + profileRadii[i + 1]) / 3;
         profileRadii[i] = Math.max(0, r + (avg - r) * 0.5 - grit.removal * rpmFactor * dt * 6);
+        normalizeSlice(i);
       }
       // Coarser than the surface scratches it, finer polishes toward the grit
       roughness[i] += (grit.finish - roughness[i]) * Math.min(1, dt * 3 * rpmFactor);
@@ -224,12 +260,14 @@ function updateDrilling() {
     beginEdit();
     cut = Math.max(cut, r - innerRadii[i]);
     innerRadii[i] = r;
+    normalizeSlice(i);
     roughness[i] = Math.max(roughness[i], finish.boreRoughness);
     threadIn[i] = 0;
     lastContact = { i, r };
     markWorkpieceDirty();
   }
   if (cut > 0) {
+    dropLooseRings();
     state.engagement = Math.max(state.engagement, Math.min(cut * 10, drill.diaMm / 2));
     state.lastDOC = Math.max(state.lastDOC, cut * 10);
   }

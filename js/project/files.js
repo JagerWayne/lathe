@@ -4,7 +4,7 @@ import { state, stock } from '../state.js';
 import { buildSTL, serializeProject, parseProject } from '../modules/export.js';
 import {
   profileRadii, innerRadii, roughness, heat, knurl, thread, threadIn,
-  blankLimit, getSliceSpacing, loadProfile
+  gapLo, gapHi, normalizeSlice, blankLimit, getSliceSpacing, loadProfile
 } from '../workpiece/profile.js';
 
 function download(data, name, type) {
@@ -28,14 +28,19 @@ export function stlBuffer(i0 = 0, i1 = stock.end) {
   const segs = shape.sides ? shape.sides * Math.max(2, Math.round(CONFIG.ui.stlRadialSegments / shape.sides))
     : CONFIG.ui.stlRadialSegments;
   return buildSTL(profileRadii.subarray(i0, i1 + 1), innerRadii.subarray(i0, i1 + 1),
-    (i1 - i0) * getSliceSpacing(), segs, clip);
+    (i1 - i0) * getSliceSpacing(), segs, clip,
+    { lo: gapLo.map((a) => a.subarray(i0, i1 + 1)), hi: gapHi.map((a) => a.subarray(i0, i1 + 1)) });
 }
 
 export const downloadStl = (buffer, name) => download(buffer, name, 'model/stl');
 export const exportStl = () => downloadStl(stlBuffer(), 'lathe-part.stl');
 
 export function projectText() {
+  const gaps = {};
+  gapLo.forEach((a, k) => { gaps[`gapLo${k}`] = used(a); });
+  gapHi.forEach((a, k) => { gaps[`gapHi${k}`] = used(a); });
   return serializeProject({
+    ...gaps,
     outer: used(profileRadii), inner: used(innerRadii),
     rough: used(roughness), heat: used(heat), knurl: used(knurl), thread: used(thread), threadIn: used(threadIn),
     length: stock.len, stockDia: stock.dia, stockLen: stock.len,
@@ -57,5 +62,6 @@ export function readProject(text) {
   state.stockDia = dia;
   state.stockLen = p.length;
   loadProfile(p, { dia, shape });
+  for (let i = 0; i <= stock.end; i++) normalizeSlice(i);   // resampled radii may have moved past a gap
   return p;
 }

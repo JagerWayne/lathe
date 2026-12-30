@@ -4,7 +4,7 @@ import { CHUCK_FACE_X, SPINDLE_Y } from '../constants.js';
 import { state, stock } from '../state.js';
 import { canvas, camera, scene, pipCam } from '../scene/renderer.js';
 import { workpieceMesh } from '../workpiece/mesh.js';
-import { profileRadii, innerRadii, sliceIndexAt, getSliceSpacing } from '../workpiece/profile.js';
+import { profileRadii, innerRadii, solidIntervals, sliceIndexAt, getSliceSpacing } from '../workpiece/profile.js';
 import { pipFrame } from './carve.js';
 
 const panel = document.getElementById('measure-panel');
@@ -31,6 +31,10 @@ export function updateMeasure() {
   const ri = innerRadii[i];
   let text = `Ø ${(ro * 20).toFixed(2)} mm`;
   if (ri > 0) text += `\nBore Ø ${(ri * 20).toFixed(2)}  Wall ${((ro - ri) * 10).toFixed(2)}`;
+  const solid = solidIntervals(i);
+  for (let k = 1; k < solid.length; k++) {   // empty rings under the skin
+    text += `\nUndercut Ø ${(solid[k - 1][1] * 20).toFixed(2)} to ${(solid[k][0] * 20).toFixed(2)}`;
+  }
   text += `\nFrom chuck face ${(x * 10).toFixed(1)}\nFrom right end  ${((stock.len - x) * 10).toFixed(1)}`;
   if (panel.textContent !== text) panel.textContent = text;
   ring.visible = true;

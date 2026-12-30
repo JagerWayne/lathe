@@ -10,7 +10,7 @@ import { events } from '../events.js';
 import { matRed, matYellow, matSteel, matAnodized } from '../scene/surfaces.js';
 import { chuckEnvelope } from '../machine/spindle.js';
 import { getDrill, getTailTipWorldX } from '../machine/tailstock.js';
-import { profileRadii, innerRadii, getSliceSpacing } from '../workpiece/profile.js';
+import { profileRadii, innerRadii, getSliceSpacing, solidIntervals } from '../workpiece/profile.js';
 import { getMountedToolSpec, forEachToolSlice } from './tools.js';
 import { resetCutSweep, drillAllowed } from './cutting.js';
 
@@ -71,11 +71,12 @@ function hitsChuck(leftX, innerR) {
 export function toolOverlapsStock(pose, tolerance) {
   const tool = getMountedToolSpec();
   let hit = false;
-  forEachToolSlice(tool.profile, pose.carriageX, pose.carriageZ, getSliceSpacing(), 0, stock.end, (i, r) => {
-    const over = tool.internal
-      ? Math.min(r, profileRadii[i]) - innerRadii[i]
-      : profileRadii[i] - Math.max(r, innerRadii[i]);
-    if (over > tolerance) hit = true;
+  forEachToolSlice(tool.profile, pose.carriageX, pose.carriageZ, getSliceSpacing(), 0, stock.end, (i, r, upper) => {
+    // Against the solid ranges, so a tool inside an undercut is not "in" the lip above it
+    for (const [a, b] of solidIntervals(i)) {
+      const over = tool.internal ? Math.min(r, b) - a : Math.min(upper, b) - Math.max(r, a);
+      if (over > tolerance) hit = true;
+    }
   });
   return hit;
 }

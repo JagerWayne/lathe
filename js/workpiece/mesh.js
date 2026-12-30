@@ -2,6 +2,8 @@
 // profile. Every segment between two slices owns both of its rings, so a shoulder
 // can have split (crease) normals without rebuilding indices. Square and hex
 // blanks duplicate the ring vertex at each corner so their flats stay flat.
+// Segments touching a slice with undercut gaps are collapsed here and drawn from
+// the solid intervals into a child mesh of strips instead.
 import * as THREE from 'three';
 import { CONFIG } from '../config.js';
 import { SEGMENTS, RADIAL_SEGS, CREASE_COS, CHUCK_FACE_X, SPINDLE_Y } from '../constants.js';
@@ -11,7 +13,7 @@ import { stockMaterial } from '../kit.js';
 import { updateChuckJaws } from '../machine/spindle.js';
 import {
   profileRadii, innerRadii, roughness, heat, knurl, thread, threadIn,
-  getSliceSpacing, blankLimit, newBlank
+  getSliceSpacing, blankLimit, newBlank, hasGaps, solidIntervals
 } from './profile.js';
 
 export let workpieceMesh = null;
@@ -78,8 +80,9 @@ function createGeometry(segments, cols) {
   return geom;
 }
 
-/** Writes slices i0..i1 of the profile into the geometry (spare segments collapse). */
-function writeGeometry(geom, i0, i1) {
+/** Writes slices i0..i1 of the profile into the mesh (spare segments collapse). */
+function writeGeometry(mesh, i0, i1) {
+  const geom = mesh.geometry;
   const { segments, cols } = geom.userData;
   const C = cols.length;
   const A = geom.attributes;
@@ -117,8 +120,9 @@ function writeGeometry(geom, i0, i1) {
       const s = i0 + n;
       for (let e = 0; e < 2; e++) {
         const row = side * sideVerts + (n * 2 + e) * C;
-        if (s >= i1) {                              // beyond the end: degenerate
-          for (let j = 0; j < C; j++) put(row + j, (i1 - 0) * spacing, 0, 0, 1, 0, 0, i1, 2);
+        if (s >= i1 || hasGaps(s) || hasGaps(s + 1)) {  // beyond the end or undercut: degenerate
+          const at = Math.min(s, i1);
+          for (let j = 0; j < C; j++) put(row + j, at * spacing, 0, 0, 1, 0, 0, at, 2);
           continue;
         }
         const i = s + e;
@@ -166,13 +170,170 @@ function writeGeometry(geom, i0, i1) {
     const base = 2 * sideVerts + cap * 2 * C;
     for (let j = 0; j < C; j++) {
       const c = cols[j];
-      const ro = colRadius(i, c);
+      const ro = hasGaps(i) ? 0 : colRadius(i, c);   // gaps: capped per interval
       const ri = Math.min(innerRadii[i], ro);
       put(base + j, x, c.cos * ri, c.sin * ri, nx, 0, 0, i, 2);
       put(base + C + j, x, c.cos * ro, c.sin * ro, nx, 0, 0, i, 2);
     }
   }
 
+  for (const [name] of ATTRS) A[name].needsUpdate = true;
+  writeGaps(mesh, i0, i1, atLimit, round);
+}
+
+/**
+ * The undercut parts as strips between two rings. A ring is { i: slice, r, nx, nr, t }
+ * (t: 0 outer skin, 1 bore, 2 other). A strip [P, Q] faces along Q - P turned
+ * a quarter turn, so swapping the rings turns it over.
+ */
+function gapStrips(i0, i1) {
+  const spacing = getSliceSpacing();
+  const strips = [];
+  const cache = new Map();
+  const solids = (i) => {
+    if (!cache.has(i)) cache.set(i, solidIntervals(i));
+    return cache.get(i);
+  };
+  const overlap = (p, q) => Math.min(p[1], q[1]) - Math.max(p[0], q[0]) > 1e-4;
+
+  const flat = (i, lo, hi, nx) => {                 // annulus in the plane of slice i
+    const inner = { i, r: lo, nx, nr: 0, t: 2 };
+    const outer = { i, r: hi, nx, nr: 0, t: 2 };
+    strips.push(nx < 0 ? [inner, outer] : [outer, inner]);
+  };
+
+  // Band from slice s to s + 1; top faces outwards, else towards the axis
+  const band = (s, list, top) => {
+    const edge = (ivs) => (top ? ivs[ivs.length - 1][1] : ivs[0][0]);
+    const r = [edge(list[0]), edge(list[1])];
+    if (!top && r[0] <= 0 && r[1] <= 0) return;
+    const flip = top ? 1 : -1;
+    const segN = (dr) => {
+      const h = Math.hypot(spacing, dr);
+      return [-dr / h, spacing / h];
+    };
+    const rings = [0, 1].map((e) => {
+      const i = s + e;
+      let [nx, nr] = segN(r[1] - r[0]);
+      const j = e === 0 ? s - 1 : s + 2;
+      if (j >= i0 && j <= i1) {                     // smooth into the neighbour segment
+        const next = solids(j).filter((q) => list[e].some((p) => overlap(p, q)));
+        if (next.length) {
+          const [ox, or] = segN(e === 0 ? r[0] - edge(next) : edge(next) - r[1]);
+          if (nx * ox + nr * or > CREASE_COS) {
+            nx += ox; nr += or;
+            const h = Math.hypot(nx, nr);
+            nx /= h; nr /= h;
+          }
+        }
+      }
+      const t = top ? (r[e] === profileRadii[i] ? 0 : 2) : (r[e] === innerRadii[i] ? 1 : 2);
+      return { i, r: r[e], nx: nx * flip, nr: nr * flip, t, seg: s };
+    });
+    strips.push(top ? rings : [rings[1], rings[0]]);
+  };
+
+  for (let s = i0; s < i1; s++) {
+    if (!hasGaps(s) && !hasGaps(s + 1)) continue;
+    let parts = solids(s).map((p) => [[p], []]);    // [at s, at s + 1], joined by radial overlap
+    for (const q of solids(s + 1)) {
+      const hit = parts.filter((c) => c[0].some((p) => overlap(p, q)));
+      const joined = [hit.flatMap((c) => c[0]), [...hit.flatMap((c) => c[1]), q]];
+      parts = [...parts.filter((c) => !hit.includes(c)), joined];
+    }
+    for (const list of parts) {
+      if (list[0].length && list[1].length) {
+        band(s, list, false);
+        band(s, list, true);
+        for (let e = 0; e < 2; e++) {               // gaps one side has inside the part
+          for (let k = 1; k < list[e].length; k++) flat(s + e, list[e][k - 1][1], list[e][k][0], e ? 1 : -1);
+        }
+      } else {                                      // ends here: cap it
+        for (let e = 0; e < 2; e++) {
+          for (const [lo, hi] of list[e]) flat(s + e, lo, hi, e ? -1 : 1);
+        }
+      }
+    }
+  }
+
+  for (const [i, nx] of [[i0, -1], [i1, 1]]) {      // end faces
+    if (hasGaps(i)) for (const [lo, hi] of solids(i)) flat(i, lo, hi, nx);
+  }
+  return strips;
+}
+
+function createStripGeometry(capacity, cols) {
+  const C = cols.length;
+  const geom = new THREE.BufferGeometry();
+  for (const [name, size] of ATTRS) {
+    geom.setAttribute(name, new THREE.BufferAttribute(new Float32Array(capacity * 2 * C * size), size).setUsage(THREE.DynamicDrawUsage));
+  }
+  const index = [];
+  for (let s = 0; s < capacity; s++) {
+    for (let j = 0; j < C - 1; j++) {
+      const a = s * 2 * C + j;
+      index.push(a, a + 1, a + C, a + 1, a + C + 1, a + C);
+    }
+  }
+  geom.setIndex(index);
+  geom.userData = { capacity };
+  return geom;
+}
+
+/** Fills the child mesh with the undercut strips, creating or growing it as needed. */
+function writeGaps(mesh, i0, i1, atLimit, round) {
+  const strips = gapStrips(i0, i1);
+  let child = mesh.userData.gaps;
+  if (!strips.length) {
+    child?.geometry.setDrawRange(0, 0);
+    return;
+  }
+  const { cols } = mesh.geometry.userData;
+  const C = cols.length;
+  if (!child || child.geometry.userData.capacity < strips.length) {
+    const geom = createStripGeometry(Math.max(64, strips.length * 2), cols);
+    if (child) {
+      child.geometry.dispose();
+      child.geometry = geom;
+    } else {
+      child = mesh.userData.gaps = makeMesh(geom);
+      child.material = mesh.material;
+      mesh.add(child);
+    }
+  }
+  const geom = child.geometry;
+  const A = geom.attributes;
+  const spacing = getSliceSpacing();
+  let v = 0;
+  for (const rings of strips) {
+    for (const { i, r, nx, nr, t, seg } of rings) {
+      const x = i * spacing;
+      for (let j = 0; j < C; j++, v++) {
+        const c = cols[j];
+        let ny = c.cos;
+        let nz = c.sin;
+        let radius = r;
+        if (!round) {
+          radius = Math.min(r, atLimit(c.theta, x));
+          const lim = t === 0 ? atLimit(c.at, x) : r;
+          if (lim < r) {                            // on the raw blank face: tilt the normal
+            const tilt = (atLimit(c.at + 2e-3, x) - atLimit(c.at - 2e-3, x)) / 4e-3 / lim;
+            const h = Math.hypot(1, tilt);
+            ny = (c.cos + tilt * c.sin) / h;
+            nz = (c.sin - tilt * c.cos) / h;
+          }
+        }
+        A.position.setXYZ(v, x, c.cos * radius, c.sin * radius);
+        A.normal.setXYZ(v, nx, ny * nr, nz * nr);
+        A.aRough.array[v] = roughness[i];
+        A.aHeat.array[v] = heat[i];
+        A.aKnurl.array[v] = t === 0 ? knurl[seg] || knurl[seg + 1] : 0;
+        A.aThread.array[v] = t === 0 ? thread[i] : t === 1 ? threadIn[i] : 0;
+      }
+    }
+  }
+  geom.setDrawRange(0, strips.length * (C - 1) * 6);
+  geom.boundingSphere = null;                       // picking recomputes it
   for (const [name] of ATTRS) A[name].needsUpdate = true;
 }
 
@@ -184,12 +345,17 @@ function makeMesh(geom) {
   return m;
 }
 
+/** Frees a workpiece or piece mesh, including its undercut child. */
+export function disposeMeshGeometry(mesh) {
+  mesh.traverse((o) => o.geometry?.dispose());
+}
+
 /** (Re)creates the mesh for the current profile and blank shape. */
 export function rebuildWorkpieceMesh() {
   const rotation = workpieceMesh ? workpieceMesh.rotation.x : 0;
   if (workpieceMesh) {
     scene.remove(workpieceMesh);
-    workpieceMesh.geometry.dispose();
+    disposeMeshGeometry(workpieceMesh);
   }
   workpieceMesh = makeMesh(createGeometry(SEGMENTS, makeColumns()));
   workpieceMesh.position.set(CHUCK_FACE_X, SPINDLE_Y, 0);
@@ -205,7 +371,7 @@ export function buildWorkpieceMesh() {
 }
 
 export function syncWorkpieceGeometry() {
-  writeGeometry(workpieceMesh.geometry, 0, stock.end);
+  writeGeometry(workpieceMesh, 0, stock.end);
   setStockMaterial(state.material);
   updateChuckJaws();
   workpieceDirty = false;
@@ -223,13 +389,13 @@ export function setStockMaterial(id) {
   if (!workpieceMesh) return;
   const mat = stockMaterial(id);
   mat.userData.setBlank(stock.shape, stock.dia * 0.5);
-  workpieceMesh.material = mat;
+  workpieceMesh.traverse((o) => { o.material = mat; });
 }
 
 /** Standalone mesh of slices i0..i1 (a parted-off piece), in workpiece space. */
 export function createPieceMesh(i0, i1) {
-  const geom = createGeometry(i1 - i0, makeColumns());
-  writeGeometry(geom, i0, i1);
-  return makeMesh(geom);
+  const mesh = makeMesh(createGeometry(i1 - i0, makeColumns()));
+  writeGeometry(mesh, i0, i1);
+  return mesh;
 }
 

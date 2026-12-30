@@ -34,6 +34,7 @@
     "items": [
       {"id": "w-position", "label": "Position dial", "on": {"mounted": true}},
       {"id": "w-diameter", "label": "Diameter dial", "on": {"mounted": true}},
+      {"id": "w-along", "label": "Along tool dial", "on": {"mounted": true}},
       {"id": "w-quill", "label": "Tailstock quill dial", "on": {"tailstock": true, "mounted": false}},
       {"id": "w-tailstock", "label": "Tailstock slide dial", "on": {"tailstock": true, "mounted": false}},
       {"id": "w-speed", "label": "Speed lever", "on": {"mounted": true, "handheld": true, "tailstock": true}},
@@ -97,6 +98,7 @@
     {"key": "sandpaper", "name": "Sandpaper", "subtitle": "Grits & wax"}
   ],
   "microStepMm": 0.05,
+  "holdRepeatMs": 120,
   "undoLimit": 40,
   "undoStrokeGapMs": 700,
   "handwheels": {
