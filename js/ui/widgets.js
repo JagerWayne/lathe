@@ -19,6 +19,7 @@ const LIVE_RPM = CONFIG.physics.milling.rpm;
 const root = document.getElementById('widgets');
 const loadMeter = document.getElementById('load-meter');   // lowest part of the top bar
 const GAP = 4;
+const SIDEWAYS = '(orientation: landscape) and (max-height: 500px) and (min-width: 560px) and (max-width: 1000px)';
 const sheet = document.getElementById('bottom-sheet');
 const sideBar = document.getElementById('side-bar');
 const $ = (id) => document.getElementById(id);
@@ -884,7 +885,9 @@ export function updateWidgets() {
   if (strip.height && !stripColumn) baseline = Math.min(baseline, strip.top - GAP);
 
   const usable = Math.min(sideBar.getBoundingClientRect().left, stripColumn ? strip.left : Infinity) - 6;
-  const size = Math.round(Math.min(cfg.maxSizePx, Math.max(cfg.minSizePx, (usable - 24) / 2.5)));
+  // A phone on its side (same query as css/landscape.css): smaller widgets, kept to the bottom edge
+  const sideways = matchMedia(SIDEWAYS).matches;
+  const size = Math.round(Math.min(cfg.maxSizePx, Math.max(cfg.minSizePx, (usable - 24) / 2.5)) * (sideways ? 0.68 : 1));
   setStyle(root, '--s', `${size}px`);
 
   const shown = [];
@@ -923,6 +926,8 @@ export function updateWidgets() {
   const held = locked ? (pins[tag] = obj(pins[tag])) : {};
   const ownPlace = (widget) => spot(moved[env][widget.id]) ?? spot(held[widget.id]);
   const loose = shown.filter((widget) => !ownPlace(widget));
+  // Sideways: the default widgets stay in the bottom two rows, so the machine above them is clear
+  if (sideways) blocked.push({ x: 0, y: Math.round(0.65 * size) + 2 * GAP, w: usable, h: roomH });
   const fixedFrom = blocked.length;
   for (const widget of shown) {
     const fixed = ownPlace(widget);

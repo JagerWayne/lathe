@@ -9,7 +9,7 @@
   body:not(.drawer-hidden) #bottom-sheet.snap-full {
     left: auto;
     right: 8px;
-    top: calc(54px + var(--safe-top));
+    top: calc(50px + var(--safe-top));
     bottom: calc(4px + var(--safe-bottom));
     width: var(--land-w);
     height: auto;
@@ -34,18 +34,15 @@
   body.drawer-hidden #bottom-sheet[class] ~ #side-bar { right: 8px; bottom: calc(6px + var(--safe-bottom)); flex-direction: column; }
   #side-bar button { width: 44px; height: 40px; }
 
-  /* Program editor (G-code tab): each button row is one swipeable line, so the editor keeps 5+ lines */
+  /* Program editor (G-code tab): the buttons take less height so the editor keeps 5+ lines */
   body:not(.drawer-hidden) #bottom-sheet #sheet-handle-area { padding: 4px 16px 2px; }
   body:not(.drawer-hidden) #tab-gcode button, body:not(.drawer-hidden) #gc-strip button { min-height: 32px; }
-  body:not(.drawer-hidden) #tab-gcode.active { gap: 4px; }
+  body:not(.drawer-hidden) #tab-gcode.active { gap: 4px; height: auto; min-height: 0; }
+  body:not(.drawer-hidden) #tab-gcode .gc-view { flex: none; }
+  body:not(.drawer-hidden) #tab-gcode .gc-more summary { min-height: 32px; }   /* the view scrolls; the run buttons stay below it */
   body:not(.drawer-hidden) #tab-gcode .gc-training { flex-wrap: nowrap; white-space: nowrap; overflow: hidden; }
   body:not(.drawer-hidden) #tab-gcode .gc-training span:first-child { overflow: hidden; text-overflow: ellipsis; }
-  body:not(.drawer-hidden) #tab-gcode .gc-head, body:not(.drawer-hidden) #tab-gcode .gc-run,
-  body:not(.drawer-hidden) #tab-gcode .gc-tools { display: flex; gap: 4px; overflow-x: auto; overscroll-behavior-x: contain; }
-  body:not(.drawer-hidden) #tab-gcode .gc-head > *, body:not(.drawer-hidden) #tab-gcode .gc-run > *,
-  body:not(.drawer-hidden) #tab-gcode .gc-tools > * { flex: 0 0 auto; width: auto; min-width: 84px; }
-  body:not(.drawer-hidden) #tab-gcode .gc-tools select { grid-column: auto; }
-  body:not(.drawer-hidden) #gc-editor { min-height: 108px; }
+  body:not(.drawer-hidden) #gc-editor { flex: none; height: 108px; }   /* five lines; the run buttons scroll below it */
   body:not(.drawer-hidden) #bottom-sheet .sheet-body { overflow-y: auto; }
 
   /* Picture: the top view and its buttons sit in the free area, not over the sheet */
