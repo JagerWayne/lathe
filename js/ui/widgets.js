@@ -878,11 +878,12 @@ export function updateWidgets() {
   const sidePanel = drawer.width < w * 0.6;      // wide screens: the drawer is on the right
   baseline = sidePanel ? h - 18 : Math.min(drawer.top, h - 10) - 2;
 
-  // The run view's program strip is below the widgets
+  // The run view's program strip is below the widgets; on a phone on its side it is a column on the right
   const strip = $('gc-strip').getBoundingClientRect();
-  if (strip.height) baseline = Math.min(baseline, strip.top - GAP);
+  const stripColumn = strip.height && strip.left > w / 2;
+  if (strip.height && !stripColumn) baseline = Math.min(baseline, strip.top - GAP);
 
-  const usable = sideBar.getBoundingClientRect().left - 6;
+  const usable = Math.min(sideBar.getBoundingClientRect().left, stripColumn ? strip.left : Infinity) - 6;
   const size = Math.round(Math.min(cfg.maxSizePx, Math.max(cfg.minSizePx, (usable - 24) / 2.5)));
   setStyle(root, '--s', `${size}px`);
 

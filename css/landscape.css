@@ -1,0 +1,77 @@
+/* Phones on their side (wide and short, e.g. 760x360 and 844x390): the menu is a column on the
+   right, its buttons sit left of it, and the widgets and run strip use the room left of those.
+   Portrait phones and wide desktops keep their own layout. Loaded last, so it wins the cascade. */
+@media (orientation: landscape) and (max-height: 500px) and (min-width: 560px) and (max-width: 1000px) {
+  :root { --land-w: min(300px, 40vw); --land-x: calc(var(--land-w) + 16px); }
+
+  /* The menu sheet: a column down the right edge, under the top bar */
+  body #bottom-sheet, body:not(.drawer-hidden) #bottom-sheet.snap-peek, body:not(.drawer-hidden) #bottom-sheet.snap-half,
+  body:not(.drawer-hidden) #bottom-sheet.snap-full {
+    left: auto;
+    right: 8px;
+    top: calc(54px + var(--safe-top));
+    bottom: calc(4px + var(--safe-bottom));
+    width: var(--land-w);
+    height: auto;
+    --sheet-height: auto;
+    transform: none;
+    border: 1px solid var(--border);
+    border-radius: 16px;
+  }
+  body.drawer-hidden #bottom-sheet { transform: translateX(calc(100% + 40px)); }
+  body:not(.drawer-hidden) #bottom-sheet .sheet-body { margin-bottom: 0 !important; }
+  #bottom-sheet .tab-bar { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
+  #bottom-sheet .tab-btn { font-size: 12px; white-space: nowrap; padding: 0 2px; min-height: 34px; }
+
+  /* The menu buttons stand left of the sheet; with the menu hidden they keep the right edge */
+  body:not(.drawer-hidden) #side-bar, body:not(.drawer-hidden) #bottom-sheet.snap-half ~ #side-bar,
+  body:not(.drawer-hidden) #bottom-sheet.snap-full ~ #side-bar, body.gc-full:not(.drawer-hidden) #side-bar {
+    display: flex;
+    right: var(--land-x);
+    bottom: calc(4px + var(--safe-bottom));
+    flex-direction: column;
+  }
+  body.drawer-hidden #bottom-sheet[class] ~ #side-bar { right: 8px; bottom: calc(6px + var(--safe-bottom)); flex-direction: column; }
+  #side-bar button { width: 44px; height: 40px; }
+
+  /* Program editor (G-code tab): each button row is one swipeable line, so the editor keeps 5+ lines */
+  body:not(.drawer-hidden) #bottom-sheet #sheet-handle-area { padding: 4px 16px 2px; }
+  body:not(.drawer-hidden) #tab-gcode button, body:not(.drawer-hidden) #gc-strip button { min-height: 32px; }
+  body:not(.drawer-hidden) #tab-gcode.active { gap: 4px; }
+  body:not(.drawer-hidden) #tab-gcode .gc-training { flex-wrap: nowrap; white-space: nowrap; overflow: hidden; }
+  body:not(.drawer-hidden) #tab-gcode .gc-training span:first-child { overflow: hidden; text-overflow: ellipsis; }
+  body:not(.drawer-hidden) #tab-gcode .gc-head, body:not(.drawer-hidden) #tab-gcode .gc-run,
+  body:not(.drawer-hidden) #tab-gcode .gc-tools { display: flex; gap: 4px; overflow-x: auto; overscroll-behavior-x: contain; }
+  body:not(.drawer-hidden) #tab-gcode .gc-head > *, body:not(.drawer-hidden) #tab-gcode .gc-run > *,
+  body:not(.drawer-hidden) #tab-gcode .gc-tools > * { flex: 0 0 auto; width: auto; min-width: 84px; }
+  body:not(.drawer-hidden) #tab-gcode .gc-tools select { grid-column: auto; }
+  body:not(.drawer-hidden) #gc-editor { min-height: 108px; }
+  body:not(.drawer-hidden) #bottom-sheet .sheet-body { overflow-y: auto; }
+
+  /* Picture: the top view and its buttons sit in the free area, not over the sheet */
+  #pip-frame { left: auto; right: calc(var(--land-x) + 56px); top: calc(58px + var(--safe-top)); width: 150px; height: 112px; }
+  #pip-frame.split { left: 8px; right: calc(var(--land-x) + 56px); width: auto; }
+  #load-meter { right: calc(var(--land-x) + 56px); }
+
+  /* Dials and buttons stand in the left column, the measure panel along the bottom */
+  #float-bar, #pip-frame.expanded ~ #float-bar, #pip-frame.split ~ #float-bar {
+    top: calc(78px + var(--safe-top));
+    bottom: auto;
+    left: 8px;
+    flex-direction: column;
+  }
+  #measure-panel { top: auto; bottom: calc(6px + var(--safe-bottom)); left: 110px; right: auto; }
+
+  /* Run view: the program strip is a column where the menu sheet is; the menu buttons stay left of it */
+  body.gc-runview.drawer-hidden #bottom-sheet[class] ~ #side-bar { right: var(--land-x); }
+  body.gc-runview #gc-strip, body.gc-runview:not(.drawer-hidden) #gc-strip {
+    left: auto;
+    right: 8px;
+    top: calc(54px + var(--safe-top));
+    bottom: calc(4px + var(--safe-bottom));
+    width: var(--land-w);
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+}
