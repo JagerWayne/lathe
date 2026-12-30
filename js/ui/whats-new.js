@@ -29,10 +29,5 @@ if (entry) {
   const close = document.getElementById('whats-new-close');
   close.textContent = cfg.close;
   close.addEventListener('click', () => { card.hidden = true; });
-  // Leaving the welcome screen opens the tips first (help.js): the card waits until they close
-  started.then(() => {
-    const help = document.getElementById('help-dialog');
-    if (help.open) help.addEventListener('close', () => { card.hidden = false; }, { once: true });
-    else card.hidden = false;
-  });
+  started.then(() => { card.hidden = false; });
 }

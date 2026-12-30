@@ -1170,6 +1170,8 @@ html[data-text="large"] .tool-card span, html[data-text="large"] .tp-text small 
 
 /* What is new, lost graphics, problem report (js/ui/whats-new.js, problems.js) */
 .whats-new { position: fixed; left: 10px; right: 10px; bottom: 10px; z-index: 60; max-width: 420px; margin: 0 auto; padding: 12px 14px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface-elev); color: var(--text); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45); }
+/* Waits behind a question or the tips: a card under a modal dialog would show through its edges */
+body:has(dialog[open]) .whats-new { display: none; }
 .whats-new h2 { margin: 0 0 6px; font-size: 16px; }
 .whats-new ul { margin: 0 0 10px; padding-left: 18px; font-size: 14px; line-height: 1.4; }
 .graphics-lost { position: fixed; inset: 0; z-index: 95; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(0, 0, 0, 0.7); }
