@@ -82,7 +82,7 @@ notes and are ignored. 1 unit = 1 cm unless a key says otherwise.
 | `config/physics.json` | Spindle speeds, cutting rates, power feed rates, thread pitches, surface finish, sandpaper grits, heat, motor load and stall, chatter, knurling, chisel slider ranges |
 | `config/materials.json` | Materials (speeds, hardness, colors, chips), stock shaders, blank shapes, chip pools, motor power and load model |
 | `config/tools.json` | Mounted tools (outline, sizes, finish, reach), hand tools, drills, and the dimensions of the add-on hardware and workholding |
-| `config/ui.json` | Startup choices, jog steps, handwheel travel, undo depth, STL detail, which tools are listed and their labels |
+| `config/ui.json` | Startup choices, jog steps, handwheel travel, undo depth, STL detail levels (Draft, Normal, Fine), which tools are listed and their labels |
 | `config/audio.json` | Volume and the synthesized motor, cutting, chatter and collision sounds |
 | `config/blueprints.json` | Challenge target profiles, tolerance and holding allowance |
 | `config/appearance.json` | UI theme, scene, lights, surface colors of the machine, ghost overlays |

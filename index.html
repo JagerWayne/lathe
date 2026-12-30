@@ -227,6 +227,9 @@
     <form id="cut-part-form">
       <label class="name-field"><span id="cut-part-name-label"></span>
         <span><input type="text" id="cut-part-name" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" />.stl</span></label>
+      <label class="name-field"><span id="cut-part-quality-label"></span>
+        <select id="cut-part-quality"></select></label>
+      <p id="cut-part-note" hidden></p>
       <div class="row">
         <button class="btn" type="submit" id="cut-part-save" autofocus>Save (STL file)</button>
         <button class="btn" type="button" id="cut-part-discard">Discard</button>
@@ -239,6 +242,9 @@
     <form id="stl-form">
       <label class="name-field"><span id="stl-name-label"></span>
         <span><input type="text" id="stl-name" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" />.stl</span></label>
+      <label class="name-field"><span id="stl-quality-label"></span>
+        <select id="stl-quality"></select></label>
+      <p id="stl-note" hidden></p>
       <div class="row">
         <button class="btn" type="submit" id="stl-export" autofocus></button>
         <button class="btn" type="button" id="stl-cancel"></button>

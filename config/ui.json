@@ -38,7 +38,9 @@
     "label": "File name",
     "exportTitle": "Export STL (mm)",
     "export": "Export",
-    "cancel": "Cancel"
+    "cancel": "Cancel",
+    "qualityLabel": "Detail",
+    "threadNote": "Threads and knurls are painted on. They are not in the STL file."
   },
   "widgets": {
     "_about": "items: the widget menu, in screen order. on: where the widget is offered (mounted, handheld, tailstock, milling, program) and whether it starts switched on there.",
@@ -136,5 +138,13 @@
     "crossCmPerRev": 0.5,
     "quillCmPerRev": 1.0
   },
-  "stlRadialSegments": 128
+  "stlQuality": {
+    "_about": "STL detail, chosen when saving. radialSegments: edges around each ring. simplifyMm: straight and tapered stretches may drop slices that bend by less than this. coarseAngles: milled parts use half the angle samples.",
+    "default": "normal",
+    "options": [
+      { "id": "draft", "label": "Draft", "radialSegments": 48, "simplifyMm": 0.05, "coarseAngles": true },
+      { "id": "normal", "label": "Normal", "radialSegments": 128, "simplifyMm": 0.01, "coarseAngles": false },
+      { "id": "fine", "label": "Fine", "radialSegments": 256, "simplifyMm": 0.002, "coarseAngles": false }
+    ]
+  }
 }

@@ -6,7 +6,7 @@ export const events = {
   machineChanged() {},
   /** The workpiece was replaced, severed, restored or loaded. */
   stockChanged() {},
-  /** A piece was parted off: {piece, stl, length, dia} (mm). */
+  /** A piece was parted off: {piece, cap (captureSlices), length, dia} (mm). */
   pieceCut(_cut) {},
   /** Short informational message. */
   notify(_text) {},
