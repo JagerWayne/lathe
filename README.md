@@ -25,6 +25,8 @@ All paths are relative, so it also works on GitHub Pages under `/lathe/`.
 - **G-code tab:** run lathe programs (see below).
 - **Project tab:** blueprint challenges with a score, save/load, STL export.
 - **Floating buttons:** undo, redo, caliper (tap the workpiece), sound.
+- **Side buttons:** Menu, Widgets, Tools, and Hide, which hides every widget until tapped again. On phones Along and Swivel start hidden; widgets fade when untouched for a few seconds.
+- **Remembered:** the camera, and the top view size (Off, Compact, Expanded, Split), are kept across reloads.
 - **In the 3D view:** drag the handwheels; the headstock buttons, speed knob and
   gear lever work.
 - **Keyboard:** arrows or WASD jog, Shift for micro-steps, Space for E-stop,

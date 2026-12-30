@@ -6,7 +6,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 const root = new URL('../', import.meta.url);
 const read = (path) => readFileSync(new URL(path, root), 'utf8');
 const list = (dir, ext) => readdirSync(new URL(dir, root), { recursive: true })
-  .filter((f) => f.endsWith(ext)).map((f) => `${dir}/${f}`);
+  .filter((f) => f.endsWith(ext)).map((f) => `${dir}/${f}`.replace(/\\/g, '/'));   // Windows uses \ in names
 
 const html = read('index.html');
 const listed = /var FILES = \[([\s\S]*?)\];/.exec(html)[1].match(/[^'\s,]+(?=')/g);
