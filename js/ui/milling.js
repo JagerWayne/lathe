@@ -7,7 +7,7 @@ import { flatData, gearData } from '../sim/gearmath.js';
 import { selectLiveCutter, setDivide, millingStatus, subscribe } from '../sim/live.js';
 import { currentStep, positionLine, machineDone } from '../modules/mill-steps.js';
 import { lock } from '../sim/machine-control.js';
-import { profileRadii, radiusAt, anyMilled, getSliceSpacing, partAngleFacingTool } from '../workpiece/profile.js';
+import { profileRadii, radiusAt, anyMilled, isMilled, getSliceSpacing, partAngleFacingTool } from '../workpiece/profile.js';
 import { getDroPosition } from './dro.js';
 import { notify } from './toast.js';
 import { mountBlank } from './panels.js';
@@ -41,12 +41,10 @@ function steps(key, lines) {
   paintSteps(key);
 }
 /** Done flag for each step: a tap if there is one, else what the machine shows. */
-function doneFlags(key) {
-  const auto = machineFlags(key);
+function doneFlags(key, auto = machineFlags(key)) {
   return shown[key].map((_, i) => (overrides[key].has(i) ? overrides[key].get(i) : !!auto?.[i]));
 }
-function paintSteps(key) {
-  const done = doneFlags(key);
+function paintSteps(key, done = doneFlags(key)) {
   const current = currentStep(done.length, new Set(done.flatMap((d, i) => (d ? [i] : []))));
   const sig = `${shown[key].join('\n')}|${done.map(Number).join('')}|${current}`;
   if (sig === painted[key]) return;            // replacing the nodes each frame would swallow taps
@@ -91,7 +89,7 @@ const xMax = CONFIG.gcode.limits.xMax;
 
 /**
  * Station of the G-code tool table for this cutter. A cutter the table lacks is written to the
- * lowest free station (the program needs its T word). Null when the table is full.
+ * lowest free station (the program needs its T word): `note` says so. Null when the table is full.
  */
 function stationFor(tool, size, name) {
   const pick = pickStation(getSettings().tools, tool, size);
@@ -99,11 +97,8 @@ function stationFor(tool, size, name) {
     notify('The G-code tool table is full. Free a station in Setup.');
     return null;
   }
-  if (pick.add) {
-    setSettings({ tools: { [pick.station]: { tool, size, offsetX: 0, offsetZ: 0, noseRadius: 0, tip: 0 } } });
-    notify(`${name} added to tool station ${pick.station}`);
-  }
-  return pick.station;
+  if (pick.add) setSettings({ tools: { [pick.station]: { tool, size, offsetX: 0, offsetZ: 0, noseRadius: 0, tip: 0 } } });
+  return { station: pick.station, note: pick.add ? `${name} added to tool station ${pick.station}. ` : '' };
 }
 
 function openProgram(text, message) {
@@ -113,27 +108,28 @@ function openProgram(text, message) {
 
 $('flat-program').addEventListener('click', () => {
   if (!flat || lock.blocked()) return;
-  const station = stationFor('endRadial', flat.size, `Ø${flat.size} end mill`);
-  if (!station) return;
+  const table = stationFor('endRadial', flat.size, `Ø${flat.size} end mill`);
+  if (!table) return;
   job = null;
   openProgram(flatProgram({ sides: flat.sides, across: flat.across, length: flat.length, barDia: flat.dia,
-    station, size: flat.size, faceZ: CONFIG.gcode.facingAllowanceMm, cfg: millCfg }),
-  `Flat program written: ${flat.sides} sides`);
+    station: table.station, size: flat.size, faceZ: CONFIG.gcode.facingAllowanceMm, cfg: millCfg }),
+  `${table.note}Flat program written: ${flat.sides} sides`);
 });
 $('gear-program').addEventListener('click', () => {
   if (!gear || lock.blocked()) return;
-  const station = stationFor('gear', { module: gear.module, number: gear.number },
+  const table = stationFor('gear', { module: gear.module, number: gear.number },
     `Gear cutter M${gear.module} No. ${gear.number}`);
-  if (!station) return;
+  if (!table) return;
   job = null;
-  openProgram(gearProgram({ module: gear.module, teeth: gear.teeth, width: gear.width, station,
+  openProgram(gearProgram({ module: gear.module, teeth: gear.teeth, width: gear.width, station: table.station,
     number: gear.number, faceZ: CONFIG.gcode.facingAllowanceMm, cfg: millCfg }),
-  `Gear program written: ${gear.teeth} teeth`);
+  `${table.note}Gear program written: ${gear.teeth} teeth`);
 });
 
 // ---- Bar check: the part at the cut end must be the size the card needs ------
 const wanted = { flat: null, gear: null };     // bar Ø in mm the current inputs need, or null
-const wantedLen = { flat: null, gear: null };  // length (flat) or face width (gear) in mm, from the end face
+const wantedLen = { flat: null, gear: null };  // bar length in mm from the end face the job needs: its cut and the cutter's reach
+const cutLen = { flat: null, gear: null };     // the cut itself: flat length or gear face width, mm
 /**
  * Diameter (mm) of the part over the first `lenMm` from the end face, where the cut is made. The
  * rest of the bar does not count, so turning only the cut end is enough. `milled`: milling has
@@ -150,7 +146,7 @@ function barCheck(key) {
   const need = wanted[key];
   if (!(need > 0)) return null;
   const sec = sectionDia(wantedLen[key]);
-  return { ...sec, need, differs: !sec.milled && Math.abs(sec.dia - need) > BAR_TOLERANCE_MM };
+  return { ...sec, need, len: wantedLen[key], differs: !sec.milled && Math.abs(sec.dia - need) > BAR_TOLERANCE_MM };
 }
 function checkBar(key) {
   const box = $(`${key}-bar`);
@@ -160,7 +156,7 @@ function checkBar(key) {
   const { need, dia: have } = bar;
   const fits = need >= barRange.min * 10 && need <= barRange.max * 10;
   set($(`${key}-bar-text`), fits
-    ? `The part at the cut end is Ø${have.toFixed(1)} mm. This needs Ø${need.toFixed(1)}.`
+    ? `The part at the cut end is Ø${have.toFixed(1)} mm. This needs Ø${need.toFixed(1)} over the last ${Math.round(bar.len)} mm.`
     : `Ø${need.toFixed(1)} mm is outside the lathe's bar range (${barRange.min * 10} to ${barRange.max * 10} mm).`);
   $(`${key}-bar-mount`).disabled = !fits;
   set($(`${key}-bar-mount`), `Mount Ø${need.toFixed(1)} bar`);
@@ -184,6 +180,7 @@ $('gear-bar-mount').addEventListener('click', () => mountBar('gear'));
 
 // ---- Flat or polygon --------------------------------------------------------
 let flat = null;   // { sides, size, across, dia, length, width, cutterX } of the last good input
+let seededFor = null;   // the blank (stock.dia) the bar size was last set for
 function updateFlat() {
   const sides = Number($('flat-sides').value);
   const across = Number($('flat-across').value);
@@ -197,7 +194,7 @@ function updateFlat() {
   $('flat-divide').disabled = !data || sides < 2;
   if (!data) {
     flat = null;
-    wantedLen.flat = null;
+    wantedLen.flat = cutLen.flat = null;
     $('flat-program').disabled = true;
     set($('flat-result'), problem);
     steps('flat', []);
@@ -206,7 +203,9 @@ function updateFlat() {
   const sizes = liveTools.endRadial.sizes;
   const size = sizes.find((d) => d >= data.width) ?? Math.max(...sizes);
   flat = { sides, size, across, dia, length: Number($('flat-length').value), width: data.width, cutterX: data.cutterX };
-  wantedLen.flat = flat.length > 0 ? flat.length : null;
+  // The cutter centre stops at the length, so its edge runs half a cutter further
+  cutLen.flat = flat.length > 0 ? flat.length : null;
+  wantedLen.flat = cutLen.flat && cutLen.flat + size / 2;
   // A flat wider than the widest end mill has no program
   $('flat-program').disabled = size < data.width || !(flat.length > 0);
   set($('flat-result'), [
@@ -255,7 +254,7 @@ function updateGear() {
   $('gear-cutter').disabled = $('gear-divide').disabled = !data;
   if (!data) {
     gear = null;
-    wantedLen.gear = null;
+    wantedLen.gear = cutLen.gear = null;
     $('gear-program').disabled = true;
     set($('gear-result'), 'Teeth: 12 to 120.');
     set($('gear-hand'), '');
@@ -263,7 +262,8 @@ function updateGear() {
     return;
   }
   gear = { module, teeth, number: data.cutterNumber, width: Number($('gear-width').value), outsideDia: data.outsideDia, cutterX: data.cutterX };
-  wantedLen.gear = gear.width > 0 ? gear.width : null;
+  cutLen.gear = gear.width > 0 ? gear.width : null;
+  wantedLen.gear = cutLen.gear && gear.width + data.overtravel;   // the disc runs past the face by the overtravel
   const note = !gearFits(gear, millCfg, xMax) ? 'Too big for the lathe\'s X travel, so no program.' : null;
   $('gear-program').disabled = !!note || !(gear.width > 0);
   set($('gear-result'), [
@@ -293,14 +293,17 @@ $('gear-cutter').addEventListener('click', () => { job = 'gear'; gear
 $('gear-divide').addEventListener('click', () => { job = 'gear'; gear && divideBy(gear.teeth); });
 
 for (const id of ['flat-sides', 'flat-across', 'flat-stock', 'flat-length']) {
-  $(id).addEventListener('input', () => { job = 'flat'; updateFlat(); });
+  $(id).addEventListener('input', () => {
+    job = 'flat';
+    if (id === 'flat-stock') seededFor = stock.dia;   // typed for the blank mounted now
+    updateFlat();
+  });
 }
 for (const id of ['gear-module', 'gear-teeth', 'gear-width']) {
   $(id).addEventListener('input', () => { job = 'gear'; updateGear(); });
 }
 // The bar size starts at the blank that is mounted when the card is first opened for it. A value
 // typed for this blank stays when the card is closed and opened again.
-let seededFor = null;
 $('mill-card').addEventListener('toggle', () => {
   if (!$('mill-card').open) return;
   if (seededFor !== stock.dia) {
@@ -313,7 +316,7 @@ updateFlat();
 updateGear();
 
 // ---- Machine facts for the steps --------------------------------------------
-/** Tool-facing part angle of each side (or tooth) from the divide start, for the job in `key`. */
+/** Tool-facing part angle of each side (or tooth), from the divide start (indexNext turns from there). */
 function sideAngles(s, n) {
   const from = s.divide ? s.from : state.cAngle;
   return Array.from({ length: n }, (_, k) => partAngleFacingTool(from + (k * 360) / n));
@@ -325,12 +328,17 @@ function machineFlags(key) {
   const s = millingStatus();
   const n = key === 'flat' ? Math.max(1, input.sides ?? 1) : input.teeth;
   const bar = barCheck(key);
-  // The cut is in the part when the radius at its angle is well below the bar's, near the middle
-  // Sides are only read while the divide is the one for this job; a program run has its own C origin
+  // Sides are read while the divide is the one for this job (a program run has its own C origin).
+  // Index k sits at divideFrom + k steps, as indexNext turns it.
   if (n === 1 || s.divide === n) {
-    const mid = Math.max(0, stock.end - Math.round((wantedLen[key] / 20) / getSliceSpacing()));
-    const barCm = wanted[key] / 20;
-    sideCuts[key] = sideAngles(s, n).map((a) => radiusAt(mid, a) < barCm - 0.01);
+    const inner = Math.max(0, stock.end - Math.round(((cutLen[key] - 1) / 10) / getSliceSpacing()));   // 1 mm short of the inner end
+    if (!anyMilled(inner, stock.end)) {
+      sideCuts[key] = Array(n).fill(false);      // nothing cut yet, or a new blank
+    } else {
+      // A side is cut when the surface there is at the cutter's floor, not the bar's outside
+      const floor = input.cutterX / 20 + 0.005;   // cm radius, with 0.05 mm allowed
+      sideCuts[key] = sideAngles(s, n).map((a) => isMilled(inner) && radiusAt(inner, a) <= floor);
+    }
   }
   const sideCut = sideCuts[key] ?? Array(n).fill(false);
   const cut = s.cutter;
@@ -345,37 +353,57 @@ function machineFlags(key) {
     locked: s.locked,
     on: !!(cut && s.on),
     atDepth: !!cut && Math.abs(tip - input.cutterX) < TIP_TOLERANCE_MM,
+    xOut: tip > wanted[key] + TIP_TOLERANCE_MM,
     sideCut,
     tooth: s.divide ? s.tooth : 1,
   }, key === 'flat' ? n > 1 : true);
 }
+// Short step names for the line under the load meter (the card has the full text)
+const SHORT = {
+  flat: ['Turn bar to Ø', 'Cutter, divide', 'Lock C, start', 'Set X depth', 'Feed past, X out', 'Tap Divide'],
+  gear: ['Turn blank to Ø', 'Gear cutter, divide', 'Lock C, start', 'Set X depth', 'Feed across, X out', 'Tap Divide'],
+};
 
-// ---- Readout lines ----------------------------------------------------------
+// ---- Readout line -----------------------------------------------------------
 const line = $('mill-line');
-const nextLine = $('mill-next');
+const lastTooth = { flat: 0, gear: 0 };
 /** Call once per frame. */
 export function updateMilling() {
-  if ($('mill-card').open) { checkBar('flat'); checkBar('gear'); }
+  const open = $('mill-card').open;
+  if (open) { checkBar('flat'); checkBar('gear'); }
   const s = millingStatus();
   if (job && lastCutter && !s.cutter) job = null;   // the cutter was taken out: the job is over
   lastCutter = s.cutter;
-  for (const key of ['flat', 'gear']) paintSteps(key);
-  const jobKey = job;
-  if (jobKey && doneFlags(jobKey).every(Boolean)) job = null;   // finished: the card keeps the ticks
-  const show = !!s.cutter || s.locked;
+  // Steps are only read when they are on screen, and not while a program moves the machine
+  let jobText = '';
+  for (const key of ['flat', 'gear']) {
+    const tooth = s.divide ? s.tooth : 0;
+    if (tooth !== lastTooth[key]) {   // a tap on a per-side step is for that side only
+      lastTooth[key] = tooth;
+      overrides[key].delete(3);
+      overrides[key].delete(4);
+    }
+    if (lock.busy || !(open || job === key)) continue;
+    const done = doneFlags(key);
+    paintSteps(key, done);
+    if (job === key) {
+      const at = currentStep(done.length, new Set(done.flatMap((d, i) => (d ? [i] : []))));
+      if (at < 0) job = null;                          // finished: the card keeps the ticks
+      else {
+        const n = key === 'flat' ? flat?.sides : gear?.teeth;
+        const pos = positionLine(key === 'flat' ? 'Side' : 'Tooth', s, n);
+        jobText = [pos, `Next: ${SHORT[key][at]}`].filter(Boolean).join(' · ');
+      }
+    }
+  }
+  const show = !!s.cutter || s.locked || !!jobText;
   if (line.hidden === show) line.hidden = !show;
-  if (show) set(line, [
-    `C ${s.angle.toFixed(1)}°`,
-    s.divide ? `tooth ${s.tooth}/${s.divide}` : null,
-    s.cutter ? (s.on ? `live ${s.rpm} rpm` : 'live off') : null
-  ].filter(Boolean).join(' · '));
-  // The next step of the job, on screen while the card is closed
-  const key = jobKey ?? null;
-  const done = key ? doneFlags(key) : [];
-  const at = key ? currentStep(done.length, new Set(done.flatMap((d, i) => (d ? [i] : [])))) : -1;
-  const side = key ? positionLine('Side', s, key === 'flat' ? flat?.sides : gear?.teeth) : '';
-  const nextText = key && at >= 0 ? `${side ? `${side} · ` : ''}Next: ${shown[key][at]}` : '';
-  const showNext = !!nextText && !lock.busy;
-  if (nextLine.hidden === showNext) nextLine.hidden = !showNext;
-  set(nextLine, nextText);
+  if (!show) return;
+  set(line, jobText
+    ? `${jobText} · C ${s.angle.toFixed(1)}°`
+    : [
+      `C ${s.angle.toFixed(1)}°`,
+      s.divide ? `tooth ${s.tooth}/${s.divide}` : null,
+      s.cutter ? (s.on ? `live ${s.rpm} rpm` : 'live off') : null
+    ].filter(Boolean).join(' · '));
 }

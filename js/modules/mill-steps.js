@@ -14,9 +14,10 @@ export function positionLine(noun, { divide, tooth }, total) {
 
 /**
  * Which card steps the machine shows as done. kind 'flat' has a divide step only for more than
- * one side. facts: barOk, cutterOk, divideOk, locked, on, atDepth (tip Ø at the cutter's X),
- * sideCut (one bool per side or tooth: that cut is in the part), tooth (1..n, the one now).
- * Steps 3 and 4 are per side; every step is done once every side is cut.
+ * one side. facts: barOk, cutterOk, divideOk, locked, on, atDepth (tip Ø at the cutter's X), xOut
+ * (tip Ø beyond the bar: X is pulled out), sideCut (one bool per side or tooth), tooth (1..n, the
+ * one now). The per-side steps are done once that side is in the part, and the last step once
+ * every side is.
  */
 export function machineDone(kind, facts, needDivide) {
   const all = facts.sideCut.length > 0 && facts.sideCut.every(Boolean);
@@ -25,8 +26,8 @@ export function machineDone(kind, facts, needDivide) {
     facts.barOk,
     facts.cutterOk && (!needDivide || facts.divideOk),
     facts.locked && facts.on,
-    all || facts.atDepth,
-    all || here,
+    all || facts.atDepth || here,
+    all || (here && facts.xOut),
   ];
   if (needDivide || kind === 'gear') done.push(all);
   return all ? done.map(() => true) : done;   // every side cut: the job is done, motor or not

@@ -22,17 +22,26 @@ test('the position line counts sides or teeth once the divide is set for this jo
 import { machineDone } from '../js/modules/mill-steps.js';
 
 const facts = (over = {}) => ({
-  barOk: false, cutterOk: false, divideOk: false, locked: false, on: false, atDepth: false,
+  barOk: false, cutterOk: false, divideOk: false, locked: false, on: false, atDepth: false, xOut: false,
   sideCut: [false, false, false, false, false, false], tooth: 1, ...over
 });
 
-test('machine facts tick the flat steps, and a side is ticked only while it is the one cut', () => {
+test('the machine ticks the flat steps in order, and the next one is the first not done', () => {
   assert.deepEqual(machineDone('flat', facts(), true), [false, false, false, false, false, false]);
   assert.deepEqual(machineDone('flat', facts({ barOk: true, cutterOk: true, divideOk: true, locked: true, on: true, atDepth: true }), true),
     [true, true, true, true, false, false]);
-  // Side 1 cut, divide tapped: side 2 is not cut, so the feed step is open again
-  const cut1 = facts({ barOk: true, cutterOk: true, divideOk: true, locked: true, on: true, sideCut: [true, false, false, false, false, false], tooth: 2 });
-  assert.deepEqual(machineDone('flat', cut1, true), [true, true, true, false, false, false]);
+  // Feeding: X at depth, the side not in the part yet
+  const feeding = facts({ barOk: true, cutterOk: true, divideOk: true, locked: true, on: true, atDepth: true });
+  assert.deepEqual(machineDone('flat', feeding, true).findIndex((d) => !d), 4);
+  // Side 1 cut, X still at depth: pull X out is next
+  const cutDeep = facts({ barOk: true, cutterOk: true, divideOk: true, locked: true, on: true, atDepth: true, sideCut: [true, false, false, false, false, false], tooth: 1 });
+  assert.deepEqual(machineDone('flat', cutDeep, true), [true, true, true, true, false, false]);
+  // Side 1 cut and X pulled out, divide not tapped: Tap Divide is next, not "Set X"
+  const cutOut = facts({ barOk: true, cutterOk: true, divideOk: true, locked: true, on: true, xOut: true, sideCut: [true, false, false, false, false, false], tooth: 1 });
+  assert.deepEqual(machineDone('flat', cutOut, true), [true, true, true, true, true, false]);
+  // Divided to side 2: side 1 is no longer the one now, so the steps for side 2 are open again
+  const second = facts({ barOk: true, cutterOk: true, divideOk: true, locked: true, on: true, xOut: true, sideCut: [true, false, false, false, false, false], tooth: 2 });
+  assert.deepEqual(machineDone('flat', second, true), [true, true, true, false, false, false]);
   const all = facts({ barOk: true, cutterOk: true, divideOk: true, locked: true, on: false, sideCut: [true, true, true, true, true, true], tooth: 1 });
   assert.deepEqual(machineDone('flat', all, true), [true, true, true, true, true, true]);
 });
@@ -41,7 +50,7 @@ test('a single flat has no divide step, and a gear has six', () => {
   assert.equal(machineDone('flat', facts({ sideCut: [false] }), false).length, 5);
   assert.equal(machineDone('gear', facts(), true).length, 6);
   assert.deepEqual(machineDone('flat', facts({ cutterOk: true, sideCut: [false] }), false), [false, true, false, false, false]);
-  assert.deepEqual(machineDone('flat', facts({ cutterOk: true, sideCut: [true] }), false), [true, true, true, true, true]);
+  assert.deepEqual(machineDone('flat', facts({ cutterOk: true, sideCut: [true], xOut: true }), false), [true, true, true, true, true]);
 });
 
 test('gear steps need the gear cutter and the divide for the teeth', () => {

@@ -49,7 +49,7 @@ while the half-nut is engaged.
 Open **Controls > Milling and gears**. Enter the sizes, then follow the steps
 shown. Pick a live cutter, lock the C axis, start the cutter, feed past the work
 and tap Divide for the next side or tooth. In mill mode the feed is in mm/min.
-The steps tick themselves as the machine reaches them (bar size, cutter, divide, C lock and motor, X depth); a tap sets a step by hand. The next step shows under the load meter, with "Side 3 of 6", even with the card closed.
+The steps tick themselves as the machine reaches them (bar size, cutter, divide, C lock and motor, X depth); a tap sets a step by hand. While a job is under way, the line under the load meter shows the side or tooth and the next step, even with the card closed.
 **Write program** writes the G-code for the flat or gear. The end mill or gear cutter it needs is added to the first free tool station (T19 and up) if the tool table lacks it, so every size the card offers can be written. A flat's end mill must be at least as wide as the flat.
 
 Limits: flats have 1 to 8 sides; gears are straight spur gears, 12 to 120 teeth,
