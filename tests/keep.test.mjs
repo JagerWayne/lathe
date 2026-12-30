@@ -1,7 +1,7 @@
 // Saved settings are checked before use, and a program the user wrote is told apart from samples.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { checkSettings, isOwnProgram } from '../js/project/keep.js';
+import { SETTINGS_KEY, checkSettings, isOwnProgram, keepSetting, readSettings } from '../js/project/keep.js';
 
 const MATERIALS = ['maple', 'brass'];
 
@@ -23,4 +23,22 @@ test('a sample or the New template is not the user\'s own program', () => {
   assert.equal(isOwnProgram('O0002\nG21\nM30\n', [sample]), true);
   assert.equal(isOwnProgram('   \n', [sample]), false);
   assert.equal(isOwnProgram('O0001\r\nG21\r\nM30', [sample]), false);
+});
+
+test('unreadable saved settings do not block later writes', () => {
+  const store = new Map();
+  globalThis.localStorage = {
+    getItem: (k) => store.get(k) ?? null,
+    setItem: (k, v) => store.set(k, String(v)),
+    removeItem: (k) => store.delete(k)
+  };
+  try {
+    store.set(SETTINGS_KEY, '{not json');
+    keepSetting('muted', true);
+    assert.deepEqual(JSON.parse(store.get(SETTINGS_KEY)), { muted: true });
+    keepSetting('pipMode', 'split');
+    assert.deepEqual(readSettings(MATERIALS), { muted: true, pipMode: 'split' });
+  } finally {
+    delete globalThis.localStorage;
+  }
 });

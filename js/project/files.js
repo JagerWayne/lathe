@@ -4,7 +4,7 @@ import { state, stock } from '../state.js';
 import { buildSTL, serializeProject, parseProject, PROJECT_MAX_CHARS } from '../modules/export.js';
 import {
   profileRadii, innerRadii, roughness, heat, knurl, thread, threadIn,
-  gapLo, gapHi, normalizeSlice, blankLimit, getSliceSpacing, loadProfile, milled, commitSlices, ANGLES
+  gapLo, gapHi, normalizeSlice, blankLimit, getSliceSpacing, loadProfile, milled, commitSlices, ANGLES, isShortened
 } from '../workpiece/profile.js';
 import { loadAutosave } from './program-files.js';
 
@@ -82,7 +82,7 @@ export function projectText() {
     milled: milled.slice(0, stock.end + 1), angles: ANGLES,
     outer: used(profileRadii), inner: used(innerRadii),
     rough: used(roughness), heat: used(heat), knurl: used(knurl), thread: used(thread), threadIn: used(threadIn),
-    length: stock.len, stockDia: stock.dia, stockLen: stock.len,
+    length: stock.len, stockDia: stock.dia, stockLen: stock.len, shortened: isShortened(),
     material: state.material, chuckType: state.chuckType, blankShape: stock.shape
   });
 }

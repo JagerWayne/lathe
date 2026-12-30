@@ -20,7 +20,11 @@ export function ask(title, text, answers) {
     return button;
   }));
   return new Promise((resolve) => {
-    dialog.addEventListener('close', () => resolve(answers[Number(dialog.returnValue)]?.value ?? null), { once: true });
+    dialog.addEventListener('close', () => {
+      const picked = /^\d+$/.test(dialog.returnValue) ? answers[Number(dialog.returnValue)] : undefined;   // '' is no answer
+      resolve(picked?.value ?? null);
+    }, { once: true });
+    dialog.returnValue = '';   // an answer left from the last question must not answer this one
     dialog.showModal();
   });
 }
