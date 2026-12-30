@@ -20,7 +20,7 @@ import { applyPreset, refitOnResize } from './scene/fit.js';
 import { initPanels } from './ui/panels.js';
 import { updateScore, loadProjectText } from './ui/project.js';
 import { updateHud } from './ui/hud.js';
-import { updateFlywheels } from './ui/flywheels.js';
+import { updateWidgets } from './ui/widgets.js';
 import { renderPiP } from './ui/pip.js';
 import { updateMeasure, measureAt } from './input/measure.js';
 import './input/handwheels.js';
@@ -89,7 +89,7 @@ function animate(now) {
   if (!splashActive) renderPiP();
 
   updateHud();
-  updateFlywheels();
+  updateWidgets();
   updateSound();
   if (frame++ % 20 === 0) {
     updateScore();

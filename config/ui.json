@@ -29,7 +29,30 @@
     "distanceFactor": 1.05
   },
   "askAboutCutPart": true,
-  "flywheels": {"stepsMm": [0.01, 0.1, 1, 10], "defaultStepMm": 0.1, "pxPerStep": 14},
+  "widgets": {
+    "_about": "items: the widget menu, in screen order. on: where the widget is offered (mounted, handheld, tailstock) and whether it starts switched on there.",
+    "items": [
+      {"id": "w-position", "label": "Position dial", "on": {"mounted": true}},
+      {"id": "w-diameter", "label": "Diameter dial", "on": {"mounted": true}},
+      {"id": "w-quill", "label": "Tailstock quill dial", "on": {"tailstock": true, "mounted": false}},
+      {"id": "w-tailstock", "label": "Tailstock slide dial", "on": {"tailstock": true, "mounted": false}},
+      {"id": "w-speed", "label": "Speed lever", "on": {"mounted": true, "handheld": true, "tailstock": true}},
+      {"id": "w-depth", "label": "Depth lever", "on": {"handheld": true}},
+      {"id": "w-width", "label": "Blade width lever", "on": {"handheld": true}},
+      {"id": "w-swivel", "label": "Swivel dial", "on": {"mounted": true}},
+      {"id": "w-power", "label": "Power button", "on": {"mounted": true, "handheld": true, "tailstock": true}},
+      {"id": "w-feed", "label": "Power feed lever", "on": {"mounted": false}}
+    ],
+    "stepsMm": [0.01, 0.1, 1, 10],
+    "defaultStepMm": 0.1,
+    "swivelStepsDeg": [1, 5, 15],
+    "speedPresetsRpm": [300, 600, 1200, 1800, 2400, 3000],
+    "pxPerStep": 14,
+    "longPressMs": 500,
+    "moveSlopPx": 8,
+    "minSizePx": 104,
+    "maxSizePx": 132
+  },
   "pickerChiselWidthsMm": [3, 6, 8, 10, 12, 15],
   "jogStepMm": 0.1,
   "mountedTools": [

@@ -99,7 +99,7 @@
     <nav class="tab-bar">
       <button class="tab-btn active" data-tab="machine">Machine</button>
       <button class="tab-btn" data-tab="controls">Controls</button>
-      <button class="tab-btn" data-tab="tools">Tools</button>
+      <button class="tab-btn in-widget" data-tab="tools">Tools</button>
       <button class="tab-btn" data-tab="view">View</button>
       <button class="tab-btn" data-tab="project">Project</button>
     </nav>
@@ -109,11 +109,12 @@
         <div class="card">
           <div class="card-title"><span>Spindle Drive</span><span id="spindle-rec-label" class="hint"></span></div>
           <div class="row">
-            <button class="btn" id="btn-power">Power: OFF</button>
+            <button class="btn" id="btn-power" data-widget="w-power">Power: OFF</button>
             <button class="btn" id="btn-dir">Dir: FWD ↻</button>
             <button class="btn" id="btn-gear">Gear: HI</button>
           </div>
-          <div class="slider-group">
+          <button class="btn" id="btn-coolant">Coolant: OFF</button>
+          <div class="slider-group" data-widget="w-speed">
             <div class="slider-header"><span>Target Speed</span><span class="val" id="val-rpm">1200 RPM</span></div>
             <input type="range" id="rng-rpm" aria-label="Target speed" />
           </div>
@@ -163,24 +164,28 @@
 
         <div class="card">
           <div class="card-title"><span>Carriage Z (Longitudinal)</span><button class="chip small" id="btn-step">Step 0.1</button></div>
-          <div class="slider-header"><span>Z Position</span><span class="val" id="val-carriage">60.00 mm</span></div>
+          <div data-widget="w-position">
+            <div class="slider-header"><span>Z Position</span><span class="val" id="val-carriage">60.00 mm</span></div>
           <div class="jog-row">
             <button class="step-btn" data-jog="carriage" data-dir="-1">−</button>
             <input type="range" id="rng-carriage" aria-label="Carriage Z" />
             <button class="step-btn" data-jog="carriage" data-dir="1">+</button>
           </div>
-          <div class="slider-header"><span id="cross-slider-label">X Diameter Ø</span><span class="val" id="val-cross">110.00 mm</span></div>
+          </div>
+          <div data-widget="w-diameter">
+            <div class="slider-header"><span id="cross-slider-label">X Diameter Ø</span><span class="val" id="val-cross">110.00 mm</span></div>
           <div class="jog-row">
             <button class="step-btn" data-jog="cross" data-dir="-1">−</button>
             <input type="range" id="rng-cross" aria-label="Cross-slide X" />
             <button class="step-btn" data-jog="cross" data-dir="1">+</button>
+          </div>
           </div>
           <div class="hint">Keys: arrows / WASD jog, Shift = micro-step, Space = E-stop. The 3D handwheels can be dragged.</div>
         </div>
 
         <div class="card">
           <div class="card-title"><span>Power Feed</span><span id="feed-status" class="hint"></span></div>
-          <div class="row">
+          <div class="row" data-widget="w-feed">
             <button class="btn active" id="btn-feed-axis">Axis: Z</button>
             <button class="btn" data-feed="-1" id="btn-feed-neg">◀ Left</button>
             <button class="btn" data-feed="0">Stop</button>
@@ -203,7 +208,7 @@
 
         <div class="card">
           <div class="card-title"><span>Compound Rest</span></div>
-          <div class="slider-group">
+          <div class="slider-group" data-widget="w-swivel">
             <div class="slider-header"><span>Swivel angle (from bed)</span><span class="val" id="val-compound">0°</span></div>
             <input type="range" id="rng-compound" aria-label="Compound angle" />
           </div>
@@ -214,14 +219,22 @@
         </div>
 
         <div class="card">
+          <div class="card-title"><span>Handheld Tool</span></div>
+          <div class="slider-group" data-widget="w-depth">
+            <div class="slider-header"><span>Max Depth / Pass</span><span class="val" id="val-chisel-d">1.5 mm</span></div>
+            <input type="range" id="rng-chisel-d" aria-label="Depth per pass" />
+          </div>
+        </div>
+
+        <div class="card">
           <div class="card-title"><span>Tailstock</span></div>
           <div class="chip-row" id="tail-chips"></div>
           <div class="chip-row" id="bit-chips"></div>
-          <div class="slider-group">
+          <div class="slider-group" data-widget="w-tailstock">
             <div class="slider-header"><span>Tailstock Bed Slide</span><span class="val" id="val-ts-x">14.5 cm</span></div>
             <input type="range" id="rng-ts-x" aria-label="Tailstock slide" />
           </div>
-          <div class="slider-group">
+          <div class="slider-group" data-widget="w-quill">
             <div class="slider-header"><span>Quill Extension</span><span class="val" id="val-quill">2.0 cm</span></div>
             <input type="range" id="rng-quill" aria-label="Quill extension" />
           </div>
@@ -241,7 +254,6 @@
           <div class="tool-grid" id="mounted-tool-grid"></div>
           <div class="card-title" id="size-title"><span>Tip Size</span></div>
           <div class="chip-row" id="tool-size-chips"></div>
-          <button class="btn" id="btn-coolant">Coolant: OFF</button>
         </div>
         <div class="card" id="manual-tools-card" style="display:none">
           <div class="card-title"><span>Handheld Turning Tools</span></div>
@@ -251,14 +263,15 @@
             <div class="slider-header"><span>Blade Width</span><span class="val" id="val-chisel-w">8 mm</span></div>
             <input type="range" id="rng-chisel-w" aria-label="Blade width" />
           </div>
-          <div class="slider-group">
-            <div class="slider-header"><span>Max Depth / Pass</span><span class="val" id="val-chisel-d">1.5 mm</span></div>
-            <input type="range" id="rng-chisel-d" aria-label="Depth per pass" />
-          </div>
         </div>
       </div>
 
       <div class="tab-panel" id="tab-view">
+        <div class="card">
+          <div class="card-title"><span>Widgets</span></div>
+          <button class="btn" id="btn-reset-widgets">Reset widget positions</button>
+          <div class="hint">Drag a widget by its label to move it. Hold a widget for its settings.</div>
+        </div>
         <div class="card">
           <div class="card-title"><span>Safety & Lighting</span></div>
           <div class="row">
@@ -315,24 +328,11 @@
 
   <div id="side-bar">
     <button id="btn-drawer" aria-pressed="true" title="Hide or show the menu"><b>▼</b>Menu</button>
-    <button id="btn-wheels" aria-pressed="true" title="Hide or show the dials"><b>◎</b>Dials</button>
+    <button id="btn-widgets" title="Choose the widgets"><b>◎</b>Widgets</button>
     <button id="btn-tool-picker" title="Choose a tool and size"><b>🛠</b>Tools</button>
   </div>
 
-  <div id="flywheels" hidden>
-    <div class="flywheel" id="fly-position">
-      <div class="fly-label">◀ Position mm ▶</div>
-      <div class="fly-wheel" aria-label="Position dial"></div>
-      <div class="fly-steps"></div>
-    </div>
-    <div class="flywheel" id="fly-diameter">
-      <div class="fly-steps"></div>
-      <div class="fly-main">
-        <div class="fly-label">Ø mm</div>
-        <div class="fly-wheel" aria-label="Diameter dial"></div>
-      </div>
-    </div>
-  </div>
+  <div id="widgets" hidden></div>
 
   <div id="webgl-fallback">
     <div>
