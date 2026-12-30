@@ -9,6 +9,7 @@ import { createRunStrip } from './gcode-run.js';
 import { createSettings } from './gcode-settings.js';
 import { addProgramWidgets } from './gcode-widgets.js';
 import { findFix } from '../gcode/fixes.js';
+import { startWhy, stateLine } from './gcode-words.js';
 import { openSamples } from './samples.js';
 import { typing } from '../input/keyboard.js';
 import {
@@ -204,6 +205,11 @@ $('gc-renum').addEventListener('click', () => open(renumber(editor.text), 'Block
 $('gc-undo').addEventListener('click', () => editor.undo());
 $('gc-redo').addEventListener('click', () => editor.redo());
 let system = false;
+$('gc-keypad-show').addEventListener('click', () => {
+  const on = !body.classList.contains('gc-keypad-on');
+  body.classList.toggle('gc-keypad-on', on);
+  $('gc-keypad-show').setAttribute('aria-pressed', on);
+});
 $('gc-keyboard').addEventListener('click', () => {
   system = !system;
   $('gc-keyboard').setAttribute('aria-pressed', system);
@@ -285,6 +291,8 @@ async function cycleStart(line) {
       loaded = exec.load(editor.text);
       path = exec.getPath();
       offerFix();
+      preview.draw();
+      big.draw();
     }
   }
   // A cut bar that the program replaces with a new blank: ask first
@@ -378,6 +386,9 @@ function nextLine(status) {
   return next ? next.line : status.line + 1;
 }
 const NAMES = { idle: 'Empty', ready: 'Ready', running: 'Running', hold: 'Feed hold', stopped: 'Stopped', alarm: 'Alarm', done: 'Finished' };
+const TEXTS = GCODE.texts;
+/** The state on screen. While the parting question is open the engine still says "running". */
+const stateName = (status) => (status.state === 'running' && $('cut-part-dialog').open ? TEXTS.waiting : NAMES[status.state] ?? status.state);
 
 /** The alarm to show: the running one, else the first found when the program was checked. */
 function alarmOf(status) {
@@ -400,10 +411,17 @@ function refresh() {
   updateRunStrip(status);
   const busy = BUSY.includes(status.state);
   body.classList.toggle('gc-busy', busy);
-  // Start is off while a program runs and reads Continue after a hold; Hold is on only while it runs
-  $('gc-start').disabled = status.state === 'running';
+  // Start is off while a program runs, and when it cannot run; the reason is written below it.
+  // It reads Continue after a hold. Hold is on only while it runs. Reset is off with no program.
+  const why = startWhy(status.state, TEXTS);
+  $('gc-start').disabled = why !== '';
+  $('gc-runto').disabled = why !== '';
   setText('gc-start', status.state === 'hold' ? 'Continue' : 'Start');
   $('gc-hold').disabled = status.state !== 'running';
+  $('gc-reset').disabled = status.state === 'idle';
+  setText('gc-why', why);
+  $('gc-why').hidden = !why;
+  body.classList.toggle('gc-panel-open', active() && !body.classList.contains('drawer-hidden'));
   editor.lock(busy);
   for (const node of panel.querySelectorAll('.gc-lockable')) node.disabled = busy;
 
@@ -427,8 +445,8 @@ function refresh() {
   const warning = loaded?.warnings?.[0];
   setText('gc-warn', !alarm && warning ? `Note, line ${warning.line + 1}: ${warning.message}` : '');
 
-  const name = NAMES[status.state] ?? status.state;
-  const state = status.message && !alarm ? `${name} · ${status.message}` : name;
+  const name = stateName(status);
+  const state = alarm ? name : stateLine(name, status.message);
   setText('gc-state', name);
   $('gc-state').title = status.message;
 
@@ -489,6 +507,7 @@ for (const tab of document.querySelectorAll('.tab-btn')) {
   tab.addEventListener('click', () => {
     const mine = tab.dataset.tab === 'gcode';
     body.classList.toggle('gc-full', mine);
+    body.classList.toggle('gc-panel-open', mine);
     sizeButton();
     if (mine) { check(); preview.draw(); }
   });

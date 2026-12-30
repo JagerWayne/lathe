@@ -631,6 +631,7 @@
                 <button id="gc-renum" class="gc-lockable">Renumber</button>
                 <button id="gc-find-toggle">Find</button>
                 <button id="gc-keyboard" aria-pressed="false">Keyboard</button>
+                <button id="gc-keypad-show" class="gc-wide" aria-pressed="false">Keypad</button>
               </div>
             </details>
           </div>
@@ -651,27 +652,15 @@
         </div>
 
         <div class="gc-view" id="gc-view-run" hidden>
-          <button id="gc-runview">Run view</button>
           <div class="row">
+            <button id="gc-runview">Run view</button>
             <button id="gc-single">Single Block</button>
-            <button id="gc-ostop">Optional Stop</button>
-          </div>
-          <div class="row">
-            <button id="gc-skip">Block Skip</button>
-            <button id="gc-dry">Dry Run</button>
           </div>
           <div class="card">
             <div class="slider-group">
               <div class="slider-header"><span>Feed override</span><span class="val" id="gc-ov-feed-val"></span></div>
               <input type="range" id="gc-ov-feed" aria-label="Feed override" />
             </div>
-            <div class="slider-group">
-              <div class="slider-header"><span>Spindle override</span><span class="val" id="gc-ov-spindle-val"></span></div>
-              <input type="range" id="gc-ov-spindle" aria-label="Spindle override" />
-            </div>
-            <div class="row"><span>Rapid override</span><select id="gc-ov-rapid" aria-label="Rapid override"></select></div>
-            <div class="row"><span>Simulation speed</span><select id="gc-speed" aria-label="Simulation speed"></select></div>
-            <button id="gc-runto">Run to the cursor line</button>
           </div>
           <div class="card">
             <div class="gc-two">
@@ -682,10 +671,30 @@
             <div class="gc-mono" id="gc-fst"></div>
             <div class="gc-mono" id="gc-time"></div>
           </div>
+          <details class="gc-run-more">
+            <summary>More run options</summary>
+            <div class="row">
+              <button id="gc-ostop">Optional Stop</button>
+              <button id="gc-skip">Block Skip</button>
+            </div>
+            <div class="row">
+              <button id="gc-dry">Dry Run</button>
+              <button id="gc-runto">Run to the cursor line</button>
+            </div>
+            <div class="card">
+              <div class="slider-group">
+                <div class="slider-header"><span>Spindle override</span><span class="val" id="gc-ov-spindle-val"></span></div>
+                <input type="range" id="gc-ov-spindle" aria-label="Spindle override" />
+              </div>
+              <div class="row"><span>Rapid override</span><select id="gc-ov-rapid" aria-label="Rapid override"></select></div>
+              <div class="row"><span>Simulation speed</span><select id="gc-speed" aria-label="Simulation speed"></select></div>
+            </div>
+          </details>
         </div>
 
         <div class="gc-view" id="gc-view-setup" hidden></div>
 
+        <p class="gc-why" id="gc-why" hidden></p>
         <div class="gc-run">
           <button id="gc-undo" class="gc-lockable">Undo typing</button>
           <button id="gc-redo" class="gc-lockable">Redo typing</button>

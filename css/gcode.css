@@ -134,3 +134,37 @@ body.splash #gc-strip { display: none; }
 .sample-text p { margin: 0 0 4px; font-size: 12px; color: var(--text-dim); }
 .sample-text .sample-meta { color: var(--text); }
 .sample-text .btn { min-height: 40px; margin-top: 4px; }
+
+/* Start, Run to line and Reset: the reason shown when they are off */
+.gc-why { margin: 0; font-size: 11px; color: var(--text-dim); flex-shrink: 0; }
+.gc-why[hidden] { display: none; }
+#tab-gcode input:disabled, #tab-gcode select:disabled { opacity: 0.5; }
+
+/* Run sub-view: the readouts and feed come first; the rest is under More run options */
+.gc-run-more { flex-shrink: 0; }
+.gc-run-more > summary { list-style: none; display: flex; align-items: center; justify-content: center; min-height: 44px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-elev); color: var(--text); font-weight: 700; font-size: 12px; cursor: pointer; }
+.gc-run-more > summary::-webkit-details-marker { display: none; }
+.gc-run-more[open] > summary { border-color: var(--yellow); color: var(--yellow); }
+.gc-run-more > :not(summary) { margin-top: 6px; }
+
+/* Wide screens: no keypad unless asked for (More > Keypad) */
+.gc-wide { display: none; }
+@media (min-width: 820px) and (min-height: 501px) {
+  .gc-wide { display: block; }
+  body:not(.gc-keypad-on) #gc-pad { display: none; }
+}
+
+/* Smaller drawer: the rows keep their height and the sheet scrolls, so they do not paint over the editor */
+body:not(.gc-full) #tab-gcode.active { height: auto; min-height: 0; }
+/* Phone Smaller: the Samples, Check and More row steps aside and the editor keeps about 7 lines.
+   The program widgets stay above the drawer here, so Start and Hold are in reach; Full brings the rest back. */
+@media (max-width: 819px), (max-height: 500px) {
+  body:not(.gc-full) #tab-gcode.active .gc-tools { display: none; }
+  body:not(.gc-full) #tab-gcode.active #gc-editor { flex: none; height: 150px; }
+}
+
+/* Wide screens: the drawer has its own Start, Hold, Reset and feed, so the program widgets for them step aside.
+   The readouts stay. */
+@media (min-width: 820px) and (min-height: 501px) {
+  body.gc-panel-open:not(.drawer-hidden):not(.gc-runview) .widget[id^="w-gc-"]:not(.gc-readout) { display: none !important; }
+}

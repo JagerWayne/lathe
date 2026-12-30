@@ -13,7 +13,7 @@ function el(parent, tag, className, text) {
 
 function field(parent, label, value, set) {
   const wrap = el(parent, 'label', 'gc-field', label);
-  const input = el(wrap, 'input');
+  const input = el(wrap, 'input', 'gc-lockable');
   input.type = 'number';
   input.step = 'any';
   input.inputMode = 'decimal';
@@ -36,10 +36,14 @@ export function createSettings(host, { get, set, zeroZ, defaults }) {
       const row = el(offsets, 'div', 'gc-fields');
       el(row, 'b', '', name);
       for (const axis of ['x', 'z']) {
-        field(row, axis.toUpperCase(), value[axis], (n) => set({ workOffsets: { ...workOffsets, [name]: { ...value, [axis]: n ?? 0 } } }));
+        // Read the offsets now: the other axis may have changed since this form was drawn
+        field(row, axis.toUpperCase(), value[axis], (n) => {
+          const now = get().workOffsets;
+          set({ workOffsets: { ...now, [name]: { ...now[name], [axis]: n ?? 0 } } });
+        });
       }
     }
-    el(offsets, 'button', 'btn primary', 'Set Z zero here').addEventListener('click', () => { zeroZ(); draw(); });
+    el(offsets, 'button', 'btn primary gc-lockable', 'Set Z zero here').addEventListener('click', () => { zeroZ(); draw(); });
     el(offsets, 'div', 'hint', 'Puts program Z0 where the tool tip is now.');
 
     const table = el(host, 'div', 'card');
@@ -53,6 +57,7 @@ export function createSettings(host, { get, set, zeroZ, defaults }) {
         select.appendChild(new Option(CONFIG.tools.liveTools[key].name, key));
       }
       select.value = entry.tool;
+      select.classList.add('gc-lockable');
       const put = (key, value) => {
         const now = get().tools;
         set({ tools: { ...now, [station]: { ...now[station], [key]: value } } });
@@ -74,6 +79,6 @@ export function createSettings(host, { get, set, zeroZ, defaults }) {
         field(row, label, entry[key], (n) => put(key, key === 'size' ? n : n ?? 0));
       }
     }
-    el(host, 'button', 'btn', 'Restore default tools and offsets').addEventListener('click', () => { defaults(); draw(); });
+    el(host, 'button', 'btn gc-lockable', 'Restore default tools and offsets').addEventListener('click', () => { defaults(); draw(); });
   };
 }
