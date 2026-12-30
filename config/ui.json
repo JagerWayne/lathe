@@ -83,10 +83,10 @@
     "_about": "Pieces cut off in this visit, listed in the Project tab until the app closes. keep: how many.",
     "keep": 8,
     "title": "Parts",
-    "hint": "Pieces cut off in this visit. Save any of them as an STL file.",
+    "hint": "Pieces cut off in this visit. Save any of them as a file.",
     "empty": "No parts yet. A piece you cut off is listed here.",
     "size": "Ø {dia} mm × {length} mm",
-    "save": "Save STL",
+    "save": "Save file",
     "close": "Close",
     "discard": "Discard"
   },
@@ -94,13 +94,22 @@
     "_about": "The cut part is saved on this device after a change, at most once per delayMs while cutting goes on.",
     "delayMs": 2000
   },
+  "modelFormat": {
+    "_about": "File types offered when saving a part. default is used when nothing is chosen. mime: the download type.",
+    "default": "stl",
+    "options": [
+      { "id": "stl", "label": "STL", "ext": ".stl", "mime": "model/stl" },
+      { "id": "3mf", "label": "3MF (keeps mm, smaller)", "ext": ".3mf", "mime": "model/3mf" }
+    ]
+  },
   "stlName": {
-    "_about": "Naming of saved STL files. A running G-code program suggests its title comment; otherwise the last name used.",
+    "_about": "Naming of saved files. A running G-code program suggests its title comment; otherwise the last name used.",
+    "formatLabel": "File type",
     "partDefault": "lathe-part",
     "cutDefault": "lathe-cut-part",
     "maxLength": 60,
     "label": "File name",
-    "exportTitle": "Export STL (mm)",
+    "exportTitle": "Export file (mm)",
     "export": "Export",
     "cancel": "Cancel",
     "qualityLabel": "Detail",

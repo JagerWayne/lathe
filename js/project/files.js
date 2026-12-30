@@ -4,6 +4,7 @@ import { state, stock } from '../state.js';
 import { events } from '../events.js';
 import { kit } from '../kit.js';
 import { buildSTL, serializeProject, parseProject, PROJECT_MAX_CHARS } from '../modules/export.js';
+import { stlToThreeMF } from '../modules/threemf.js';
 import {
   profileRadii, innerRadii, roughness, heat, knurl, thread, threadIn,
   gapLo, gapHi, normalizeSlice, getSliceSpacing, loadProfile, milled, commitSlices, ANGLES, isShortened
@@ -29,6 +30,14 @@ export const stlQualityNamed = (id) => STL_QUALITIES.find((q) => q.id === id) ??
 /** Fills a <select> with the STL qualities, the default one chosen. */
 export function fillQualityChoices(select) {
   select.replaceChildren(...STL_QUALITIES.map((q) => new Option(q.label, q.id, false, q.id === CONFIG.ui.stlQuality.default)));
+}
+
+const FILE_FORMATS = CONFIG.ui.modelFormat.options;
+export const formatNamed = (id) => FILE_FORMATS.find((f) => f.id === id) ?? FILE_FORMATS.find((f) => f.id === CONFIG.ui.modelFormat.default);
+
+/** Fills a <select> with the file types, the default one chosen. */
+export function fillFormatChoices(select) {
+  select.replaceChildren(...FILE_FORMATS.map((f) => new Option(f.label, f.id, false, f.id === CONFIG.ui.modelFormat.default)));
 }
 
 /** Any thread or knurl on slices i0..i1 (the STL does not hold them). */
@@ -74,7 +83,7 @@ export function stlBuffer(i0 = 0, i1 = stock.end, qualityId = CONFIG.ui.stlQuali
   return buildStl(captureSlices(i0, i1), qualityId);
 }
 
-// ---- STL file names ----------------------------------------------------------
+// ---- file names ----------------------------------------------------------
 const NAME_KEY = 'lathe-stl-name';
 
 /** A typed name made safe for any filesystem, without ".stl". May be ''. */
@@ -104,20 +113,22 @@ export function suggestedStlName(fallback) {
   return programName() || cleanName(last) || fallback;
 }
 
-/** Downloads the STL as `<typed>.stl` and remembers the name. Returns the file name. */
-export function downloadStl(buffer, typed, fallback) {
+/** Downloads the file as `<typed><ext>` and remembers the name. Returns the file name. */
+export function downloadModel(data, typed, fallback, format) {
+  const f = formatNamed(format);
   const name = cleanName(typed) || fallback;
   try { localStorage.setItem(NAME_KEY, name); } catch { /* not kept after a reload */ }
-  download(buffer, `${name}.stl`, 'model/stl');
-  return `${name}.stl`;
+  download(data, `${name}${f.ext}`, f.mime);
+  return `${name}${f.ext}`;
 }
 
-/** Builds and downloads a captured part, showing "Saving..." first and the size after. */
-export async function saveStl(cap, typed, fallback, qualityId) {
+/** Builds and downloads a captured part as STL or 3MF, showing "Saving..." first and the size after. */
+export async function saveModel(cap, typed, fallback, qualityId, format = 'stl') {
   events.notify('Saving…');
   await new Promise((done) => setTimeout(done, 30));   // let the message paint before the build
-  const buffer = buildStl(cap, qualityId);
-  const file = downloadStl(buffer, typed, fallback);
+  const stl = buildStl(cap, qualityId);
+  const buffer = format === '3mf' ? await stlToThreeMF(stl) : stl;
+  const file = downloadModel(buffer, typed, fallback, format);
   const kb = buffer.byteLength / 1000;
   const size = kb < 1000 ? `${Math.round(kb)} kB` : `${(kb / 1000).toFixed(1)} MB`;
   events.notify(`Saved ${file}, ${size}. It is in your downloads.`);
