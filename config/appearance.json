@@ -15,7 +15,7 @@
     "ok": "#22C55E",
     "warn": "#F59E0B"
   },
-  "scene": {"background": "#161922", "fogNear": 95, "fogFar": 220, "exposure": 1.0, "maxPixelRatio": 2},
+  "scene": {"background": "#161922", "fogNear": 95, "fogFar": 220, "exposure": 1.0, "maxPixelRatio": 2.75},
   "environment": {"intensity": 0.5, "blur": 0.04},
   "lights": {
     "hemisphere": {"sky": "#dbeafe", "ground": "#27272a", "intensity": 0.3},
@@ -23,7 +23,8 @@
       "color": "#fffbeb",
       "intensity": 1.4,
       "position": [22, 46, 30],
-      "shadowMapSize": 2048
+      "shadowMapSize": 2048,
+      "shadowNormalBias": 0.06
     },
     "rim": {
       "color": "#93c5fd",

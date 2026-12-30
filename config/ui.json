@@ -117,5 +117,5 @@
     "crossCmPerRev": 0.5,
     "quillCmPerRev": 1.0
   },
-  "stlRadialSegments": 48
+  "stlRadialSegments": 128
 }

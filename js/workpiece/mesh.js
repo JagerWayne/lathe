@@ -17,7 +17,7 @@ import {
 } from './profile.js';
 
 export let workpieceMesh = null;
-let workpieceDirty = false;
+let dirty = null;                   // [first, last] slice changed since the last sync
 
 /** Ring angles. `eval` is nudged into the column's own flat for normals. */
 function makeColumns() {
@@ -81,7 +81,7 @@ function createGeometry(segments, cols) {
 }
 
 /** Writes slices i0..i1 of the profile into the mesh (spare segments collapse). */
-function writeGeometry(mesh, i0, i1) {
+function writeGeometry(mesh, i0, i1, from = i0, to = i1) {
   const geom = mesh.geometry;
   const { segments, cols } = geom.userData;
   const C = cols.length;
@@ -109,6 +109,11 @@ function writeGeometry(mesh, i0, i1) {
     A.aThread.array[v] = t === 0 ? thread[i] : t === 1 ? threadIn[i] : 0;
   };
 
+  // Changed slices also move the normals of the segments next to them
+  const whole = from <= i0 && to >= i1;
+  const first = whole ? 0 : Math.max(0, from - i0 - 2);
+  const last = whole ? segments : Math.min(segments, to - i0 + 2);
+
   for (let side = 0; side < 2; side++) {
     const radius = side === 0 ? profileRadii : innerRadii;
     const segN = (s) => {   // normal of segment s in the (axial, radial) plane
@@ -116,7 +121,7 @@ function writeGeometry(mesh, i0, i1) {
       const h = Math.hypot(spacing, dr);
       return [-dr / h, spacing / h];
     };
-    for (let n = 0; n < segments; n++) {
+    for (let n = first; n < last; n++) {
       const s = i0 + n;
       for (let e = 0; e < 2; e++) {
         const row = side * sideVerts + (n * 2 + e) * C;
@@ -177,8 +182,26 @@ function writeGeometry(mesh, i0, i1) {
     }
   }
 
-  for (const [name] of ATTRS) A[name].needsUpdate = true;
+  upload(mesh, first, last);
   writeGaps(mesh, i0, i1, atLimit, round);
+}
+
+/** Sends the GPU only the segments written since the mesh was last drawn. */
+function upload(mesh, first, last) {
+  const { segments, cols, pending } = mesh.geometry.userData;
+  const C = cols.length;
+  const a = Math.min(first, pending?.[0] ?? first);
+  const b = Math.max(last, pending?.[1] ?? last);
+  mesh.geometry.userData.pending = [a, b];
+  const sideVerts = segments * 2 * C;
+  for (const [name, size] of ATTRS) {
+    const attr = mesh.geometry.attributes[name];
+    attr.clearUpdateRanges();
+    for (const [at, count] of [[a * 2 * C, (b - a) * 2 * C], [sideVerts + a * 2 * C, (b - a) * 2 * C], [2 * sideVerts, 4 * C]]) {
+      attr.addUpdateRange(at * size, count * size);
+    }
+    attr.needsUpdate = true;
+  }
 }
 
 /**
@@ -342,6 +365,7 @@ function makeMesh(geom) {
   m.castShadow = true;
   m.receiveShadow = true;
   m.frustumCulled = false;
+  m.onAfterRender = () => { m.geometry.userData.pending = null; };
   return m;
 }
 
@@ -370,19 +394,21 @@ export function buildWorkpieceMesh() {
   rebuildWorkpieceMesh();
 }
 
-export function syncWorkpieceGeometry() {
-  writeGeometry(workpieceMesh, 0, stock.end);
+export function syncWorkpieceGeometry(from = 0, to = stock.end) {
+  writeGeometry(workpieceMesh, 0, stock.end, from, to);
   setStockMaterial(state.material);
   updateChuckJaws();
-  workpieceDirty = false;
+  dirty = null;
 }
 
-export function markWorkpieceDirty() {
-  workpieceDirty = true;
+/** Marks slices i0..i1 as changed; everything when called without them. */
+export function markWorkpieceDirty(i0, i1 = i0) {
+  if (i0 === undefined) [i0, i1] = [0, SEGMENTS];
+  dirty = dirty ? [Math.min(dirty[0], i0), Math.max(dirty[1], i1)] : [i0, i1];
 }
 
 export function flushWorkpieceGeometry() {
-  if (workpieceDirty) syncWorkpieceGeometry();
+  if (dirty) syncWorkpieceGeometry(...dirty);
 }
 
 export function setStockMaterial(id) {

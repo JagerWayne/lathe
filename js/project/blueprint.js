@@ -1,7 +1,7 @@
 // Blueprint challenge: translucent target in 3D and the PiP, with a live score.
 import * as THREE from 'three';
 import { CONFIG } from '../config.js';
-import { CHUCK_FACE_X, SPINDLE_Y } from '../constants.js';
+import { CHUCK_FACE_X, SPINDLE_Y, roundSegments } from '../constants.js';
 import { state, stock } from '../state.js';
 import { createBlueprints, score } from '../modules/blueprints.js';
 import { scene } from '../scene/renderer.js';
@@ -21,7 +21,7 @@ function lathe(radiusAt, length, material) {
     const x = (i / n) * length;
     points.push(new THREE.Vector2(radiusAt(x), x));
   }
-  const geo = new THREE.LatheGeometry(points, 40);
+  const geo = new THREE.LatheGeometry(points, roundSegments(40));
   geo.rotateZ(-Math.PI / 2);
   return new THREE.Mesh(geo, material);
 }

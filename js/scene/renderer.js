@@ -74,6 +74,7 @@ keyLight.shadow.camera.right = d;
 keyLight.shadow.camera.top = d;
 keyLight.shadow.camera.bottom = -d;
 keyLight.shadow.bias = -0.0005;
+keyLight.shadow.normalBias = lights.key.shadowNormalBias;
 scene.add(keyLight);
 
 const rimLight = new THREE.DirectionalLight(lights.rim.color, lights.rim.intensity);

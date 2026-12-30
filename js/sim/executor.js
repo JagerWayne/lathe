@@ -27,7 +27,6 @@ import { kit } from '../kit.js';
 import { compile } from '../gcode/interpreter.js';
 import { showToolpath } from '../scene/toolpath.js';
 import { profileRadii, innerRadii, knurl, thread, threadIn, hasGaps } from '../workpiece/profile.js';
-import { markWorkpieceDirty } from '../workpiece/mesh.js';
 import {
   setPower, setGear, setRpm, setCarvingMode, selectTool, squareCompound, mountBlank
 } from '../ui/panels.js';
@@ -617,7 +616,6 @@ export function tick(dt) {
     acc -= H;
   }
   if (acc > H) acc = 0;           // a slow machine runs slower instead of falling behind
-  markWorkpieceDirty();
   events.poseChanged();
   sinceEmit += dt;
   if (mode === wasMode && sinceEmit >= 0.1) emit();

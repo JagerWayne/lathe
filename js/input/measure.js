@@ -1,6 +1,6 @@
 // Digital caliper: tap the workpiece (3D or PiP) to read the local size.
 import * as THREE from 'three';
-import { CHUCK_FACE_X, SPINDLE_Y } from '../constants.js';
+import { CHUCK_FACE_X, SPINDLE_Y, roundSegments } from '../constants.js';
 import { state, stock } from '../state.js';
 import { canvas, camera, scene, pipCam } from '../scene/renderer.js';
 import { workpieceMesh } from '../workpiece/mesh.js';
@@ -11,7 +11,7 @@ const panel = document.getElementById('measure-panel');
 const button = document.getElementById('btn-measure');
 const raycaster = new THREE.Raycaster();
 const ring = new THREE.Mesh(
-  new THREE.TorusGeometry(1, 0.05, 6, 48).rotateY(Math.PI / 2),
+  new THREE.TorusGeometry(1, 0.05, 6, roundSegments(48)).rotateY(Math.PI / 2),
   new THREE.MeshBasicMaterial({ color: '#22d3ee', depthTest: false, transparent: true })
 );
 ring.visible = false;

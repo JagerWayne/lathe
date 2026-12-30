@@ -12,6 +12,8 @@ export const SLICES = machine.mesh.slices;
 export const SEGMENTS = SLICES - 1;
 export const RADIAL_SEGS = machine.mesh.radialSegments;
 export const CREASE_COS = Math.cos(THREE.MathUtils.degToRad(machine.mesh.creaseAngleDeg));
+/** Segment count for a round machine part; nuts and other polygons (< 10) stay as they are. */
+export const roundSegments = (n) => (n >= 10 ? n * CONFIG.view.detail.roundSegmentFactor : n);
 export const MIN_CUT_RPM = physics.spindle.stoppedBelowRpm;
 
 export const SADDLE_HALF_W = machine.carriage.saddleWidth / 2;

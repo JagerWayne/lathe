@@ -4,6 +4,7 @@ import { CONFIG } from '../config.js';
 import { scene } from '../scene/renderer.js';
 import { matRed, matYellow, matBlack, matAnodized, matSteel, matDarkSteel, matBench } from '../scene/surfaces.js';
 import { latheGroup, addMesh } from './parts.js';
+import { roundSegments } from '../constants.js';
 
 // Workshop Floor & 1 cm Grid
 const g = CONFIG.appearance.grid;
@@ -56,7 +57,7 @@ for (let xOff = -24; xOff <= 24; xOff += 8) {
 // Longitudinal Bed Leadscrew (front)
 export const bedLeadscrew = addMesh(
   bedGroup,
-  new THREE.CylinderGeometry(0.45, 0.45, 42, 12),
+  new THREE.CylinderGeometry(0.45, 0.45, 42, roundSegments(12)),
   matSteel,
   2, 4.4, 8.6, 0, 0, Math.PI / 2
 );
@@ -106,8 +107,8 @@ for (let bx of [-5.2, 1.8]) {
 }
 
 // Circular black bearing flange on right face of headstock (centered at spindle Y=12 -> local Y=6)
-addMesh(headstockGroup, new THREE.CylinderGeometry(4.4, 4.6, 0.9, 32), matBlack, 8.3, 6.0, 0, 0, 0, Math.PI / 2);
+addMesh(headstockGroup, new THREE.CylinderGeometry(4.4, 4.6, 0.9, roundSegments(32)), matBlack, 8.3, 6.0, 0, 0, 0, Math.PI / 2);
 for (let a = 0; a < 4; a++) {
   const ang = a * Math.PI / 2 + Math.PI / 4;
-  addMesh(headstockGroup, new THREE.CylinderGeometry(0.32, 0.32, 0.6, 10), matSteel, 8.7, 6.0 + Math.sin(ang) * 3.5, Math.cos(ang) * 3.5, 0, 0, Math.PI / 2);
+  addMesh(headstockGroup, new THREE.CylinderGeometry(0.32, 0.32, 0.6, roundSegments(10)), matSteel, 8.7, 6.0 + Math.sin(ang) * 3.5, Math.cos(ang) * 3.5, 0, 0, Math.PI / 2);
 }

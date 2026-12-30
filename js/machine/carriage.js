@@ -1,6 +1,6 @@
 // Carriage, apron, cross-slide, compound, tool post, coolant and the mounted tool.
 import * as THREE from 'three';
-import { SPINDLE_Y } from '../constants.js';
+import { SPINDLE_Y, roundSegments } from '../constants.js';
 import { CONFIG } from '../config.js';
 import { getMountedToolSpec } from '../sim/tools.js';
 import { state } from '../state.js';
@@ -23,12 +23,12 @@ addMesh(carriageGroup, new THREE.CylinderGeometry(0.65, 0.65, 0.9, 6), matBrass,
 addMesh(carriageGroup, new THREE.BoxGeometry(size.saddleWidth, 0.55, 3.6), matRed, 0, 8.4, 8.6);
 addMesh(carriageGroup, new THREE.BoxGeometry(4.4, 0.95, 5.25), matBlack, 0, 8.775, 10.175);
 // Orientation is baked into the geometry so rotation.z spins about the shaft.
-export const crossLeadscrew = addMesh(carriageGroup, new THREE.CylinderGeometry(0.32, 0.32, 7.1, 10).rotateX(Math.PI / 2), matSteel, 0, CROSS_Y, 10.35);
+export const crossLeadscrew = addMesh(carriageGroup, new THREE.CylinderGeometry(0.32, 0.32, 7.1, roundSegments(10)).rotateX(Math.PI / 2), matSteel, 0, CROSS_Y, 10.35);
 export const crossWheel = new THREE.Group();
 crossWheel.position.set(0, CROSS_Y, 14.0);
 carriageGroup.add(crossWheel);
-addMesh(crossWheel, new THREE.CylinderGeometry(1.4, 1.4, 0.6, 18).rotateX(Math.PI / 2), matYellow);
-addMesh(crossWheel, new THREE.CylinderGeometry(0.25, 0.25, 1.0, 10).rotateX(Math.PI / 2), matBlack, 0, 1.0, 0.7);
+addMesh(crossWheel, new THREE.CylinderGeometry(1.4, 1.4, 0.6, roundSegments(18)).rotateX(Math.PI / 2), matYellow);
+addMesh(crossWheel, new THREE.CylinderGeometry(0.25, 0.25, 1.0, roundSegments(10)).rotateX(Math.PI / 2), matBlack, 0, 1.0, 0.7);
 export const crossCollar = hardware.createMicrometerCollar();
 crossCollar.position.set(0, CROSS_Y, 13.35);
 carriageGroup.add(crossCollar);

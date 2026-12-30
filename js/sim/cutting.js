@@ -183,7 +183,7 @@ function applyCutting(x0, z0, x1, z1, opts) {
       knurl[i] = 0;
       (internal ? threadIn : thread)[i] = opts.thread || 0;
     }
-    markWorkpieceDirty();
+    markWorkpieceDirty(i);
     if (amount > removedMax) {
       removedMax = amount;
       lastContact = { i, r: cutR };
@@ -197,10 +197,11 @@ function applyCutting(x0, z0, x1, z1, opts) {
       const r = internal ? innerRadii[i] : profileRadii[i];
       if (Math.abs(sweepTarget[i] - r) < 0.02) (internal ? threadIn : thread)[i] = opts.thread;
     }
-    markWorkpieceDirty();
+    if (hi >= lo) markWorkpieceDirty(lo, hi);
   }
   if (removedMax > 0) {
     const fell = dropLooseRings();
+    if (fell) markWorkpieceDirty();
     if (!internal) severIfThrough(fell ? 0 : lo, fell ? stock.end : hi);
   }
 }
@@ -230,11 +231,11 @@ function applySurface(x, z, profile, dt, kind, code = 2) {
       knurl[i] = code;
     }
     touched = true;
+    markWorkpieceDirty(i);
     lastContact = { i, r: profileRadii[i] };
   });
   if (touched) {
     state.engagement = Math.max(state.engagement, kind === 'sand' ? 0.05 : 0.4);
-    markWorkpieceDirty();
   }
   return touched;
 }
@@ -272,10 +273,10 @@ function updateDrilling() {
     roughness[i] = Math.max(roughness[i], finish.boreRoughness);
     threadIn[i] = 0;
     lastContact = { i, r };
-    markWorkpieceDirty();
+    markWorkpieceDirty(i);
   }
   if (cut > 0) {
-    dropLooseRings();
+    if (dropLooseRings()) markWorkpieceDirty();
     state.engagement = Math.max(state.engagement, Math.min(cut * 10, drill.diaMm / 2));
     state.lastDOC = Math.max(state.lastDOC, cut * 10);
   }

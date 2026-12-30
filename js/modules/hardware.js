@@ -10,6 +10,8 @@
  * (+x toward the tailstock, +z toward the operator, i.e. down in the top-down overlay).
  */
 import * as THREE from 'three';
+import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
+import { roundSegments } from '../constants.js';
 
 const DEG = Math.PI / 180;
 
@@ -118,19 +120,18 @@ function hwBox(parent, mat, w, h, d, x, y, z) {
 
 /** Cylinder with its axis baked into the geometry, so later rotations are clean spins. */
 function hwCyl(parent, mat, axis, r1, r2, len, x, y, z, seg = 24) {
-  const g = new THREE.CylinderGeometry(r1, r2, len, seg); // r1 is at the + end of the axis
+  const g = new THREE.CylinderGeometry(r1, r2, len, roundSegments(seg)); // r1 is at the + end of the axis
   if (axis === 'x') g.rotateZ(-Math.PI / 2);
   if (axis === 'z') g.rotateX(Math.PI / 2);
   return hwMesh(parent, g, mat, x, y, z);
 }
 
 function hwLatheX(pts, seg = 24) { // pts: [x, r] in cm, revolved about the X axis
-  const g = new THREE.LatheGeometry(pts.map(([x, r]) => new THREE.Vector2(r, x)), seg);
+  const g = new THREE.LatheGeometry(pts.map(([x, r]) => new THREE.Vector2(r, x)), roundSegments(seg));
   g.rotateZ(-Math.PI / 2);
-  const flat = g.toNonIndexed();
+  const smooth = toCreasedNormals(g, 40 * DEG);   // round surfaces smooth, steps sharp
   g.dispose();
-  flat.computeVertexNormals();
-  return flat;
+  return smooth;
 }
 
 /** Hollow ring about the X axis, spanning x0..x1. */
@@ -602,11 +603,11 @@ export function createHardware(config, { materials = {} } = {}) {
     lid.position.set(0, hy, hz);
     root.add(lid);
     // after rotateZ the cylinder axis is X and theta runs from +Z toward +Y
-    const shellGeo = new THREE.CylinderGeometry(R, R, x1 - x0, 40, 1, true, a0, a1 - a0);
+    const shellGeo = new THREE.CylinderGeometry(R, R, x1 - x0, roundSegments(40), 1, true, a0, a1 - a0);
     shellGeo.rotateZ(Math.PI / 2);
     hwMesh(lid, shellGeo, mat('polycarbonate'), (x0 + x1) / 2, AXIS_Y - hy, -hz);
     for (const x of [x0, x1]) {
-      const rim = new THREE.TorusGeometry(R, 0.13, 8, 40, a1 - a0);
+      const rim = new THREE.TorusGeometry(R, 0.13, 8, roundSegments(40), a1 - a0);
       rim.rotateZ(a0);
       rim.rotateY(-Math.PI / 2);
       hwMesh(lid, rim, black, x, AXIS_Y - hy, -hz);
@@ -752,7 +753,7 @@ export function createHardware(config, { materials = {} } = {}) {
     const cap = mat('steel');
     const spin = new THREE.Group();
     g.add(spin);
-    const geo = new THREE.CylinderGeometry(radius, radius, thickness, 48);
+    const geo = new THREE.CylinderGeometry(radius, radius, thickness, roundSegments(48));
     geo.rotateX(Math.PI / 2);
     const m = new THREE.Mesh(geo, [band, cap, cap]);
     m.castShadow = true;
@@ -780,7 +781,7 @@ export function createHardware(config, { materials = {} } = {}) {
     const wheel = new THREE.Group();
     wheel.position.set(cx, cy, c.wheelZ);
     g.add(wheel);
-    hwMesh(wheel, new THREE.TorusGeometry(R, 0.22, 10, 36), mat('yellow'));
+    hwMesh(wheel, new THREE.TorusGeometry(R, 0.22, 10, roundSegments(36)), mat('yellow'));
     for (let i = 0; i < 3; i++) {
       const a = (i * Math.PI * 2) / 3;
       hwBox(wheel, mat('yellow'), 0.3, R, 0.25, -Math.sin(a) * R / 2, Math.cos(a) * R / 2, 0).rotation.z = a;
@@ -898,7 +899,7 @@ export function createHardware(config, { materials = {} } = {}) {
     const aim = new THREE.Vector3(0, AXIS_Y, 0).sub(end);
     const dist = aim.length();
     aim.normalize();
-    const nozzle = hwMesh(g, new THREE.CylinderGeometry(0.14, 0.34, 0.9, 14), mat('hoseOrange'));
+    const nozzle = hwMesh(g, new THREE.CylinderGeometry(0.14, 0.34, 0.9, roundSegments(14)), mat('hoseOrange'));
     nozzle.position.copy(end).addScaledVector(aim, 0.55);
     nozzle.quaternion.setFromUnitVectors(up, aim);
     const tip = end.clone().addScaledVector(aim, 1.0);
@@ -1088,7 +1089,7 @@ export function createHardware(config, { materials = {} } = {}) {
     g.name = 'steady-rest';
     const iron = mat('castIron');
     const R = c.ringRadius;
-    const arc = new THREE.TorusGeometry(R, c.ringTube, 10, 64, c.sweepAngle * DEG);
+    const arc = new THREE.TorusGeometry(R, c.ringTube, 10, roundSegments(64), c.sweepAngle * DEG);
     arc.rotateZ(c.startAngle * DEG);
     arc.rotateY(-Math.PI / 2);
     hwMesh(g, arc, iron, 0, AXIS_Y, 0);

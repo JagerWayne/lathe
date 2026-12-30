@@ -1,7 +1,7 @@
 // Spindle and workholding: faceplate, 3/4-jaw chucks, ER32 collet and spur drive.
 import * as THREE from 'three';
 import { CONFIG } from '../config.js';
-import { SPINDLE_Y, CHUCK_FACE_X } from '../constants.js';
+import { SPINDLE_Y, CHUCK_FACE_X, roundSegments } from '../constants.js';
 import { state, stock } from '../state.js';
 import { profileRadii, getSliceSpacing, blankLimit } from '../workpiece/profile.js';
 import { matYellow, matBlack, matSteel, matBrass } from '../scene/surfaces.js';
@@ -16,18 +16,18 @@ spindleGroup.position.set(-14, SPINDLE_Y, 0);
 latheGroup.add(spindleGroup);
 
 // Stepped spindle shaft
-addMesh(spindleGroup, new THREE.CylinderGeometry(1.9, 2.1, 3.6, 28), matSteel, 1.8, 0, 0, 0, 0, Math.PI / 2);
+addMesh(spindleGroup, new THREE.CylinderGeometry(1.9, 2.1, 3.6, roundSegments(28)), matSteel, 1.8, 0, 0, 0, 0, Math.PI / 2);
 
 // Faceplate with its wood screws
 const faceplateGroup = new THREE.Group();
 spindleGroup.add(faceplateGroup);
-addMesh(faceplateGroup, new THREE.CylinderGeometry(faceplateRadius, faceplateRadius, 0.95, 40), matSteel, 4.02, 0, 0, 0, 0, Math.PI / 2);
-addMesh(faceplateGroup, new THREE.CylinderGeometry(0.55, 0.75, 0.6, 16), matBrass, 4.6, 0, 0, 0, 0, Math.PI / 2);
+addMesh(faceplateGroup, new THREE.CylinderGeometry(faceplateRadius, faceplateRadius, 0.95, roundSegments(40)), matSteel, 4.02, 0, 0, 0, 0, Math.PI / 2);
+addMesh(faceplateGroup, new THREE.CylinderGeometry(0.55, 0.75, 0.6, roundSegments(16)), matBrass, 4.6, 0, 0, 0, 0, Math.PI / 2);
 for (let i = 0; i < 4; i++) {
   const a = (i * Math.PI) / 2;
   addMesh(faceplateGroup, new THREE.BoxGeometry(0.2, 0.45, 2.2), matBlack, 4.45, Math.sin(a) * 2.8, Math.cos(a) * 2.8, a, 0, 0);
 }
-addMesh(faceplateGroup, new THREE.TorusGeometry(faceplateRadius - 0.15, 0.12, 8, 40), matYellow, 4.4, 0, 0, 0, Math.PI / 2, 0);
+addMesh(faceplateGroup, new THREE.TorusGeometry(faceplateRadius - 0.15, 0.12, 8, roundSegments(40)), matYellow, 4.4, 0, 0, 0, Math.PI / 2, 0);
 const screws = hardware.createFaceplateScrews();
 faceplateGroup.add(screws);
 
