@@ -144,7 +144,7 @@ function sectionDia(lenMm) {
 /** The bar check for one section: null when the inputs need no bar. */
 function barCheck(key) {
   const need = wanted[key];
-  if (!(need > 0)) return null;
+  if (!(need > 0) || !(wantedLen[key] > 0)) return null;
   const sec = sectionDia(wantedLen[key]);
   return { ...sec, need, len: wantedLen[key], differs: !sec.milled && Math.abs(sec.dia - need) > BAR_TOLERANCE_MM };
 }
@@ -318,7 +318,7 @@ updateGear();
 // ---- Machine facts for the steps --------------------------------------------
 /** Tool-facing part angle of each side (or tooth), from the divide start (indexNext turns from there). */
 function sideAngles(s, n) {
-  const from = s.divide ? s.from : state.cAngle;
+  const from = s.divide === n ? s.from : state.cAngle;   // a divide for another job is not this one's
   return Array.from({ length: n }, (_, k) => partAngleFacingTool(from + (k * 360) / n));
 }
 /** Steps the machine can show as done for the job in `key`, or null when its inputs are not set. */
@@ -332,13 +332,11 @@ function machineFlags(key) {
   // Index k sits at divideFrom + k steps, as indexNext turns it.
   if (n === 1 || s.divide === n) {
     const inner = Math.max(0, stock.end - Math.round(((cutLen[key] - 1) / 10) / getSliceSpacing()));   // 1 mm short of the inner end
-    if (!anyMilled(inner, stock.end)) {
-      sideCuts[key] = Array(n).fill(false);      // nothing cut yet, or a new blank
-    } else {
-      // A side is cut when the surface there is at the cutter's floor, not the bar's outside
-      const floor = input.cutterX / 20 + 0.005;   // cm radius, with 0.05 mm allowed
-      sideCuts[key] = sideAngles(s, n).map((a) => isMilled(inner) && radiusAt(inner, a) <= floor);
-    }
+    // Nothing milled at the inner end: no side is cut yet, or this is a new blank
+    const milled = anyMilled(inner, stock.end);
+    // A side is cut when the surface there is at the cutter's floor, not the bar's outside
+    const floor = input.cutterX / 20 + 0.005;   // cm radius, with 0.05 mm allowed
+    sideCuts[key] = milled ? sideAngles(s, n).map((a) => isMilled(inner) && radiusAt(inner, a) <= floor) : Array(n).fill(false);
   }
   const sideCut = sideCuts[key] ?? Array(n).fill(false);
   const cut = s.cutter;
@@ -355,14 +353,17 @@ function machineFlags(key) {
     atDepth: !!cut && Math.abs(tip - input.cutterX) < TIP_TOLERANCE_MM,
     xOut: tip > wanted[key] + TIP_TOLERANCE_MM,
     sideCut,
-    tooth: s.divide ? s.tooth : 1,
+    tooth: s.divide === n ? s.tooth : 1,
   }, key === 'flat' ? n > 1 : true);
 }
-// Short step names for the line under the load meter (the card has the full text)
-const SHORT = {
-  flat: ['Turn bar to Ø', 'Cutter, divide', 'Lock C, start', 'Set X depth', 'Feed past, X out', 'Tap Divide'],
-  gear: ['Turn blank to Ø', 'Gear cutter, divide', 'Lock C, start', 'Set X depth', 'Feed across, X out', 'Tap Divide'],
-};
+// Short step names with their numbers, for the line under the load meter (the card has the full text)
+function shortSteps(key) {
+  const j = key === 'flat' ? flat : gear;
+  const x = +j.cutterX.toFixed(2);
+  return key === 'flat'
+    ? [`Turn end to Ø${+j.dia.toFixed(2)}`, 'Cutter, divide', 'Lock C, start', `Set X to Ø${x}`, 'Feed past, X out', 'Tap Divide']
+    : [`Turn blank to Ø${+j.outsideDia.toFixed(2)}`, 'Gear cutter, divide', 'Lock C, start', `Set X to Ø${x}`, 'Feed across, X out', 'Tap Divide'];
+}
 
 // ---- Readout line -----------------------------------------------------------
 const line = $('mill-line');
@@ -392,7 +393,7 @@ export function updateMilling() {
       else {
         const n = key === 'flat' ? flat?.sides : gear?.teeth;
         const pos = positionLine(key === 'flat' ? 'Side' : 'Tooth', s, n);
-        jobText = [pos, `Next: ${SHORT[key][at]}`].filter(Boolean).join(' · ');
+        jobText = [pos, `Next: ${shortSteps(key)[at]}`].filter(Boolean).join(' · ');
       }
     }
   }

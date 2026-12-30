@@ -93,7 +93,10 @@ export function applyCLock(on) {
 }
 export function setCLock(on) {
   if (lock.blocked()) return false;
+  const wasLocked = state.spindleMode === 'mill';
   applyCLock(!!on);
+  // The divisions start where C is locked, as the card asks for (Set divide, then Lock C)
+  if (on && !wasLocked && divide) { divideFrom = state.cAngle; step = 0; emit(); }
   return true;
 }
 
