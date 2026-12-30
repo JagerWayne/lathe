@@ -11,13 +11,15 @@ import { addProgramWidgets } from './gcode-widgets.js';
 import { typing } from '../input/keyboard.js';
 import {
   GCODE, sampleText, loadAutosave, autosave, saveProgramFile, renumber, loadPrevious, keepPrevious, dropPrevious,
-  isFromSample, setFromSample
+  isFromSample, setFromSample, loadSaved, storeSaved, isSavedText
 } from '../project/program-files.js';
 import { isOwnProgram } from '../project/keep.js';
-import { confirmCutAway } from './ask.js';
+import { confirmCutAway, ask } from './ask.js';
 
 const NEW_PROGRAM = '%\nO0001\nG21 G99\n\nM30\n%';
 const own = (text) => isOwnProgram(text, [...GCODE.samples.map(sampleText), NEW_PROGRAM]);
+// Only the user's own program that is not kept under My programs needs a backup
+const backupable = (text) => own(text) && !isSavedText(text);
 const showBack = () => { $('gc-back').hidden = !loadPrevious(); };
 
 const $ = (id) => document.getElementById(id);
@@ -97,7 +99,7 @@ async function replaceProgram(text, message, { freshBlank = false, sample = fals
   if (isBusy()) return notify('Press Reset first');
   // A sample, even one edited, never replaces a backup of the user's own program
   const backedUp = loadPrevious() !== null;
-  if ((!isFromSample() || !backedUp) && own(editor.text) && !keepPrevious(editor.text)) return notify('Could not keep your program, so it was not replaced');
+  if ((!isFromSample() || !backedUp) && backupable(editor.text) && !keepPrevious(editor.text)) return notify('Could not keep your program, so it was not replaced');
   setFromSample(sample);
   showBack();
   open(text, message, freshBlank);
@@ -125,10 +127,65 @@ $('gc-back').addEventListener('click', () => {
   if (!previous) return showBack();
   if (isBusy()) return notify('Press Reset first');
   // The program on screen is kept in its place only if the user wrote it
-  if (!isFromSample() && own(editor.text)) { if (!keepPrevious(editor.text)) return notify('Could not keep your program'); } else dropPrevious();
+  if (!isFromSample() && own(editor.text)) { if (!isSavedText(editor.text) && !keepPrevious(editor.text)) return notify('Could not keep your program'); } else dropPrevious();
   setFromSample(false);
   showBack();
   open(previous, 'Your program is back');
+});
+// ---- My programs: named copies kept on this phone. The backup of the own program is kept as before.
+const progDialog = $('prog-dialog');
+/** The title from the O line, else the program number, to suggest as a name. */
+function suggestName(text) {
+  const m = /^[ \t]*(O\d+)[ \t]*(?:\(([^)]*)\))?/m.exec(text);
+  return (m?.[2]?.trim() || m?.[1] || '').slice(0, 40);
+}
+function drawSaved() {
+  const saved = loadSaved();
+  $('prog-empty').hidden = saved.length > 0;
+  $('prog-list').replaceChildren(...saved.map((p) => {
+    const row = document.createElement('li');
+    const name = Object.assign(document.createElement('span'), { className: 'prog-name', textContent: p.name });
+    const open = Object.assign(document.createElement('button'), { className: 'btn', type: 'button', textContent: 'Open' });
+    const remove = Object.assign(document.createElement('button'), { className: 'btn', type: 'button', textContent: 'Delete' });
+    open.addEventListener('click', () => { progDialog.close(); replaceProgram(p.text, `Opened ${p.name}`); });
+    remove.addEventListener('click', async () => {
+      const answer = await ask('Delete this program?', `"${p.name}" is removed from this phone. This cannot be undone.`, [
+        { label: 'Keep it', value: false, primary: true },
+        { label: 'Delete', value: true }
+      ]);
+      if (answer !== true) return;
+      if (!storeSaved(loadSaved().filter((x) => x.name !== p.name))) return notify('Could not change the list');
+      drawSaved();
+    });
+    row.append(name, open, remove);
+    return row;
+  }));
+}
+$('gc-mine').addEventListener('click', () => {
+  $('prog-name').value = suggestName(editor.text);
+  drawSaved();
+  progDialog.showModal();
+});
+$('prog-close').addEventListener('click', () => progDialog.close());
+$('prog-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const name = $('prog-name').value.trim().slice(0, 40);
+  const text = editor.text;
+  if (!name) return notify('Type a name first');
+  if (text.trim() === '') return notify('The program is empty');
+  const saved = loadSaved();
+  const same = saved.find((p) => p.name === name);
+  if (same && same.text !== text) {
+    const replace = await ask('Replace the saved program?', `"${name}" is already kept. Replace it with this one?`, [
+      { label: 'Keep the old one', value: false, primary: true },
+      { label: 'Replace', value: true }
+    ]);
+    if (replace !== true) return;
+  }
+  if (!storeSaved([{ name, text }, ...saved.filter((p) => p.name !== name)])) return notify('Could not save: the browser has no room');
+  setFromSample(false);   // a copy the user kept is the user's own program now
+  drawSaved();
+  notify(`Saved ${name}`);
 });
 $('gc-save').addEventListener('click', () => saveProgramFile(editor.text));
 $('gc-new').addEventListener('click', () => replaceProgram(NEW_PROGRAM, 'New program. Get back my program brings the old one back.', { sample: true }));

@@ -32,6 +32,21 @@ export function setFromSample(on) {
 }
 export const autosave = (source) => write(PROGRAM, source);
 
+// Programs the user named and kept on this phone (My programs). Its own key: the autosave and the backup stay as they are.
+const SAVED = 'lathe-gcode-saved';
+export function loadSaved() {
+  try {
+    const list = JSON.parse(read(SAVED));
+    return Array.isArray(list) ? list.filter((p) => typeof p?.name === 'string' && typeof p?.text === 'string') : [];
+  } catch { return []; }
+}
+/** False when the browser refuses to keep the list: the list is then not changed. */
+export function storeSaved(list) {
+  try { localStorage.setItem(SAVED, JSON.stringify(list)); return true; } catch { return false; }
+}
+/** True when the text is exactly a program already kept under My programs. */
+export const isSavedText = (text) => loadSaved().some((p) => p.text === text);
+
 export function saveProgramFile(source) {
   const link = document.createElement('a');
   link.href = URL.createObjectURL(new Blob([source], { type: 'text/plain' }));

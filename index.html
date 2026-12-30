@@ -260,6 +260,18 @@
     <div class="row" id="ask-buttons"></div>
   </dialog>
 
+  <dialog id="prog-dialog" class="name-dialog prog-dialog" aria-labelledby="prog-title">
+    <h2 id="prog-title">My programs</h2>
+    <form id="prog-form">
+      <label class="name-field"><span>Save the program on the screen as</span>
+        <span><input type="text" id="prog-name" maxlength="40" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" /></span></label>
+      <div class="row"><button class="btn primary" type="submit">Save</button></div>
+    </form>
+    <p id="prog-empty" hidden>No saved programs yet.</p>
+    <ul id="prog-list" class="prog-list"></ul>
+    <div class="row"><button class="btn" type="button" id="prog-close">Close</button></div>
+  </dialog>
+
   <dialog id="stl-dialog" class="name-dialog" aria-labelledby="stl-title">
     <h2 id="stl-title"></h2>
     <form id="stl-form">
@@ -529,6 +541,7 @@
             <button id="gc-new" class="gc-lockable">New</button>
             <button id="gc-back" class="gc-lockable" hidden>Get back my program</button>
             <button id="gc-open" class="gc-lockable">Open</button>
+            <button id="gc-mine" class="gc-lockable">My programs</button>
             <button id="gc-save">Save</button>
             <button id="gc-undo" class="gc-lockable">Undo</button>
             <button id="gc-redo" class="gc-lockable">Redo</button>
