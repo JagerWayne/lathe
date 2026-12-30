@@ -1053,7 +1053,9 @@ body.splash > *:not(#viewport):not(#splash):not(#webgl-fallback):not(#startup-er
   position: fixed;
   top: calc(84px + var(--safe-top));
   left: 92px;
-  z-index: 22;
+  z-index: 36;
+  max-height: 62vh;
+  overflow-y: auto;
   width: 128px;
   padding: 6px 8px;
   border: 1px solid var(--border);
