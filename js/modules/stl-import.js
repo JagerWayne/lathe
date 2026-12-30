@@ -17,6 +17,7 @@ const MILL_SLOTS = 3;
 const GAP_SLOTS = 3;
 const ROUND_TOL = 0.005;               // cm (0.05 mm): ring radii this close count as one round ring
 const MIN_RANGE = 2 * RADIUS_STEP;     // thinner solid layers vanish
+const MIN_WALL = 0.04;                 // cm: the loader's own wall limit (workpiece/profile.js)
 const PROJECT_MIN_ANGLES = 90;
 const PROJECT_MAX_ANGLES = 2880;
 const AXES = { x: [0, 1, 2], y: [1, 2, 0], z: [2, 0, 1] };   // local x, y, z as mesh axes
@@ -72,11 +73,12 @@ function readBinary(view, count) {
 
 function readAscii(bytes) {
   const text = new TextDecoder().decode(bytes);
+  if (!/endsolid/.test(text)) fail('The text file is cut short: it has no "endsolid" at the end.');
   const re = /vertex\s+(\S+)\s+(\S+)\s+(\S+)/g;
   const vals = [];
   for (let m; (m = re.exec(text));) {
     for (let k = 1; k <= 3; k++) {
-      const v = Number(m[k]);
+      const v = Math.fround(Number(m[k]));              // what the mesh will hold (float32)
       if (!Number.isFinite(v)) fail('The text file has a coordinate that is not a number.');
       vals.push(v);
     }
@@ -176,24 +178,7 @@ export function stlToProject(parsed, opts, limits) {
     fail(`The part is ${round1(L * 10)} mm long. The lathe takes ${round1(minLen * 10)} to ${round1(maxLen * 10)} mm.`);
   }
 
-  // Off the axis: the area-weighted centre of the surface should sit on the spindle axis
-  let sy = 0;
-  let sz = 0;
-  let sa = 0;
   const T = tri.length / 9;
-  for (let t = 0; t < T; t++) {
-    const b = 9 * t;
-    const e1 = [C[b + 3] - C[b], C[b + 4] - C[b + 1], C[b + 5] - C[b + 2]];
-    const e2 = [C[b + 6] - C[b], C[b + 7] - C[b + 1], C[b + 8] - C[b + 2]];
-    const area = Math.hypot(e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]) / 2;
-    sa += area;
-    sy += area * (C[b + 1] + C[b + 4] + C[b + 7]) / 3;
-    sz += area * (C[b + 2] + C[b + 5] + C[b + 8]) / 3;
-  }
-  const offCm = sa > 0 ? Math.hypot(sy / sa, sz / sa) : 0;
-  if (offCm > 0.02) {
-    warnings.push(`The part's surface centre is ${round1(offCm * 10)} mm from the middle of its bounding box, so it runs off the spindle axis.`);
-  }
 
   // Cut the mesh at the slice planes. Planes at the very ends are nudged inside the part.
   const h = L / SEG;
@@ -256,8 +241,12 @@ export function stlToProject(parsed, opts, limits) {
   const RN = new Uint8Array(A);
   const ml = new Float64Array(MILL_SLOTS);
   const mh = new Float64Array(MILL_SLOTS);
+  const half = A >> 1;
+  const ecc = new Float64Array(half);
   let droppedSlices = 0;
   let notClosed = false;
+  let thinWalls = false;
+  let worstEcc = 0;                                     // cm: how far the part sits off the axis
 
   for (let i = 0; i < SLICES; i++) {
     const s0 = start[i];
@@ -347,8 +336,11 @@ export function stlToProject(parsed, opts, limits) {
         m++;
       }
       while (m > MILL_SLOTS) {                          // the thinnest layer goes
-        let at = 0;
-        for (let q = 1; q < m; q++) if (tmpH[q] - tmpL[q] < tmpH[at] - tmpL[at]) at = q;
+        // The core (range 0) stays, as in profile.js. Widths are compared at the roundness
+        // tolerance so that faceting noise cannot pick a different layer at each angle.
+        const key = (q) => Math.round((tmpH[q] - tmpL[q]) / ROUND_TOL);
+        let at = 1;
+        for (let q = 2; q < m; q++) if (key(q) < key(at)) at = q;
         for (let q = at; q < m - 1; q++) { tmpL[q] = tmpL[q + 1]; tmpH[q] = tmpH[q + 1]; }
         m--;
         sliceDropped = true;
@@ -360,6 +352,17 @@ export function stlToProject(parsed, opts, limits) {
       }
     }
     if (sliceDropped) droppedSlices++;
+    // Off the axis: opposite outer radii differ by twice the offset of an eccentric part. The
+    // median over angles ignores keyways and flats (they cover few angles); a hex is symmetric.
+    if (H) {
+      for (let a = 0; a < half; a++) {
+        const ra = RN[a] ? RH[a * MILL_SLOTS + RN[a] - 1] : 0;
+        const rb = RN[a + half] ? RH[(a + half) * MILL_SLOTS + RN[a + half] - 1] : 0;
+        ecc[a] = Math.abs(ra - rb) / 2;
+      }
+      ecc.sort();
+      worstEcc = Math.max(worstEcc, ecc[half >> 1]);
+    }
 
     // 4. the same at every angle (within the mesh's own faceting): a round slice
     const n0 = RN[0];
@@ -390,6 +393,8 @@ export function stlToProject(parsed, opts, limits) {
         gapLo[q][i] = mh[q];
         gapHi[q][i] = ml[q + 1];
       }
+      // The loader merges walls thinner than 0.4 mm on round slices (normalizeSlice); the core is exempt
+      for (let q = 0; q < n0; q++) if ((q > 0 || ml[q] > 0) && mh[q] - ml[q] < MIN_WALL) thinWalls = true;
     } else {
       // 5. a milled slice: a table per angle
       let slots = 0;
@@ -420,6 +425,12 @@ export function stlToProject(parsed, opts, limits) {
   }
   if (droppedSlices) {
     warnings.push(`${droppedSlices} slices have more than ${MILL_SLOTS} solid layers at some angle. The thinnest layers were dropped there.`);
+  }
+  if (worstEcc > 0.01) {
+    warnings.push(`The part sits about ${round1(worstEcc * 10)} mm off the spindle axis, so it would run out of balance on a real lathe.`);
+  }
+  if (thinWalls) {
+    warnings.push('Some walls are thinner than 0.4 mm. The lathe may not keep them when the part is loaded.');
   }
   if (notClosed) {
     warnings.push('The surface is not closed (not watertight) in places, so the result may have holes or extra material there.');

@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseStl, stlToProject, STL_MAX_TRIANGLES } from '../js/modules/stl-import.js';
-import { buildSTL, serializeProject, parseProject } from '../js/modules/export.js';
+import { buildSTL, serializeProject, parseProject, PROJECT_MAX_CHARS } from '../js/modules/export.js';
 
 const TAU = Math.PI * 2;
 const LIMITS = { minDia: 0.1, maxDia: 15, minLen: 0.5, maxLen: 20, angles: 360, material: 'steel', chuckType: 'faceplate' };
@@ -120,6 +120,8 @@ test('broken files throw a plain message', () => {
     nan: [(() => { const b = good.slice(0); new DataView(b).setFloat32(84 + 12, NaN, true); return b; })(), /not a number/],
     asciiNoVertices: [new TextEncoder().encode('solid x\nendsolid x').buffer, /no triangles/],
     asciiBadNumber: [new TextEncoder().encode('solid x\nvertex 1 two 3\nvertex 1 1 1\nvertex 2 2 2\nendsolid').buffer, /not a number/],
+    asciiNoEnd: [new TextEncoder().encode('solid x\nfacet normal 0 0 0\nvertex 1 1 1\nvertex 2 2 2\nvertex 3 3 3\n').buffer, /endsolid/],
+    asciiTooBig: [new TextEncoder().encode('solid x\nvertex 1e300 0 0\nvertex 1 1 1\nvertex 2 2 2\nendsolid x').buffer, /not a number/],
     asciiCut: [new TextEncoder().encode('solid x\nvertex 1 1 1\nvertex 2 2 2\nvertex 3 3 3\nvertex 4 4 4\nendsolid').buffer, /cut short|missing a vertex/],
     overLimit: [(() => { const b = new ArrayBuffer(84 + 50 * (STL_MAX_TRIANGLES + 1)); new DataView(b).setUint32(80, STL_MAX_TRIANGLES + 1, true); return b; })(), /limit/],
     notStl: [new TextEncoder().encode('this is a photo of a lathe, not a model, and it is long enough to pass the size test').buffer, /not a valid STL/]
@@ -211,6 +213,18 @@ test('hex bar: flats face the angles of the angle convention (no mirroring)', ()
   assert.ok(near(340) > 4.2 && near(340) < 4.3, `not the -20 deg side: ${near(340)}`);
 });
 
+test('flip on the hex: the flats land at -20 degrees (a turn, not a mirror)', () => {
+  const a = 4, Rc = a / Math.cos(Math.PI / 6);
+  const poly = Array.from({ length: 6 }, (_, k) => {
+    const t = ((50 + 60 * k) * Math.PI) / 180;
+    return [Rc * Math.cos(t), Rc * Math.sin(t)];
+  });
+  const table = stlToProject(parsedOf(prism(poly, 0, 30)), { axis: 'x', flip: true, scale: 1 }, LIMITS).project.milled[400];
+  const r = (deg) => table.v[deg * 2 + 1] * 2e-4;
+  assert.ok(Math.abs(r(340) - 0.4) < 0.01, `flat at 340: ${r(340)}`);
+  assert.ok(Math.abs(r(20) - 0.4 / Math.cos((20 * Math.PI) / 180)) < 0.01, `flat side at 20: ${r(20)}`);
+});
+
 test('axis y and z keep the same local shape (cyclic axes, no mirror)', () => {
   const poly = Array.from({ length: 6 }, (_, k) => {
     const t = ((50 + 60 * k) * Math.PI) / 180;
@@ -232,6 +246,39 @@ test('axis y and z keep the same local shape (cyclic axes, no mirror)', () => {
   }
 });
 
+test('an app export re-imports to the same part (stepped, bore, groove, hex)', () => {
+  const check = (name, project, samples) => {
+    const { project: back, warnings } = stlToProject(roundTrip(project), { axis: 'x', flip: false, scale: 1 }, { ...LIMITS, angles: 360 });
+    assert.deepEqual(warnings, [], name);
+    assert.ok(Math.abs(back.length - project.length) < 0.01, `${name} length`);
+    for (const i of samples) {
+      assert.ok(Math.abs(back.outer[i] - project.outer[i]) < 0.01, `${name} outer at ${i}`);
+      assert.ok(Math.abs(back.inner[i] - project.inner[i]) < 0.01, `${name} inner at ${i}`);
+    }
+    return back;
+  };
+  const shaft = stlToProject(parsedOf(revolve([[0, 0], [0, 10], [20, 10], [20, 6], [50, 6], [50, 0]], 96)), { axis: 'x', flip: false, scale: 1 }, LIMITS).project;
+  check('stepped', shaft, [100, 700]);
+  const tube = stlToProject(parsedOf(revolve([[0, 6], [0, 10], [30, 10], [30, 6]], 96)), { axis: 'x', flip: false, scale: 1 }, LIMITS).project;
+  check('bore', tube, [400]);
+  const groove = stlToProject(parsedOf([...revolve([[0, 0], [0, 10], [50, 10], [50, 0]], 96), ...revolve([[20, 3], [20, 6], [30, 6], [30, 3]], 96)]), { axis: 'x', flip: false, scale: 1 }, LIMITS).project;
+  const back = check('groove', groove, [400]);
+  assert.ok(Math.abs(back.gapLo0[400] - 0.3) < 0.01 && Math.abs(back.gapHi0[400] - 0.6) < 0.01, 'groove gap');
+  const hexPoly = Array.from({ length: 6 }, (_, k) => {
+    const t = ((50 + 60 * k) * Math.PI) / 180;
+    return [(4 / Math.cos(Math.PI / 6)) * Math.cos(t), (4 / Math.cos(Math.PI / 6)) * Math.sin(t)];
+  });
+  const hex = stlToProject(parsedOf(prism(hexPoly, 0, 30)), { axis: 'x', flip: false, scale: 1 }, LIMITS).project;
+  const hb = stlToProject(roundTrip(hex), { axis: 'x', flip: false, scale: 1 }, { ...LIMITS, angles: 360 }).project;
+  for (const deg of [20, 80, 340, 50]) {
+    const a = hb.milled[400] ?? hb.milled[0];
+    assert.ok(a, 'hex comes back milled');
+    const want = hex.milled[400].v[deg * 2 + 1] * 2e-4;
+    const got = a.v[deg * 2 + 1] * 2e-4;
+    assert.ok(Math.abs(got - want) < 0.01, `hex at ${deg} deg: ${got} vs ${want}`);
+  }
+});
+
 test('flip puts the other end at the chuck', () => {
   const tris = revolve([[0, 0], [0, 10], [20, 10], [20, 6], [50, 6], [50, 0]], 48);
   const plain = stlToProject(parsedOf(tris), { axis: 'x', flip: false, scale: 1 }, LIMITS).project;
@@ -247,12 +294,29 @@ test('scale multiplies the size', () => {
   assert.ok(Math.abs(p.length - 1) < 1e-9);
 });
 
-test('off-axis part is kept, with a warning', () => {
-  // Cylinder with a pad on one side; the pad is a separate closed body
-  const tris = [...revolve([[0, 0], [0, 10], [30, 10], [30, 0]], 64), ...prism([[12, -3], [12, 3], [18, 3], [18, -3]], 0, 30)];
+test('off-axis part: warned, and its radii match the geometry within 0.1 mm', () => {
+  // Cylinder R = 10 mm about the origin plus a pad at y 12..18 mm. The bounding box centre is
+  // y = 4 mm, so the cylinder's axis sits 4 mm off the spindle at (y, z) = (-4, 0).
+  const tris = [...revolve([[0, 0], [0, 10], [30, 10], [30, 0]], 96), ...prism([[12, -3], [12, 3], [18, 3], [18, -3]], 0, 30)];
   const { project, warnings } = stlToProject(parsedOf(tris), { axis: 'x', flip: false, scale: 1 }, LIMITS);
   assert.ok(warnings.some((w) => /off the spindle axis/.test(w)), warnings.join(' | '));
-  assert.ok(project.outer[400] > 0.9);
+  // Ray from the origin at angle t hits the circle centred (-4, 0), radius 10: r = d.c + sqrt((d.c)^2 - |c|^2 + R^2)
+  const expect = (deg) => {
+    const t = (deg * Math.PI) / 180;
+    const dc = -4 * Math.cos(t);
+    return dc + Math.sqrt(dc * dc - 16 + 100);
+  };
+  const table = project.milled[400];
+  for (const deg of [90, 180, 270]) {
+    const got = table.v[deg * 2 + 1] * 2e-4 * 10;
+    assert.ok(Math.abs(got - expect(deg)) < 0.1, `${deg} deg: ${got} mm, expected ${expect(deg)}`);
+  }
+});
+
+test('a plain keyway or a hex does not count as off the axis', () => {
+  const hex = prism([[3.46, 2], [0, 4], [-3.46, 2], [-3.46, -2], [0, -4], [3.46, -2]], 0, 30);
+  const { warnings } = stlToProject(parsedOf(hex), { axis: 'x', flip: false, scale: 1 }, LIMITS);
+  assert.ok(!warnings.some((w) => /off the spindle axis/.test(w)), warnings.join(' | '));
 });
 
 test('a hole in the surface gives a not-closed warning and still converts', () => {
@@ -262,11 +326,16 @@ test('a hole in the surface gives a not-closed warning and still converts', () =
   assert.ok(warnings.some((w) => /not closed/.test(w)), warnings.join(' | '));
 });
 
-test('more than three solid layers: the thinnest go, with a warning', () => {
-  const rings = [0, 1, 2, 3].flatMap((k) => revolve([[0, 1 + k * 1.5], [0, 2 + k * 1.5], [20, 2 + k * 1.5], [20, 1 + k * 1.5]], 32));
+test('more than three solid layers: the core stays, the thinnest of the rest goes', () => {
+  // rings at r = [1, 1.2], [2, 3], [3.5, 4.5], [5, 6] mm: the core [1, 1.2] is the thinnest
+  const rings = [[1, 1.2], [2, 3], [3.5, 4.5], [5, 6]].flatMap(([lo, hi]) => revolve([[0, lo], [0, hi], [20, hi], [20, lo]], 96));   // fine enough to be round
   const { project, warnings } = stlToProject(parsedOf(rings), { axis: 'x', flip: false, scale: 1 }, LIMITS);
   assert.ok(warnings.some((w) => /more than 3 solid layers/.test(w)), warnings.join(' | '));
-  assert.ok(project.milled[400] ?? project.outer[400] > 0);
+  assert.ok(warnings.some((w) => /thinner than 0.4 mm/.test(w)), 'the 0.2 mm core is a thin wall');
+  assert.ok(Math.abs(project.inner[400] - 0.1) < 0.001, `core kept: inner ${project.inner[400]}`);
+  assert.ok(Math.abs(project.outer[400] - 0.6) < 0.001, `outer ${project.outer[400]}`);
+  // the gap runs from the core's top (1.2 mm) to the next ring (3.5 mm): the 2..3 mm ring is the one dropped
+  assert.ok(Math.abs(project.gapLo0[400] - 0.12) < 0.001 && Math.abs(project.gapHi0[400] - 0.35) < 0.001, `gap ${project.gapLo0[400]} ${project.gapHi0[400]}`);
 });
 
 test('parts outside the limits throw plain sentences', () => {
@@ -288,4 +357,36 @@ test('a 200k-triangle part converts in a few seconds', () => {
   const ms = Date.now() - t0;
   assert.ok(ms < 10000, `${ms} ms`);
   assert.ok(project.outer.length === SLICES);
+});
+
+test('at the app angle count (1440): 200k triangles, save and load, and a tapered milled part', () => {
+  const poly = [[0, 0.5]];
+  for (let k = 0; k < 100; k++) poly.push([k * 0.5, 1 + (k % 2) * 0.2]);
+  poly.push([50, 0]);
+  const big = revolve(poly, 1000);
+  const t0 = Date.now();
+  const { project } = stlToProject(parsedOf(big), { axis: 'x', flip: false, scale: 1 }, { ...LIMITS, angles: 1440 });
+  const convert = Date.now() - t0;
+  const text = serializeProject(project);
+  const back = parseProject(text);
+  console.log(`1440 angles, ${big.length} triangles: convert ${convert} ms, save ${text.length} chars`);
+  assert.ok(text.length < PROJECT_MAX_CHARS);
+  assert.ok(convert < 3000, `${convert} ms`);       // desktop Node measures about 0.8 s
+  // A hex that tapers from 3 to 4 mm: every slice has its own table, so the file is at its largest
+  const taper = [];
+  for (let k = 0; k < 40; k++) {
+    const x0 = (k * 50) / 40, x1 = ((k + 1) * 50) / 40;
+    const ap = 3 + k / 40;
+    const Rc = ap / Math.cos(Math.PI / 6);
+    const poly6 = Array.from({ length: 6 }, (_, j) => {
+      const t = ((50 + 60 * j) * Math.PI) / 180;
+      return [Rc * Math.cos(t), Rc * Math.sin(t)];
+    });
+    taper.push(...prism(poly6, x0, x1));
+  }
+  const tp = stlToProject(parsedOf(taper), { axis: 'x', flip: false, scale: 1 }, { ...LIMITS, angles: 1440 });
+  const tt = serializeProject(tp.project);
+  assert.ok(tt.length < PROJECT_MAX_CHARS, `taper ${tt.length} chars`);
+  assert.equal(parseProject(tt).milled.filter(Boolean).length, 800);
+  console.log(`tapered milled part at 1440: ${tt.length} chars`);
 });
