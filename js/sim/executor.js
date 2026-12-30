@@ -153,17 +153,23 @@ function blankUntouched() {
   return true;
 }
 
-/** Applies a (STOCK D40 L80 ALU) comment to an untouched blank; returns a warning otherwise. */
-function applyStockComment(text) {
+/** Something was parted off: the bar is shorter than the blank that was mounted. */
+const partedOff = () => stock.end < SEGMENTS;
+
+/**
+ * Applies a (STOCK D40 L80 ALU) comment to an untouched blank; returns a warning otherwise.
+ * `fresh` mounts a new blank whatever was done to the old one.
+ */
+function applyStockComment(text, fresh = false) {
   const m = STOCK_COMMENT.exec(text);
   if (!m) return null;
   const dia = Number(m[1]) / 10;
   const len = Number(m[2]) / 10;
   const material = m[3] ? MATERIALS[m[3].toUpperCase()] ?? CONFIG.materials.materials.find((x) => x.id === m[3].toLowerCase())?.id : null;
-  if (Math.abs(stock.dia - dia) < 0.01 && Math.abs(stock.blankLen - len) < 0.01 &&
+  if (!fresh && Math.abs(stock.dia - dia) < 0.01 && Math.abs(stock.blankLen - len) < 0.01 &&
     (!material || material === state.material)) return null;
   const line = text.slice(0, m.index).split('\n').length - 1;
-  if (!blankUntouched()) {
+  if (!fresh && !blankUntouched()) {
     return { line, col: 0, message: `The program expects a D${m[1]} L${m[2]} blank. Reset the stock blank and load again.` };
   }
   mountBlank(dia, len, material);
@@ -189,10 +195,11 @@ function build() {
   message = alarm?.message ?? '';
 }
 
-export function load(text) {
+/** options.freshBlank: mount the blank of the STOCK comment even if this one was cut (a sample). */
+export function load(text, { freshBlank = false } = {}) {
   if (isBusy() || run) reset();
   source = String(text ?? '');
-  const warning = applyStockComment(source);
+  const warning = applyStockComment(source, freshBlank);
   build();
   if (warning) program.warnings.unshift(warning);
   emit();
@@ -306,6 +313,11 @@ export function start() {
   if (run) release();
   run = null;
   if (state.estop) return setMode('stopped', 'Release the E-stop, then press Cycle Start.');
+  // The last part was cut off this bar: a program that names its stock gets a new one
+  if (partedOff() && STOCK_COMMENT.test(source)) {
+    applyStockComment(source, true);
+    events.notify('New blank mounted for the program');
+  }
   build();                        // stock, offsets or options may have changed
   if (mode !== 'ready') return emit();
   if (state.interlock && state.guardOpen) return setMode('ready', 'Close the chuck guard first.');

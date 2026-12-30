@@ -79,8 +79,8 @@ function addHeat(i, radius, depthMm, dt) {
   heat[i] = Math.min(1, heat[i] + excess * heatCfg.gainPerSecond * cool * Math.max(dt, 0.016) * 4);
 }
 
-const isCutThrough = (i) => profileRadii[i] <= parting.severRadius ||
-  (innerRadii[i] > 0 && maxWall(i) <= parting.severWall);       // thickest wall over all angles
+const isCutThrough = (i, slack = 0) => profileRadii[i] <= parting.severRadius + slack ||
+  (innerRadii[i] > 0 && maxWall(i) <= parting.severWall + slack);   // thickest wall over all angles
 
 /** Cut off everything right of the first slice with no wall left. */
 export function severIfThrough(lo, hi) {
@@ -89,7 +89,9 @@ export function severIfThrough(lo, hi) {
     if (!isCutThrough(i)) continue;
     const end = i - 1;
     let start = i;
-    while (start < stock.end && isCutThrough(start)) start++;
+    // The rest of the slot goes with the waste, also slices a hair short of the limit (the
+    // last step was under EPS there); else the piece drags a striped tail of them along
+    while (start < stock.end && isCutThrough(start, 2 * EPS)) start++;
     const length = (stock.end - start) * spacing;
     if (length >= parting.minPieceLength) {
       dropPiece(start, stock.end);

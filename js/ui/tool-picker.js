@@ -7,6 +7,7 @@ import { state } from '../state.js';
 import { toolDefinition, selectedSize } from '../sim/tools.js';
 import { selectLiveCutter, removeLiveCutter } from '../sim/live.js';
 import { notify } from './toast.js';
+import { previewElement, previewStage, showPreview, closePreview } from './tool-preview.js';
 
 const DEFAULT_WIDTHS_MM = [3, 6, 8, 10, 12, 15];
 
@@ -41,7 +42,9 @@ function chiselWidths(toolWidth) {
 }
 
 // ---- The tree ----------------------------------------------------------------
-// A node is { id, name, note, current, children() } or a leaf { ..., apply() }.
+// A node is { id, name, note, current, children() } or a leaf { ..., apply(), preview }.
+// preview is what tool-preview.js draws; `preferred` is the child previewed for a
+// tool that is not in use.
 
 function mountedTools() {
   return CONFIG.ui.mountedTools.map(({ key, name, subtitle }) => {
@@ -52,13 +55,15 @@ function mountedTools() {
       return press('mounted-tool-grid', 'tool', key);
     };
     const node = { id: key, name, note: subtitle, current };
-    if (!def.sizes?.length) return { ...node, apply: pick };
+    if (!def.sizes?.length) return { ...node, apply: pick, preview: { kind: 'mounted', key } };
+    node.preferred = String(def.defaultSize);
     node.children = () => def.sizes.map((size, i) => {
       const label = def.labels?.[i] ?? `${size} ${def.unit ?? ''}`.trim();
       return {
         id: String(size),
         name: label,
         current: current && selectedSize(key) === size,
+        preview: { kind: 'mounted', key, size },
         apply: () => pick() && press('tool-size-chips', 'value', size)
       };
     });
@@ -79,12 +84,14 @@ function handheldTools() {
         id,
         name: /^\d+$/.test(label) ? `${label} grit` : label,
         current: current && state.grit === id,
+        preview: { kind: 'chisel', key, grit: id },
         apply: () => pick() && press('grit-chips', 'value', id)
       }))
       : () => chiselWidths(def.widthMm).map((mm) => ({
         id: String(mm),
         name: `${mm} mm`,
         current: current && state.chiselWidthMm === mm,
+        preview: { kind: 'chisel', key, widthMm: mm },
         apply: () => {
           if (!pick()) return false;
           const slider = $('rng-chisel-w');
@@ -93,7 +100,9 @@ function handheldTools() {
           return true;
         }
       }));
-    return { id: key, name, note: subtitle, current, children: variants };
+    const widths = chiselWidths(def.widthMm);
+    const usual = widths.reduce((a, b) => (Math.abs(b - def.widthMm) < Math.abs(a - def.widthMm) ? b : a));
+    return { id: key, name, note: subtitle, current, children: variants, preferred: String(usual) };
   });
 }
 
@@ -103,18 +112,20 @@ function tailstockTools() {
     if (state.tailTool === key) { $('tail-chips').click(); return true; }
     return press('tail-chips', 'value', key);
   };
-  const live = { id: 'live', name: 'Live Center', note: 'Supports the free end', current: state.tailTool === 'live', apply: () => pick('live') };
+  const live = { id: 'live', name: 'Live Center', note: 'Supports the free end', current: state.tailTool === 'live', apply: () => pick('live'), preview: { kind: 'center' } };
   return [live, ...Object.entries(CONFIG.tools.tailstockTools).map(([key, def]) => {
     const current = state.tailTool === key;
     const sizes = def.sizes ?? (def.diaMm ? [def.diaMm] : []);
     const node = { id: key, name: def.name, current };
-    if (!sizes.length) return { ...node, apply: () => pick(key) };
+    if (!sizes.length) return { ...node, apply: () => pick(key), preview: { kind: 'drill', bit: key } };
+    node.preferred = String(state.drillDia[key] ?? def.diaMm);
     node.children = () => sizes.map((dia, i) => {
       const chosen = current && (state.drillDia[key] ?? def.diaMm) === dia;
       return {
         id: String(dia),
         name: def.labels?.[i] ?? `Ø${dia} mm`,
         current: chosen,
+        preview: { kind: 'drill', bit: key, dia },
         apply: () => {
           if (chosen) return pick(key);
           return pick(key) && press('bit-chips', 'value', dia);
@@ -144,6 +155,7 @@ function liveTools() {
           id: String(number),
           name: `No. ${number}`,
           current: current && cutter.size.module === module && cutter.size.number === number,
+          preview: { kind: 'live', type, size: { module, number } },
           apply: mount(type, { module, number })
         }))
       }));
@@ -152,12 +164,15 @@ function liveTools() {
         id: String(size),
         name: `Ø${size} mm`,
         current: current && cutter.size === size,
+        preview: { kind: 'live', type, size },
         apply: mount(type, size)
       }));
     }
+    node.preferred = String(type === 'gear' ? def.defaultSize.module : def.defaultSize);
     return node;
   });
   const none = { id: 'none', name: 'No live cutter', note: 'Back to turning', current: !cutter,
+    preview: { kind: 'mounted', key: state.mountedTool, size: selectedSize() },
     apply: () => { removeLiveCutter(); return true; } };
   return [...types, none];
 }
@@ -197,8 +212,43 @@ const crumbs = el('nav', 'tp-crumbs');
 crumbs.setAttribute('aria-label', 'Breadcrumb');
 const using = el('div', 'tp-using');
 const list = el('div', 'tp-list');
-dialog.append(head, crumbs, using, list);
+const previous = el('button', 'tp-step tp-prev', '‹');
+previous.setAttribute('aria-label', 'Preview the previous one');
+const next = el('button', 'tp-step tp-next', '›');
+next.setAttribute('aria-label', 'Preview the next one');
+previewStage.append(previous, next);
+
+const body = el('div', 'tp-body');
+body.append(previewElement, list);
+dialog.append(head, crumbs, using, body);
 document.body.appendChild(dialog);
+
+// ---- Preview -----------------------------------------------------------------
+let shown = { items: [], index: 0, prefix: '' };
+
+/** The leaf that stands for a node: the one in use, else its usual size. */
+function leafOf(node) {
+  const names = [node.name];
+  while (node.children) {
+    const kids = node.children();
+    node = kids.find((c) => c.current) ?? kids.find((c) => c.id === node.preferred) ?? kids[0];
+    names.push(node.name);
+  }
+  return { preview: node.preview, names };
+}
+
+/** Previews item `index` of the list (without choosing it). */
+function peek(index) {
+  const { items, prefix } = shown;
+  shown.index = (index + items.length) % items.length;
+  const { preview, names } = leafOf(items[shown.index]);
+  if (preview) showPreview(preview, `${prefix}${names.join(' ')}`);
+  [...list.children].forEach((card, i) => card.classList.toggle('tp-previewed', i === shown.index));
+}
+
+previous.addEventListener('click', () => peek(shown.index - 1));
+next.addEventListener('click', () => peek(shown.index + 1));
+dialog.addEventListener('close', closePreview);
 
 let path = [];   // ids from the category down
 
@@ -229,7 +279,7 @@ function render(focusId) {
 
   const sizes = path.length >= 2;
   list.className = sizes ? 'tp-list tp-sizes' : 'tp-list';
-  list.replaceChildren(...items.map((node) => {
+  list.replaceChildren(...items.map((node, index) => {
     const card = el('button', 'tp-item' + (node.current ? ' active' : ''));
     card.dataset.id = node.id;
     if (node.current) card.setAttribute('aria-current', 'true');
@@ -239,14 +289,32 @@ function render(focusId) {
     card.append(text);
     if (node.children) card.append(el('span', 'tp-more', '›'));
     card.addEventListener('click', () => choose(node));
+    // Pointing at or tabbing to a card previews it; a tap still chooses at once
+    if (path.length) {
+      card.addEventListener('focus', () => peek(index));
+      card.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') peek(index); });
+    }
     return card;
   }));
+
+  // Set before a card takes the focus below, which previews it
+  shown = { items, index: 0, prefix: path.length > 1 ? `${trail.slice(1).map((n) => n.name).join(' ')} ` : '' };
 
   list.scrollTop = 0;
   const focus = [...list.children].find((c) => c.dataset.id === focusId)
     ?? list.querySelector('.active') ?? list.firstElementChild;
   focus?.focus({ preventScroll: true });
   focus?.scrollIntoView({ block: 'nearest' });
+
+  previous.hidden = next.hidden = !path.length;
+  if (path.length) {
+    peek(Math.max(0, items.findIndex((c) => c.id === focus?.dataset.id)));
+  } else {
+    // Nothing opened yet: what is in the post (or in hand) now
+    const now = items.find((c) => c.id === (state.live.cutter ? 'live' : state.carvingMode));
+    const { preview, names } = leafOf(now);
+    showPreview(preview, names.slice(1).join(' '));
+  }
 }
 
 function goTo(depth) {

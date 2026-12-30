@@ -6,6 +6,7 @@ import {
   profileRadii, innerRadii, roughness, heat, knurl, thread, threadIn,
   gapLo, gapHi, normalizeSlice, blankLimit, getSliceSpacing, loadProfile, milled, commitSlices, ANGLES
 } from '../workpiece/profile.js';
+import { loadAutosave } from './program-files.js';
 
 function download(data, name, type) {
   const url = URL.createObjectURL(new Blob([data], { type }));
@@ -34,8 +35,42 @@ export function stlBuffer(i0 = 0, i1 = stock.end) {
     { angles: ANGLES, tables: milled.slice(i0, i1 + 1) });
 }
 
-export const downloadStl = (buffer, name) => download(buffer, name, 'model/stl');
-export const exportStl = () => downloadStl(stlBuffer(), 'lathe-part.stl');
+// ---- STL file names ----------------------------------------------------------
+const NAME_KEY = 'lathe-stl-name';
+
+/** A typed name made safe for any filesystem, without ".stl". May be ''. */
+export function cleanName(text) {
+  const name = String(text ?? '')
+    .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, '')
+    .replace(/[<>:"/\\|?*]+/g, '-')
+    .slice(0, 255)
+    .replace(/^[\s.]+|[\s.]+$/g, '')
+    .replace(/(\.stl)+$/i, '');
+  const short = Array.from(name).slice(0, CONFIG.ui.stlName.maxLength).join('').replace(/[\s.]+$/, '');
+  return /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(short) ? `_${short}` : short;
+}
+
+/** "O0007 (NUT M8)" -> "nut-m8" while that program is being run, else ''. */
+function programName() {
+  const run = window.latheSim?.executor.status().state;
+  if (!['running', 'hold', 'stopped', 'alarm', 'done'].includes(run)) return '';
+  const title = /^[ \t]*O\d+[ \t]*\(([^)]*)\)/m.exec(loadAutosave() ?? '')?.[1] ?? '';
+  return cleanName(title.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, '-').replace(/^-+|-+$/g, ''));
+}
+
+/** The name offered in a file name field: program title, last one used, or `fallback`. */
+export function suggestedStlName(fallback) {
+  let last = null;
+  try { last = localStorage.getItem(NAME_KEY); } catch { /* storage blocked */ }
+  return programName() || cleanName(last) || fallback;
+}
+
+/** Downloads the STL as `<typed>.stl` and remembers the name. */
+export function downloadStl(buffer, typed, fallback) {
+  const name = cleanName(typed) || fallback;
+  try { localStorage.setItem(NAME_KEY, name); } catch { /* not kept after a reload */ }
+  download(buffer, `${name}.stl`, 'model/stl');
+}
 
 export function projectText() {
   commitSlices();

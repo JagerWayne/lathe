@@ -1,7 +1,7 @@
 // Project tab: blueprint challenge, save, load and STL export.
 import { state, stock } from '../state.js';
 import { blueprints, activeBlueprint, startBlueprint, stopBlueprint, currentScore } from '../project/blueprint.js';
-import { exportStl, saveProject, readProject, PROJECT_MAX_CHARS } from '../project/files.js';
+import { stlBuffer, downloadStl, suggestedStlName, saveProject, readProject, PROJECT_MAX_CHARS } from '../project/files.js';
 import { rebuildWorkpieceMesh } from '../workpiece/mesh.js';
 import { clearPieces } from '../workpiece/offcuts.js';
 import { clearHistory } from '../sim/history.js';
@@ -11,6 +11,7 @@ import { updateBlankPreview } from '../scene/preview.js';
 import { resetStock, setMaterial, setChuckType } from './panels.js';
 import { notify } from './toast.js';
 import { lock } from '../sim/machine-control.js';
+import { CONFIG } from '../config.js';
 
 const $ = (id) => document.getElementById(id);
 const select = $('sel-blueprint');
@@ -50,9 +51,22 @@ $('btn-save').addEventListener('click', () => {
     notify(err.message);
   }
 });
+const stlText = CONFIG.ui.stlName;
+$('stl-title').textContent = stlText.exportTitle;
+$('stl-name-label').textContent = stlText.label;
+$('stl-export').textContent = stlText.export;
+$('stl-cancel').textContent = stlText.cancel;
+$('stl-name').maxLength = stlText.maxLength + 4;
 $('btn-stl').addEventListener('click', () => {
+  $('stl-name').value = suggestedStlName(stlText.partDefault);
+  $('stl-dialog').showModal();
+});
+$('stl-cancel').addEventListener('click', () => $('stl-dialog').close());
+$('stl-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  $('stl-dialog').close();
   try {
-    exportStl();
+    downloadStl(stlBuffer(), $('stl-name').value, stlText.partDefault);
   } catch (err) {
     notify(`Export failed: ${err.message}`);
   }

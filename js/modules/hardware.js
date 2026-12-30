@@ -12,6 +12,7 @@
 import * as THREE from 'three';
 import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import { roundSegments } from '../constants.js';
+import { FLUTES, flutedGeometry, gearCutterGeometry, knurlGeometry } from './cutters.js';
 
 const DEG = Math.PI / 180;
 
@@ -313,7 +314,8 @@ export function createHardware(config, { materials = {} } = {}) {
     g.name = `tool-${shape.key}`;
     const block = (w, h, z0, z1, x = 0, y = -h / 2, m = mat('darkSteel')) =>
       hwBox(g, m, w, h, z1 - z0, x, y, (z0 + z1) / 2);
-    const shankBlock = (s) => block(s.width, s.height, s.from, s.to);
+    // just under the blade's top face, which would flicker against it
+    const shankBlock = (s) => block(s.width, s.height, s.from, s.to, 0, -s.height / 2 - 0.012);
     const s = def.mirrorOf ? -1 : 1;
 
     switch (def.model) {
@@ -362,17 +364,9 @@ export function createHardware(config, { materials = {} } = {}) {
         const wheel = new THREE.Group();
         wheel.position.set(0, 0, 0.8);
         g.add(wheel);
-        hwCyl(wheel, mat('steel'), 'x', 0.76, 0.76, 0.8, 0, 0, 0, 24);
-        // one rib per pitch round the wheel: axial, slanted or crossed like the print
-        const teeth = Math.round((2 * Math.PI * 7.6) / pitchMm);
+        // the lands of the wheel reach the cutting line at the tip
         const slants = pattern === 3 ? [0] : pattern === 4 ? [30] : [30, -30];
-        for (let i = 0; i < teeth; i++) {
-          const a = (i / teeth) * Math.PI * 2;
-          for (const slant of slants) {
-            const rib = hwBox(wheel, mat('darkSteel'), 0.8 / Math.cos(slant * DEG), 0.035, 0.06, 0, Math.sin(a) * 0.76, Math.cos(a) * 0.76);
-            rib.rotation.set(-a, 0, slant * DEG);
-          }
-        }
+        hwMesh(wheel, knurlGeometry({ R: 0.8, width: shape.profile.widthMm / 10, pitch: pitchMm / 10, slants }), mat('steel'));
         for (const side of [-1, 1]) block(0.16, 0.6, 0.5, 2.4, side * 0.52, 0);
         hwCyl(g, mat('brass'), 'x', 0.16, 0.16, 1.3, 0, 0, 0.8, 10);
         block(1.2, 0.9, 1.8, 4.4);
@@ -433,23 +427,16 @@ export function createHardware(config, { materials = {} } = {}) {
     const { rc, flute: L, Rc } = shape;
     if (shape.kind === 'gear') {
       rotor.position.set(0, 0, Rc);
-      const hw = shape.maxHalfWidth;
-      const teeth = 18;
-      const core = Rc - shape.depth;
-      hwCyl(rotor, mat('hss'), 'y', core, core, hw * 2, 0, 0, 0, 32);
-      for (let i = 0; i < teeth; i++) {
-        const a = (i / teeth) * Math.PI * 2;
-        // each tooth has the cutter's cross-section: the shape of the space it cuts
-        const pts = [];
-        for (let k = 0; k <= 8; k++) pts.push([shape.halfWidth((shape.depth * k) / 8), Rc - (shape.depth * k) / 8]);
-        const s = new THREE.Shape([...pts, ...pts.slice().reverse().map(([w, r]) => [-w, r])].map(([w, r]) => new THREE.Vector2(r, w)));
-        const geo = new THREE.ExtrudeGeometry(s, { depth: (Math.PI * 2 * Rc) / teeth * 0.55, bevelEnabled: false });
-        geo.translate(0, 0, -(Math.PI * Rc * 0.55) / teeth);
-        geo.rotateX(Math.PI / 2);                       // outline in (radius, height), extruded round the rim
-        const tooth = hwMesh(rotor, geo, mat('carbide'), 0, 0, 0);
-        tooth.rotation.y = a;
-      }
-      hwCyl(rotor, mat('steel'), 'y', 0.4, 0.4, 2.6, 0, 1.0, 0, 16);                 // arbor
+      const H = shape.maxHalfWidth;
+      const bore = Rc * 0.32;
+      hwMesh(rotor, gearCutterGeometry({ ...shape, bore }), mat('hss'));
+      // arbor with keyway, spacers each side of the cutter and the nut under it
+      const collar = bore + 0.3;
+      hwRingX(rotor, mat('steel'), bore, collar, H, H + 0.55).rotation.z = Math.PI / 2;
+      hwRingX(rotor, mat('steel'), bore, collar, -H - 0.4, -H).rotation.z = Math.PI / 2;
+      hwCyl(rotor, mat('darkSteel'), 'y', collar * 0.95, collar * 0.95, 0.35, 0, -H - 0.575, 0, 6);
+      hwCyl(rotor, mat('steel'), 'y', bore, bore, 2.3 + H + 0.9, 0, (2.3 - H - 0.9) / 2, 0, 24);
+      hwBox(rotor, mat('black'), bore * 0.4, 0.02, bore * 0.35, 0, -H - 0.9, bore * 0.8);
       hwCyl(g, mat('anodized'), 'y', 0.95, 0.95, 2.0, 0, 3.2, Rc, 24);               // motor
       hwCyl(g, mat('brass'), 'y', 0.5, 0.5, 0.25, 0, 2.1, Rc, 16);
       hwBox(g, mat('darkSteel'), 1.4, 0.7, reach - Rc, 0, 2.6, (reach + Rc) / 2);    // arm to the post
@@ -457,28 +444,25 @@ export function createHardware(config, { materials = {} } = {}) {
     } else {
       const axis = shape.kind === 'radial' ? 'z' : 'x';
       const at = (t) => (axis === 'z' ? [0, 0, t] : [t, 0, 0]);
-      const tip = shape.drill ? rc / shape.k : 0;
-      hwCyl(rotor, mat('hss'), axis, rc * 0.8, rc * 0.8, L - tip, ...at(tip + (L - tip) / 2), 20);
-      if (shape.drill) {
-        const cone = hwMesh(rotor, new THREE.ConeGeometry(rc * 0.8, tip, 20), mat('hss'), ...at(tip / 2));
-        if (axis === 'z') cone.rotation.x = -Math.PI / 2;
-        else cone.rotation.z = Math.PI / 2;
-      }
-      for (let f = 0; f < 4; f++) {                     // flutes: ribs that show the rotation
-        const a = (f / 4) * Math.PI * 2;
-        const rib = axis === 'z'
-          ? hwBox(rotor, mat('carbide'), rc * 0.5, rc * 0.18, L - tip, Math.cos(a) * rc * 0.74, Math.sin(a) * rc * 0.74, tip + (L - tip) / 2)
-          : hwBox(rotor, mat('carbide'), L - tip, rc * 0.5, rc * 0.18, tip + (L - tip) / 2, Math.cos(a) * rc * 0.74, Math.sin(a) * rc * 0.74);
-        rib.rotation[axis] = a;
-      }
+      const point = shape.drill ? rc / shape.k : 0;
+      const geo = flutedGeometry({
+        stations: shape.drill ? [[0, 0], [point, rc], [L, rc]] : [[0, rc], [L, rc]],
+        flutes: shape.drill ? FLUTES.drill : FLUTES.mill, R: rc
+      });
+      if (axis === 'z') geo.rotateY(-Math.PI / 2);       // shank toward +Z
+      hwMesh(rotor, geo, mat('hss'));
+      const nut = Math.min(Math.max(rc + 0.12, 0.55), 0.9);
       const r = 0.85;
-      hwCyl(rotor, mat('brass'), axis, Math.max(rc, 0.45), Math.max(rc, 0.45), 0.4, ...at(L + 0.2), 6);   // collet nut
+      hwCyl(rotor, mat('brass'), axis, nut, nut, 0.4, ...at(L + 0.2), 6);              // collet nut
       hwCyl(g, mat('anodized'), axis, r, r, 1.8, ...at(L + 1.3), 24);                                  // motor
       hwCyl(g, mat('red'), axis, r + 0.03, r + 0.03, 0.25, ...at(L + 1.6), 24);
       if (axis === 'x') hwBox(g, mat('darkSteel'), x1 - x0, 1.0, z1 - 0.6, (x0 + x1) / 2, -0.2, (z1 + 0.6) / 2);
       else hwBox(g, mat('darkSteel'), 1.2, 0.7, z1 - z0, 0, -0.75, (z0 + z1) / 2);
     }
-    g.userData.spin = { object: rotor, axis: shape.kind === 'gear' ? 'y' : shape.kind === 'radial' ? 'z' : 'x' };
+    // max: rad/s on screen, slow enough that the teeth do not seem to run backwards
+    g.userData.spin = shape.kind === 'gear'
+      ? { object: rotor, axis: 'y', mirror: 'x', max: 6 }
+      : { object: rotor, axis: shape.kind === 'radial' ? 'z' : 'x', mirror: shape.kind === 'radial' ? 'x' : 'z', max: shape.drill ? 25 : 16 };
     return g;
   }
 
@@ -516,7 +500,7 @@ export function createHardware(config, { materials = {} } = {}) {
     } else if (def.model === 'spiral') {
       const R = def.wheelRadius;
       const wheel = new THREE.Group();
-      wheel.position.set(0, 0, R + 0.08);
+      wheel.position.set(0, 0, R + 0.06);
       g.add(wheel);
       hwCyl(wheel, mat('darkSteel'), 'x', R, R, w, 0, 0, 0, 24);
       for (let i = 0; i < def.teeth; i++) {
@@ -571,20 +555,15 @@ export function createHardware(config, { materials = {} } = {}) {
     if (shape.key === 'forstner') {
       const hl = def.headLengthMm / 10;
       hwMesh(bit, hwLatheX([...half.slice(0, -1), [hl, R], [hl, 0]]), mat('hss'));
+      // chip gullets with their lifter edges, flush with the floor of the cut
+      const rim = def.rimDepthMm / 10;
+      for (const side of [-1, 1]) hwBox(bit, mat('black'), 0.02, R - 0.28, R * 0.22, rim - 0.002, side * (R + 0.08) / 2, side * R * 0.11);
       hwCyl(bit, mat('steel'), 'x', def.shankRadius, def.shankRadius, exposed - hl + 0.1, (exposed + hl) / 2, 0, 0, 12);
     } else {
-      hwMesh(bit, hwLatheX([...half, [len, 0]]), mat('hss'));
-      if (shape.key === 'twist') { // two helical flutes
-        for (const phase of [0, Math.PI]) {
-          const pts = [];
-          for (let i = 0; i <= 60; i++) {
-            const x = R * 0.6 + (i / 60) * (len - R * 0.6 - 0.3);
-            const a = phase + x / (R * 2.2);
-            pts.push(new THREE.Vector3(x, Math.sin(a) * R * 0.93, Math.cos(a) * R * 0.93));
-          }
-          hwMesh(bit, new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 60, R * 0.14, 6), mat('anodized'));
-        }
-      }
+      // two flutes, ground for the usual spindle direction; a center drill has straight ones
+      hwMesh(bit, flutedGeometry({
+        stations: half, flutes: FLUTES.drill, R, sign: -1, helixDeg: shape.key === 'twist' ? 30 : 0
+      }), mat('hss'));
     }
     Object.assign(g.userData, shape, { tipX: bit.position.x, diameterCm: R * 2, bit });
     return g;

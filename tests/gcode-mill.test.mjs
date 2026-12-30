@@ -90,7 +90,7 @@ test('G07.1 cylindrical interpolation', () => {
 });
 
 test('samples 8.3 to 8.5', () => {
-  const hex = moves(sample('hex')).filter((s) => s.type === 'feed' && s.to.z === -4);
+  const hex = moves(sample('hex')).filter((s) => s.type === 'feed' && s.to.z === -12);
   assert.deepEqual(hex.map((s) => [s.to.x, s.to.c]), [0, 60, 120, 180, 240, 300].map((c) => [17, c]));
   const gear = moves(sample('gear')).filter((s) => s.type === 'feed' && s.to.z === -21);
   assert.deepEqual(gear.map((s) => s.to.c), Array.from({ length: 20 }, (_, i) => i * 18));

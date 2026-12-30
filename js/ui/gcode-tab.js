@@ -7,6 +7,7 @@ import { createEditor } from './gcode-editor.js';
 import { createView } from './gcode-view.js';
 import { createSettings } from './gcode-settings.js';
 import { addProgramWidgets } from './gcode-widgets.js';
+import { typing } from '../input/keyboard.js';
 import { GCODE, sampleText, loadAutosave, autosave, saveProgramFile, renumber } from '../project/program-files.js';
 
 const $ = (id) => document.getElementById(id);
@@ -46,12 +47,12 @@ const active = () => panel.classList.contains('active');
  * Loads the program into the machine control, which finds the errors and the path.
  * Only while G-code is in use: a (STOCK ...) comment may mount a new blank.
  */
-function check() {
+function check(freshBlank = false) {
   clearTimeout(timer);
   if (!dirty || isBusy() || !(active() || body.classList.contains('gc-runview'))) return;
   dirty = false;
   ran = false;
-  loaded = exec.load(editor.text);
+  loaded = exec.load(editor.text, { freshBlank });
   path = exec.getPath();
   preview.draw();
   big.draw();
@@ -59,17 +60,28 @@ function check() {
 }
 
 const options = $('gc-sample');
-for (const sample of GCODE.samples) options.appendChild(new Option(sample.name, sample.id));
+const groups = new Map();
+for (const sample of GCODE.samples) {
+  let group = groups.get(sample.group);
+  if (!group) {
+    group = Object.assign(document.createElement('optgroup'), { label: sample.group });
+    groups.set(sample.group, group);
+    options.appendChild(group);
+  }
+  group.appendChild(new Option(sample.name, sample.id));
+}
 options.addEventListener('change', () => {
   const sample = GCODE.samples.find((s) => s.id === options.value);
   options.value = '';
-  if (sample) open(sampleText(sample), `Sample loaded: ${sample.name}`);
+  // A sample is a new job: it gets a new blank, whatever was done to the old one
+  if (sample) open(sampleText(sample), `${sample.name}: new blank mounted`, true);
 });
 
-function open(text, message) {
+function open(text, message, freshBlank = false) {
   if (isBusy()) return notify('Press Reset first');
   editor.replace(text.replace(/\r\n?/g, '\n'));
-  check();
+  if (freshBlank) dirty = true;           // the same text picked again still needs its blank
+  check(freshBlank);
   if (message) notify(message);
 }
 
@@ -341,8 +353,10 @@ for (const tab of document.querySelectorAll('.tab-btn')) {
     if (mine) { check(); preview.draw(); }
   });
 }
-// Typing here must not jog the machine or trip the E-stop
+// Typing here must not jog the machine or trip the E-stop. Space still stops the
+// machine from a slider or list, which take no text.
 panel.addEventListener('keydown', (e) => {
+  if (e.code === 'Space' && !typing(e.target)) return;
   if (e.target.matches('input, textarea, select')) e.stopPropagation();
 });
 

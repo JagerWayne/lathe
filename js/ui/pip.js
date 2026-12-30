@@ -12,6 +12,7 @@ import { getDrill, getTailTipWorldX } from '../machine/tailstock.js';
 import { getMountedToolSpec, getChiselSpec } from '../sim/tools.js';
 import { cDisplayAngle } from '../sim/live.js';
 import { drawBlueprintOverlay } from '../project/blueprint.js';
+import { zoomView } from './pip-zoom.js';
 
 const style = CONFIG.view.pip;
 const pipHudCanvas = document.getElementById('pip-hud');
@@ -89,9 +90,13 @@ function drawEndView(rect) {
   pipCtx.fillStyle = '#10141c';
   pipCtx.fillRect(0, 0, rect.width, rect.height);
   const R = Math.max(0.2, stock.dia / 2);
-  const s = Math.min((rect.height - 34) / (2.3 * R), rect.width / (3.2 * R));
-  const cx = rect.width * 0.4;
-  const cy = (rect.height - 22) / 2 + 4;
+  const fit = Math.min((rect.height - 34) / (2.3 * R), rect.width / (3.2 * R));
+  const bx = rect.width * 0.4;
+  const by = (rect.height - 22) / 2 + 4;
+  const zoom = zoomView('end', bx + state.carriageZ * fit, by, rect.width, rect.height);
+  const s = fit * zoom.k;
+  const cx = bx * zoom.k + zoom.x;
+  const cy = by * zoom.k + zoom.y;
   const X = (z) => cx + z * s;
   const Y = (y) => cy - y * s;
   const turn = workpieceMesh.rotation.x;
@@ -144,12 +149,22 @@ export function renderPiP() {
   // Slide the view so the tip stays clear of the footer on large stock
   const focusZ = Math.max(style.focusZ, activeZ - halfH * 0.2);
 
-  pipCam.left = -halfW;
-  pipCam.right = halfW;
-  pipCam.top = halfH;
-  pipCam.bottom = -halfH;
-  pipCam.position.set(focusX, style.cameraHeight, focusZ);
-  pipCam.lookAt(focusX, SPINDLE_Y, focusZ);
+  // Zoom moves and shrinks the camera window, so the 3D view stays sharp and the
+  // carving and caliper taps, which read the camera, follow it
+  const pxPerCm = rect.height / (halfH * 2);
+  const zoom = zoomView('top', rect.width / 2, (activeZ - focusZ) * pxPerCm + rect.height / 2,
+    rect.width, rect.height);
+  const viewX = focusX + ((rect.width / 2 - zoom.x) / zoom.k - rect.width / 2) / pxPerCm;
+  const viewZ = focusZ + ((rect.height / 2 - zoom.y) / zoom.k - rect.height / 2) / pxPerCm;
+  const viewW = halfW / zoom.k;
+  const viewH = halfH / zoom.k;
+
+  pipCam.left = -viewW;
+  pipCam.right = viewW;
+  pipCam.top = viewH;
+  pipCam.bottom = -viewH;
+  pipCam.position.set(viewX, style.cameraHeight, viewZ);
+  pipCam.lookAt(viewX, SPINDLE_Y, viewZ);
   pipCam.updateProjectionMatrix();
 
   const glLeft = Math.round(rect.left);
@@ -166,12 +181,12 @@ export function renderPiP() {
   // 2D overlay: ruler, centerline, blueprint, tool outline and readout
   beginOverlay(rect);
 
-  const toX = (wx) => (wx - (focusX - halfW)) * (rect.width / (halfW * 2));
-  const toY = (wz) => (wz - (focusZ - halfH)) * (rect.height / (halfH * 2));
+  const toX = (wx) => (wx - (viewX - viewW)) * (rect.width / (viewW * 2));
+  const toY = (wz) => (wz - (viewZ - viewH)) * (rect.height / (viewH * 2));
 
   pipCtx.strokeStyle = style.gridColor;
   pipCtx.lineWidth = 1;
-  for (let gx = Math.floor(focusX - halfW); gx <= Math.ceil(focusX + halfW); gx++) {
+  for (let gx = Math.floor(viewX - viewW); gx <= Math.ceil(viewX + viewW); gx++) {
     pipCtx.beginPath();
     pipCtx.moveTo(toX(gx), 0);
     pipCtx.lineTo(toX(gx), rect.height);

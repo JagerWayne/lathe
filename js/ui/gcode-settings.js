@@ -1,5 +1,6 @@
 // Tool table and work offsets editor.
 import { CONFIG } from '../config.js';
+import { isLiveTool, liveSize } from '../sim/tools.js';
 
 const TOOL_FIELDS = [['size', 'Size mm'], ['offsetX', 'Offset X (Ø)'], ['offsetZ', 'Offset Z'], ['noseRadius', 'Nose R'], ['tip', 'Tip 0-9']];
 
@@ -48,14 +49,28 @@ export function createSettings(host, { get, set, zeroZ, defaults }) {
       const head = el(box, 'label', 'gc-toolhead', `T${station}`);
       const select = el(head, 'select');
       for (const tool of CONFIG.ui.mountedTools) select.appendChild(new Option(tool.name, tool.key));
+      for (const key of Object.keys(CONFIG.tools.liveTools).filter(isLiveTool)) {
+        select.appendChild(new Option(CONFIG.tools.liveTools[key].name, key));
+      }
       select.value = entry.tool;
       const put = (key, value) => {
         const now = get().tools;
         set({ tools: { ...now, [station]: { ...now[station], [key]: value } } });
       };
-      select.addEventListener('change', () => put('tool', select.value));
+      // A size belongs to its tool type, so a new type starts with its default size
+      select.addEventListener('change', () => {
+        const now = get().tools;
+        set({ tools: { ...now, [station]: { ...now[station], tool: select.value, size: null } } });
+        draw();
+      });
       const row = el(box, 'div', 'gc-fields wrap');
       for (const [key, label] of TOOL_FIELDS) {
+        if (key === 'size' && entry.tool === 'gear') {   // the size is {module, number}
+          const gear = liveSize('gear', entry.size);
+          field(row, 'Module', gear.module, (n) => { put(key, liveSize('gear', { ...gear, module: n })); draw(); });
+          field(row, 'Cutter 1-8', gear.number, (n) => { put(key, liveSize('gear', { ...gear, number: n ?? undefined })); draw(); });
+          continue;
+        }
         field(row, label, entry[key], (n) => put(key, key === 'size' ? n : n ?? 0));
       }
     }

@@ -68,7 +68,9 @@ const crossShift = (size.crossSlideWidth - size.toolpostWidth) / 2;
 /** Turns the live cutter while its motor runs (slowed, so the flutes can be seen). */
 export function spinLiveCutter(dt) {
   const spin = toolModel?.userData.spin;
-  if (spin && state.live.on) spin.object.rotation[spin.axis] += state.live.direction * Math.min(25, state.live.rpm / 60) * dt;
+  if (!spin) return;
+  spin.object.scale[spin.mirror] = state.live.direction < 0 ? -1 : 1;   // the other hand for reverse
+  if (state.live.on) spin.object.rotation[spin.axis] += state.live.direction * Math.min(spin.max, state.live.rpm / 60) * dt;
 }
 
 /** Places the post, compound and tool for the current swivel angle. */

@@ -67,7 +67,7 @@ test('absolute, incremental, units, offsets', () => {
   near(second.from.x + second.offset.x, 40);      // the machine did not move on the tool change
   near(second.from.z + second.offset.z, 82);
   assert.equal(code('G55'), '029');
-  assert.equal(code('T1414'), '030');
+  assert.equal(code('T9999'), '030');
   assert.equal(code('T1'), '030');
 });
 
@@ -233,18 +233,27 @@ test('limits and speed', () => {
   assert.ok(typeof code('G\u0000'.repeat(1000)) === 'string');
 });
 
-test('samples compile cleanly and stay inside the blank envelope', () => {
-  assert.ok(config.samples.length >= 3);
+test('samples compile cleanly, part the work off and keep clear of the chuck', () => {
+  assert.equal(new Set(config.samples.map((s) => s.id)).size, config.samples.length);
   for (const sample of config.samples) {
-    const r = compile(sample.lines.join('\n'), { ...config, workOffsets: config.workOffsets, start: config.start });
+    const source = sample.lines.join('\n');
+    const len = Number(/\(STOCK D[\d.]+ L([\d.]+)/.exec(source)?.[1]);
+    assert.ok(len > 0 && sample.name && sample.group, sample.id);
+    const z0 = len - 1;                              // the automatic work offset
+    const r = compile(source, { ...config, workOffsets: { G54: { x: 0, z: z0 } } });
     assert.deepEqual(r.alarms, [], sample.id);
     assert.deepEqual(r.warnings, [], sample.id);
-    for (const s of moves(r)) {
-      assert.ok(s.to.z >= -45.01, `${sample.id} line ${s.line}: too near the jaws`);
-      if (s.type === 'rapid') {                    // rapids never go inside the finished end of the blank
-        assert.ok(!(s.to.z < 0 && s.to.x < 20), `${sample.id} line ${s.line}`);
-      }
+    // The last cut is the parting tool going through (past any bore), then M30
+    let tool = '';
+    let last = null;
+    for (const s of r.steps) {
+      if (s.type === 'tool') tool = s.tool;
+      else if (s.type === 'feed') last = { tool, s };
+      if (s.to) assert.ok(s.to.z + z0 >= 30, `${sample.id} line ${s.line}: too near the chuck`);
     }
-    for (const t of Object.values(config.tools)) assert.ok(t.tool);
+    assert.equal(last.tool, 'parting', sample.id);
+    assert.ok(last.s.to.x <= 12 && last.s.to.z < 0, sample.id);
+    assert.equal(r.steps.at(-1).kind, 'M30', sample.id);
   }
+  for (const t of Object.values(config.tools)) assert.ok(t.tool);
 });

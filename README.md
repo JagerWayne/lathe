@@ -53,7 +53,8 @@ work offsets. Errors name the line. While a program runs the manual controls are
 locked; **Reset** stops it and gives them back.
 
 X is a diameter, lengths are in mm (or inch with G20). A comment such as
-`(STOCK D40 L80 ALU)` mounts that blank if the current one is untouched.
+`(STOCK D40 L80 ALU)` mounts that blank if the current one is untouched. Choosing a
+sample, or Cycle Start after a part was cut off, mounts a fresh one.
 
 Supported (Fanuc, G-code system A):
 

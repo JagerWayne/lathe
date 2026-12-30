@@ -224,6 +224,39 @@ html, body {
   z-index: 2;
 }
 
+/* Zoom buttons of the PiP (js/ui/pip-zoom.js), above the footer readout */
+.pip-zoom {
+  position: absolute;
+  left: 0;
+  bottom: 22px;
+  display: flex;
+  flex-direction: column;
+  z-index: 2;
+}
+.pip-zoom button {
+  width: 36px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  background: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.pip-zoom span {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  border: 1px solid rgba(255,255,255,0.2);
+  background: rgba(15, 18, 24, 0.78);
+  color: #fff;
+  font-size: 15px;
+  line-height: 24px;
+}
+#pip-frame.expanded .pip-zoom button, #pip-frame.split .pip-zoom button { width: 44px; height: 44px; }
+#pip-frame.expanded .pip-zoom span, #pip-frame.split .pip-zoom span { width: 32px; height: 32px; line-height: 30px; }
+
 /* Mode Badge for Freehand Carving */
 #carve-banner {
   position: fixed;
@@ -737,8 +770,8 @@ select {
   #pip-frame.split ~ #measure-panel { top: calc(140px + 36dvh + var(--safe-top)); }
 }
 
-/* Save or discard a parted-off piece */
-#cut-part-dialog {
+/* Save or discard a parted-off piece; STL file names */
+.name-dialog {
   width: min(320px, calc(100vw - 32px));
   padding: 16px;
   border: 1px solid var(--border);
@@ -747,9 +780,9 @@ select {
   color: var(--text);
   text-align: center;
 }
-#cut-part-dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
-#cut-part-dialog h2 { margin: 0 0 6px; font-size: 16px; }
-#cut-part-dialog p { margin: 0 0 14px; color: var(--text-dim); }
+.name-dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
+.name-dialog h2 { margin: 0 0 6px; font-size: 16px; }
+.name-dialog p { margin: 0 0 14px; color: var(--text-dim); }
 #info-toast { top: calc(64px + var(--safe-top)); bottom: auto; }
 @media (max-width: 819px) and (min-height: 501px) { #measure-panel { z-index: 36; }
 }
@@ -976,3 +1009,18 @@ body.splash > *:not(#viewport):not(#splash):not(#webgl-fallback):not(#startup-er
 .mill-inputs input { width: 100%; box-sizing: border-box; min-height: 44px; padding: 0 10px; border-radius: 11px; border: 1px solid var(--border); background: var(--surface-solid); color: var(--text); font: 700 16px system-ui, sans-serif; user-select: text; -webkit-user-select: text; }
 .mill-result { font: 700 12px/1.6 ui-monospace, Menlo, monospace; white-space: pre-line; }
 .mill-steps { margin: 10px 0 0; padding-left: 20px; font-size: 12px; line-height: 1.5; }
+.name-field { display: block; margin: 0 0 14px; text-align: left; font-size: 12px; color: var(--text-dim); }
+.name-field > span:last-child { display: flex; align-items: center; gap: 6px; margin-top: 4px; }
+.name-field input {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 10px;
+  font-size: 16px;            /* smaller makes phones zoom in */
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  user-select: text;
+  -webkit-user-select: text;
+}

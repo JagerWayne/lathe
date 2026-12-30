@@ -17,6 +17,7 @@ import { splashActive, updateSplash } from './ui/splash.js';
 import './ui/cut-part.js';
 import './ui/sidebar.js';
 import './ui/tool-picker.js';
+import { drawPreview } from './ui/tool-preview.js';
 import { updateMilling } from './ui/milling.js';
 import { applyPreset, refitOnResize } from './scene/fit.js';
 import { initPanels } from './ui/panels.js';
@@ -86,6 +87,8 @@ function animate(now) {
   if (splashActive) updateSplash(dt);
   else controls.update();
   updateMachineTransforms(dt, executor.frame(dt));
+
+  drawPreview(now);   // the picker's 3D view; drawn first, as the main view covers it
 
   renderer.setScissorTest(false);
   renderer.setViewport(0, 0, window.innerWidth, window.innerHeight);
