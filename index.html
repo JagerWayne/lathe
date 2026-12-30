@@ -322,7 +322,10 @@
           <button class="btn" id="btn-coolant" data-widget="w-coolant">Coolant: OFF</button>
           <div class="slider-group" data-widget="w-speed">
             <div class="slider-header"><span>Target Speed</span><span class="val" id="val-rpm">1200 RPM</span></div>
-            <input type="range" id="rng-rpm" aria-label="Target speed" />
+            <div class="range-wrap">
+              <input type="range" id="rng-rpm" aria-label="Target speed" />
+              <div class="rpm-band" id="rpm-band" hidden></div>
+            </div>
           </div>
         </div>
 
@@ -332,14 +335,15 @@
           <div class="card-title"><span>Blank Shape</span></div>
           <div class="chip-row" id="shape-chips"></div>
           <div class="slider-group">
-            <div class="slider-header"><span>Stock Diameter (Ø)</span><span class="val" id="val-stock-dia">8.0 cm</span></div>
+            <div class="slider-header"><span>Stock Diameter (Ø)</span><span class="val"><input type="number" class="val-input" id="val-stock-dia" inputmode="decimal" step="1" aria-label="Stock diameter in mm" /> mm</span></div>
             <input type="range" id="rng-stock-dia" aria-label="Stock diameter" />
+            <div class="chip-row" id="dia-presets"></div>
           </div>
           <div class="slider-group">
-            <div class="slider-header"><span>Stock Length</span><span class="val" id="val-stock-len">20.0 cm</span></div>
+            <div class="slider-header"><span>Stock Length</span><span class="val"><input type="number" class="val-input" id="val-stock-len" inputmode="decimal" step="1" aria-label="Stock length in mm" /> mm</span></div>
             <input type="range" id="rng-stock-len" aria-label="Stock length" />
+            <div class="chip-row" id="len-presets"></div>
           </div>
-          <button class="btn primary" id="btn-reset-stock">Reset Stock Blank</button>
         </div>
 
         <div class="card">
@@ -350,6 +354,20 @@
             <div class="slider-header"><span>Rest position from chuck</span><span class="val" id="val-rest"></span></div>
             <input type="range" id="rng-rest" aria-label="Steady rest position" />
           </div>
+        </div>
+
+        <div class="card" id="setup-card">
+          <div class="card-title"><span id="setup-title"></span></div>
+          <div class="chip-row" id="setup-chips"></div>
+          <input type="text" id="setup-name" maxlength="40" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" aria-label="Setup name" />
+          <div class="row">
+            <button class="btn" id="btn-setup-save"></button>
+            <button class="btn" id="btn-setup-del"></button>
+          </div>
+        </div>
+
+        <div class="card">
+          <button class="btn primary" id="btn-reset-stock">New blank</button>
         </div>
       </div>
 
@@ -471,11 +489,11 @@
           <div class="chip-row" id="tail-chips"></div>
           <div class="chip-row" id="bit-chips"></div>
           <div class="slider-group" data-widget="w-tailstock">
-            <div class="slider-header"><span>Tailstock Bed Slide</span><span class="val" id="val-ts-x">14.5 cm</span></div>
+            <div class="slider-header"><span>Tailstock Bed Slide</span><span class="val" id="val-ts-x">145 mm</span></div>
             <input type="range" id="rng-ts-x" aria-label="Tailstock slide" />
           </div>
           <div class="slider-group" data-widget="w-quill">
-            <div class="slider-header"><span>Quill Extension</span><span class="val" id="val-quill">2.0 cm</span></div>
+            <div class="slider-header"><span>Quill Extension</span><span class="val" id="val-quill">20 mm</span></div>
             <input type="range" id="rng-quill" aria-label="Quill extension" />
           </div>
         </div>
@@ -497,6 +515,10 @@
         </div>
         <div class="card" id="manual-tools-card" style="display:none">
           <div class="card-title"><span>Handheld Turning Tools</span></div>
+          <div class="row" id="hand-action">
+            <button class="btn active" id="btn-act-cut"></button>
+            <button class="btn" id="btn-act-look"></button>
+          </div>
           <div class="tool-grid" id="manual-tool-grid"></div>
           <div class="chip-row" id="grit-chips"></div>
           <div class="slider-group">

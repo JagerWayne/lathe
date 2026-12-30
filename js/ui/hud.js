@@ -4,6 +4,8 @@ import { state, stock, getToolWorldX } from '../state.js';
 import { profileRadii, sliceIndexAt } from '../workpiece/profile.js';
 import { updateDro } from './dro.js';
 
+const loadFix = CONFIG.ui.text.loadFix;
+
 const $ = (id) => document.getElementById(id);
 const set = (el, text) => { if (el.textContent !== text) el.textContent = text; };
 const rpm = $('hud-rpm');
@@ -26,6 +28,6 @@ export function updateHud() {
   if (fill.className !== level) fill.className = level;
   set(val, `${load}%`);
   if (meter.getAttribute('aria-valuenow') !== String(Math.min(100, load))) meter.setAttribute('aria-valuenow', Math.min(100, load));
-  set(flag, state.chatter > CONFIG.physics.chatter.threshold ? 'CHATTER' : state.sparking ? 'SPARKS' : '');
+  set(flag, state.chatter > CONFIG.physics.chatter.threshold ? loadFix.CHATTER : state.sparking ? loadFix.SPARKS : '');
   updateDro();
 }

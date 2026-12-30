@@ -26,7 +26,7 @@ import { setChiselTarget, pipFrame } from '../input/carve.js';
 import { getDroPosition, syncSlidersToState, refreshDroLabels } from './dro.js';
 import { notify } from './toast.js';
 import { confirmCutAway } from './ask.js';
-import { keepSetting } from '../project/keep.js';
+import { keepSetting, readSetups, writeSetups, SETUP_MAX } from '../project/keep.js';
 import { lock } from '../sim/machine-control.js';
 import { setDivide, applyCLock } from '../sim/live.js';
 
@@ -34,6 +34,7 @@ const { machine, physics, ui, view, tools, materials } = CONFIG;
 const { travel } = machine;
 const $ = (id) => document.getElementById(id);
 const on = (id, fn, type = 'click') => $(id).addEventListener(type, fn);
+let recRpm = null;   // recommended [min, max] RPM for the material and stock, or null
 
 // ---- Helpers ----------------------------------------------------------------
 function setRange(id, { min, max, step }, value) {
@@ -125,6 +126,7 @@ export function setRpm(rpm) {
   $('rng-rpm').value = state.targetRPM;
   const cap = machine.gears[state.gear].maxRpm;
   $('val-rpm').textContent = state.targetRPM > cap ? `${state.targetRPM} RPM (LO: ${cap})` : `${state.targetRPM} RPM`;
+  paintSpeedRange();
 }
 
 export function setGear(gear) {
@@ -149,7 +151,9 @@ on('rng-rpm', () => setRpm(Number($('rng-rpm').value)), 'input');
 function speedHint() {
   const def = materialDef(state.material);
   const rpm = (vc) => Math.round((vc * 1000) / (Math.PI * stock.dia * 10) / 50) * 50;
-  $('spindle-rec-label').textContent = `Ø${(stock.dia * 10).toFixed(0)}: ${rpm(def.vc[0])}–${rpm(def.vc[1])} RPM`;
+  recRpm = [rpm(def.vc[0]), rpm(def.vc[1])];
+  $('spindle-rec-label').textContent = `Ø${(stock.dia * 10).toFixed(0)}: ${recRpm[0]}–${recRpm[1]} RPM`;
+  paintSpeedRange();
 }
 
 export function setMaterial(id) {
@@ -175,7 +179,7 @@ function buildShapeChips() {
 
 function pendingChanged() {
   const pending = state.stockDia !== stock.dia || state.stockLen !== stock.blankLen || state.blankShape !== stock.shape;
-  $('btn-reset-stock').textContent = pending ? 'Reset Stock Blank (apply new size)' : 'Reset Stock Blank';
+  $('btn-reset-stock').textContent = pending ? ui.text.newBlankPending : ui.text.newBlank;
   updateBlankPreview(pending);
 }
 
@@ -253,12 +257,12 @@ on('sel-material', () => {
 }, 'change');
 on('rng-stock-dia', () => {
   state.stockDia = Number($('rng-stock-dia').value);
-  $('val-stock-dia').textContent = `${state.stockDia.toFixed(1)} cm`;
+  showStockSize();
   pendingChanged();
 }, 'input');
 on('rng-stock-len', () => {
   state.stockLen = Number($('rng-stock-len').value);
-  $('val-stock-len').textContent = `${state.stockLen.toFixed(1)} cm`;
+  showStockSize();
   pendingChanged();
 }, 'input');
 on('btn-reset-stock', async () => {
@@ -274,9 +278,8 @@ export function mountBlank(dia, len, material) {
   for (const [id, key, range, value] of [['dia', 'stockDia', machine.stock.diameter, dia],
     ['len', 'stockLen', machine.stock.length, len]]) {
     state[key] = THREE.MathUtils.clamp(value, range.min, range.max);   // a program may ask for any size
-    $(`rng-stock-${id}`).value = state[key];
-    $(`val-stock-${id}`).textContent = `${state[key].toFixed(1)} cm`;
   }
+  showStockSize();
   resetStock();
 }
 
@@ -646,13 +649,148 @@ events.stockChanged = () => {
   resetCutSweep();
 };
 
+// ---- Stock sizes in mm: typed in the field, or picked from common sizes ------
+const mmOf = (cm) => Math.round(cm * 100) / 10;   // cm to mm, to 0.1 mm
+
+/** Shows the stock size in mm in the sliders' fields and the common-size chips. */
+export function showStockSize() {
+  for (const [id, key] of [['dia', 'stockDia'], ['len', 'stockLen']]) {
+    $(`rng-stock-${id}`).value = state[key];
+    $(`val-stock-${id}`).value = mmOf(state[key]);
+  }
+  buildSizePresets();
+}
+
+function buildSizePresets() {
+  for (const [id, key, cfg] of [['dia', 'stockDia', 'diameter'], ['len', 'stockLen', 'length']]) {
+    const range = machine.stock[cfg];
+    const items = machine.stock.presetsMm[cfg].map((mm) => ({ value: mm, label: String(mm) }));
+    chipRow(`${id}-presets`, items, mmOf(state[key]), (mm) => {
+      state[key] = THREE.MathUtils.clamp(mm / 10, range.min, range.max);
+      showStockSize();
+      pendingChanged();
+    });
+  }
+}
+
+function typeStockSize(id, key, range) {
+  on(`val-stock-${id}`, () => {
+    const mm = Number($(`val-stock-${id}`).value);
+    if (mm > 0) state[key] = THREE.MathUtils.clamp(mm / 10, range.min, range.max);
+    showStockSize();
+    pendingChanged();
+  }, 'change');
+}
+typeStockSize('dia', 'stockDia', machine.stock.diameter);
+typeStockSize('len', 'stockLen', machine.stock.length);
+
+/** The recommended RPM range as fractions [a, b] of the speed lever, or null when there is none. */
+export function recRpmFraction() {
+  if (!recRpm) return null;
+  const { minRpm, maxRpm } = physics.spindle;
+  const [lo, hi] = recRpm;
+  if (hi <= lo || hi < minRpm || lo > maxRpm) return null;
+  const at = (rpm) => THREE.MathUtils.clamp((rpm - minRpm) / (maxRpm - minRpm), 0, 1);
+  return [at(lo), at(hi)];
+}
+
+/** True when this speed is outside the recommended range. */
+export function rpmOutOfRec(rpm) {
+  return Boolean(recRpm) && (rpm < recRpm[0] || rpm > recRpm[1]);
+}
+
+/** Marks the recommended speed range on the lever, and turns the value amber outside it. */
+function paintSpeedRange() {
+  const frac = recRpmFraction();
+  $('rpm-band').hidden = !frac;
+  if (frac) {
+    $('rpm-band').style.setProperty('--a', frac[0]);
+    $('rpm-band').style.setProperty('--b', frac[1]);
+  }
+  $('val-rpm').classList.toggle('out-of-range', rpmOutOfRec(state.targetRPM));
+}
+
+// ---- Handheld: Cut drags carve, Look drags turn the camera --------------------
+function setHandAction(cut) {
+  state.handCut = cut;
+  $('btn-act-cut').classList.toggle('active', cut);
+  $('btn-act-look').classList.toggle('active', !cut);
+  $('carve-banner').textContent = cut ? ui.text.handCut : ui.text.handLook;
+}
+on('btn-act-cut', () => setHandAction(true));
+on('btn-act-look', () => setHandAction(false));
+$('btn-act-cut').textContent = ui.text.handCutLabel;
+$('btn-act-look').textContent = ui.text.handLookLabel;
+setHandAction(state.handCut);
+
+// ---- Saved setups: material, blank and holder under a name -----------------
+const setupLimits = { materialIds: materials.materials.map((m) => m.id), shapeIds: Object.keys(materials.blankShapes),
+  chuckIds: Object.keys(machine.workholding).filter((k) => !k.startsWith('_')),
+  dia: machine.stock.diameter, len: machine.stock.length };
+const setupText = ui.text.setups;
+let setups = readSetups(setupLimits);
+
+function renderSetups() {
+  chipRow('setup-chips', setups.map((s) => ({ value: s.name, label: s.name })), null, (name) => {
+    $('setup-name').value = name;
+    applySetup(name);
+  });
+  if (!setups.length) {
+    const hint = document.createElement('span');
+    hint.className = 'hint';
+    hint.textContent = setupText.empty;
+    $('setup-chips').appendChild(hint);
+  }
+}
+
+async function applySetup(name) {
+  const s = setups.find((x) => x.name === name);
+  if (!s || lock.blocked() || !(await confirmCutAway())) return;
+  setMaterial(s.material);
+  state.blankShape = s.shape;
+  buildShapeChips();
+  state.chuckType = s.chuck;
+  state.stockDia = s.dia;
+  state.stockLen = s.len;
+  showStockSize();
+  resetStock();
+}
+
+function saveSetup() {
+  const typed = $('setup-name').value.trim();
+  const name = (typed || `${materialDef(state.material).label} Ø${mmOf(state.stockDia)} × ${mmOf(state.stockLen)}`).slice(0, 40);
+  const entry = { name, material: state.material, shape: state.blankShape, chuck: state.chuckType, dia: state.stockDia, len: state.stockLen };
+  setups = [...setups.filter((s) => s.name !== name), entry].slice(-SETUP_MAX);
+  writeSetups(setups);
+  $('setup-name').value = name;
+  renderSetups();
+  notify(setupText.saved.replace('{name}', name));
+}
+
+function deleteSetup() {
+  const name = $('setup-name').value.trim();
+  if (!setups.some((s) => s.name === name)) return;
+  setups = setups.filter((s) => s.name !== name);
+  writeSetups(setups);
+  $('setup-name').value = '';
+  renderSetups();
+  notify(setupText.deleted.replace('{name}', name));
+}
+
+on('btn-setup-save', saveSetup);
+on('btn-setup-del', deleteSetup);
+$('setup-title').textContent = setupText.title;
+$('setup-name').placeholder = setupText.namePlaceholder;
+$('btn-setup-save').textContent = setupText.save;
+$('btn-setup-del').textContent = setupText.delete;
+renderSetups();
+
 // ---- Startup -----------------------------------------------------------------------
 function build() {
   setRange('rng-rpm', { min: physics.spindle.minRpm, max: physics.spindle.maxRpm, step: physics.spindle.rpmStep }, state.targetRPM);
   setRange('rng-stock-dia', machine.stock.diameter, state.stockDia);
   setRange('rng-stock-len', machine.stock.length, state.stockLen);
-  $('val-stock-dia').textContent = `${state.stockDia.toFixed(1)} cm`;
-  $('val-stock-len').textContent = `${state.stockLen.toFixed(1)} cm`;
+  showStockSize();
   setRange('rng-carriage', travel.carriageZ, state.carriageX);
   setRange('rng-cross', travel.crossSlideRadius, state.carriageZ);
   setRange('rng-ts-x', travel.tailstockSlide, state.tailstockSlide);

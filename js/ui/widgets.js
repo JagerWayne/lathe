@@ -5,7 +5,7 @@
 // work each keep their own set and positions. Settings: config/ui.json "widgets".
 import { CONFIG } from '../config.js';
 import { state, dro } from '../state.js';
-import { nudge, setRpm, moveAlong, toolAxis } from './panels.js';
+import { nudge, setRpm, moveAlong, toolAxis, recRpmFraction, rpmOutOfRec } from './panels.js';
 import { stopFeed } from '../sim/feed.js';
 import {
   setCLock, indexBy, zeroC, cDisplayAngle, setLiveMotor, setLiveRpm, setDivide, indexNext, millingStatus, millFeedMmPerMin
@@ -493,9 +493,20 @@ const speed = createLever('w-speed', {
   ]
 });
 speed.drag = speed.tap = (e) => setRpm(minRpm + speed.at(e) * (maxRpm - minRpm));
+// The recommended range, marked on the lever; the readout turns amber outside it
+const speedBand = el(speed.control, 'div', 'w-band');
+speedBand.hidden = true;
+speed.control.prepend(speedBand);
 speed.refresh = () => {
   setText(speed.label, 'RPM');
   speed.show((state.targetRPM - minRpm) / (maxRpm - minRpm), String(state.targetRPM));
+  const frac = recRpmFraction();
+  speedBand.hidden = !frac;
+  if (frac) {
+    setStyle(speedBand, '--a', frac[0].toFixed(3));
+    setStyle(speedBand, '--b', frac[1].toFixed(3));
+  }
+  speed.box.querySelector('.w-value').classList.toggle('out-of-range', rpmOutOfRec(state.targetRPM));
 };
 
 const feed = createLever('w-feed', {

@@ -40,8 +40,8 @@ export function syncSlidersToState() {
   rngQuill.value = state.quillExt.toFixed(2);
   document.getElementById('val-carriage').textContent = `${fmtDro(droZValue(state.carriageX))} mm`;
   document.getElementById('val-cross').textContent = `${fmtDro(droXValue(state.carriageZ))} mm`;
-  document.getElementById('val-ts-x').textContent = `${state.tailstockSlide.toFixed(1)} cm`;
-  document.getElementById('val-quill').textContent = `${state.quillExt.toFixed(2)} cm`;
+  document.getElementById('val-ts-x').textContent = `${+(state.tailstockSlide * 10).toFixed(1)} mm`;
+  document.getElementById('val-quill').textContent = `${+(state.quillExt * 10).toFixed(1)} mm`;
   updateDro();
 }
 

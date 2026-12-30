@@ -40,3 +40,39 @@ export function isOwnProgram(text, known) {
   const source = String(text ?? '').replace(/\r\n?/g, '\n');
   return source.trim() !== '' && !known.includes(source);
 }
+
+// Saved setups: a name with the material, blank shape, holder and size. Kept under their own key.
+export const SETUPS_KEY = 'lathe-setups';
+export const SETUP_MAX = 12;
+
+/** Keeps only well-formed setups whose choices and sizes exist in `limits` (ids, and dia/len ranges in cm). */
+export function checkSetups(raw, limits) {
+  if (!Array.isArray(raw)) return [];
+  const inRange = (v, r) => typeof v === 'number' && v >= r.min && v <= r.max;
+  const out = [];
+  for (const s of raw) {
+    if (!s || typeof s !== 'object') continue;
+    const name = typeof s.name === 'string' ? s.name.trim().slice(0, 40) : '';
+    if (!name || !limits.materialIds.includes(s.material) || !limits.shapeIds.includes(s.shape)
+      || !limits.chuckIds.includes(s.chuck) || !inRange(s.dia, limits.dia) || !inRange(s.len, limits.len)) continue;
+    if (out.some((o) => o.name === name)) continue;
+    out.push({ name, material: s.material, shape: s.shape, chuck: s.chuck, dia: s.dia, len: s.len });
+    if (out.length >= SETUP_MAX) break;
+  }
+  return out;
+}
+
+export function readSetups(limits) {
+  try {
+    return checkSetups(JSON.parse(localStorage.getItem(SETUPS_KEY)), limits);
+  } catch {
+    return [];
+  }
+}
+
+/** Saves the list. A browser that refuses storage just forgets the setups at reload. */
+export function writeSetups(list) {
+  try {
+    localStorage.setItem(SETUPS_KEY, JSON.stringify(list));
+  } catch { /* storage blocked */ }
+}
