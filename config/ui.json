@@ -17,6 +17,58 @@
     "muted": false
   },
   "fullscreenOnFirstTap": true,
+  "settings": {
+    "_about": "Texts of the Settings tab labels that change with the state (the static text is in index.html). Full screen, Sound, Vibration and Top view show On or Off after their name.",
+    "on": "On",
+    "off": "Off",
+    "fullscreen": "Full screen",
+    "sound": "Sound",
+    "vibration": "Vibration",
+    "topView": "Top view",
+    "light": "Light",
+    "reset": {
+      "title": "Reset all settings?",
+      "text": "Widget positions and sizes, graphics, camera, top view, sound and vibration go back to the start. Your part, your G-code program and the tool table are kept.",
+      "confirm": "Reset settings",
+      "cancel": "Keep settings"
+    },
+    "problem": {
+      "title": "Problem report",
+      "copy": "Copy details",
+      "close": "Close",
+      "copied": "Details copied",
+      "copyFailed": "Could not copy here. Select the text and copy it by hand.",
+      "lostTitle": "The 3D view stopped",
+      "lostText": "Your phone or browser dropped the 3D graphics. Your part is saved on this device.",
+      "lostReload": "Reload",
+      "hint": "Send these details with a description of what you did."
+    }
+  },
+  "messages": {
+    "_about": "How long a message stays: baseMs for up to freeChars characters, then msPerChar more for each extra character, at most maxMs. historySize: the last messages kept for Settings.",
+    "baseMs": 2600,
+    "freeChars": 60,
+    "msPerChar": 45,
+    "maxMs": 9000,
+    "historySize": 8,
+    "historyTitle": "Recent messages",
+    "historyEmpty": "No messages yet."
+  },
+  "whatsNew": {
+    "_about": "A short note after an update, shown once on the first load of that version. Keys are the version numbers in config/version.json: the entry for the release being pushed must have the same number. Nothing shows for a version with no entry.",
+    "close": "Got it",
+    "notes": {
+      "0.17": {
+        "title": "What's new in 0.17",
+        "items": [
+          "Settings is one tab: sound, vibration, full screen, widgets, reset and problem reports.",
+          "The welcome screen: tap anywhere after the first visit.",
+          "The 3D view pauses when nothing moves, to save battery.",
+          "Messages stay longer when they are long, and the last few are listed in Settings."
+        ]
+      }
+    }
+  },
   "splash": {
     "enabled": true,
     "welcome": "Welcome to",

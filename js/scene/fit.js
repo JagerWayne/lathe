@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { CONFIG } from '../config.js';
 import { camera, controls, scene } from './renderer.js';
+import { leaving } from '../project/keep.js';
 import { latheGroup } from '../machine/parts.js';
 import { tailstockGroup } from '../machine/tailstock.js';
 import { mountedToolGroup } from '../machine/carriage.js';
@@ -208,6 +209,7 @@ export function refitOnResize() {
 // preset is stored as the preset only, so it still refits to a new screen size.
 const VIEW_KEY = 'latheSim.view';
 export function rememberView() {
+  if (leaving.resetting) return;   // a reset is reloading the page: keep it cleared
   const data = { preset: presetKey, landscape: window.innerWidth >= window.innerHeight };
   if (!isUntouched()) {
     data.position = camera.position.toArray();

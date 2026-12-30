@@ -1086,3 +1086,16 @@ body.splash > *:not(#viewport):not(#splash):not(#webgl-fallback):not(#startup-er
 #lesson-steps li.done { color: var(--text-dim); text-decoration: line-through; }
 #lesson-steps li.done::marker { content: "✓ "; }
 #lesson-steps li.next { color: var(--yellow); font-weight: 700; }
+
+/* What is new, lost graphics, problem report (js/ui/whats-new.js, problems.js) */
+.whats-new { position: fixed; left: 10px; right: 10px; bottom: 10px; z-index: 60; max-width: 420px; margin: 0 auto; padding: 12px 14px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface-elev); color: var(--text); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45); }
+.whats-new h2 { margin: 0 0 6px; font-size: 16px; }
+.whats-new ul { margin: 0 0 10px; padding-left: 18px; font-size: 14px; line-height: 1.4; }
+.graphics-lost { position: fixed; inset: 0; z-index: 95; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(0, 0, 0, 0.7); }
+.graphics-lost-box { max-width: 340px; padding: 18px; border-radius: 16px; background: var(--surface-elev); color: var(--text); }
+.graphics-lost-box h2 { margin: 0 0 8px; font-size: 18px; color: var(--yellow); }
+.problem-text { width: 100%; min-height: 160px; box-sizing: border-box; padding: 8px; border: 1px solid var(--border); border-radius: 8px; background: #0d1016; color: #e5e7eb; font: 12px ui-monospace, Menlo, monospace; }
+@media (prefers-reduced-motion: reduce) {
+  .icon-btn.estop.tripped { animation: none; }
+  .tab-panel, #bottom-sheet, #side-bar, #float-bar { transition: none; }
+}

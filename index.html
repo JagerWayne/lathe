@@ -59,7 +59,7 @@
       'js/machine/batch.js', 'js/machine/chisel.js', 'js/machine/extras.js', 'js/machine/frame.js', 'js/machine/lamp.js',
       'js/machine/parts.js', 'js/machine/spindle.js', 'js/machine/tailstock.js', 'js/main.js',
       'js/modules/audio.js', 'js/modules/blueprints.js', 'js/modules/cutters.js', 'js/modules/export.js',
-      'js/modules/hardware.js', 'js/modules/lesson.js', 'js/modules/materials.js', 'js/project/blueprint.js',
+      'js/modules/hardware.js', 'js/modules/lesson.js', 'js/modules/materials.js', 'js/modules/prefs.js', 'js/project/blueprint.js',
       'js/project/files.js', 'js/project/keep.js', 'js/project/part-save.js', 'js/project/program-files.js', 'js/scene/fit.js',
       'js/scene/preview.js', 'js/scene/quality.js', 'js/scene/renderer.js', 'js/scene/surfaces.js', 'js/scene/toolpath.js',
       'js/sim/chips.js', 'js/sim/collision.js', 'js/sim/cutting.js', 'js/sim/executor.js',
@@ -69,7 +69,7 @@
       'js/ui/ask.js', 'js/ui/dro.js', 'js/ui/gcode-editor.js', 'js/ui/gcode-settings.js',
       'js/ui/gcode-tab.js', 'js/ui/gcode-run.js', 'js/ui/gcode-view.js', 'js/ui/gcode-widgets.js', 'js/ui/gcode-words.js',
       'js/ui/help.js', 'js/ui/hud.js', 'js/ui/immersive.js', 'js/ui/milling.js', 'js/ui/offline.js', 'js/ui/panels.js', 'js/ui/pip-zoom.js', 'js/ui/pip.js', 'js/ui/project.js', 'js/ui/sheet.js',
-      'js/ui/sidebar.js', 'js/ui/splash.js', 'js/ui/toast.js', 'js/ui/tool-picker.js',
+      'js/ui/problems.js', 'js/ui/settings.js', 'js/ui/sidebar.js', 'js/ui/splash.js', 'js/ui/toast.js', 'js/ui/tool-picker.js', 'js/ui/whats-new.js',
       'js/ui/tool-preview.js',
       'js/ui/widget-dialog.js', 'js/ui/widgets.js', 'js/workpiece/mesh.js',
       'js/workpiece/milled.js', 'js/workpiece/offcuts.js', 'js/workpiece/profile.js',
@@ -238,6 +238,20 @@
   </section>
   <button id="update-note" class="update-note" type="button" hidden>New version ready, tap to reload</button>
 
+  <aside id="whats-new" class="whats-new" role="status" hidden>
+    <h2 id="whats-new-title"></h2>
+    <ul id="whats-new-items"></ul>
+    <button class="btn primary" type="button" id="whats-new-close"></button>
+  </aside>
+
+  <div id="graphics-lost" class="graphics-lost" role="alert" hidden>
+    <div class="graphics-lost-box">
+      <h2 id="graphics-lost-title"></h2>
+      <p id="graphics-lost-text"></p>
+      <button class="btn primary" type="button" id="graphics-lost-reload"></button>
+    </div>
+  </div>
+
   <dialog id="cut-part-dialog" class="name-dialog" aria-labelledby="cut-part-title">
     <h2 id="cut-part-title">Part cut off</h2>
     <p id="cut-part-size"></p>
@@ -284,6 +298,15 @@
     </div>
   </dialog>
 
+  <dialog id="problem-dialog" class="name-dialog" aria-labelledby="problem-title">
+    <h2 id="problem-title"></h2>
+    <textarea id="problem-text" class="problem-text" readonly rows="10" aria-label="Problem report"></textarea>
+    <div class="row">
+      <button class="btn primary" type="button" id="problem-copy"></button>
+      <button class="btn" type="button" id="problem-close" autofocus></button>
+    </div>
+  </dialog>
+
   <!-- Top-Down Precision PiP Container -->
   <div id="pip-frame">
     <canvas id="pip-hud"></canvas>
@@ -306,7 +329,7 @@
       <button class="tab-btn" data-tab="controls">Controls</button>
       <button class="tab-btn in-widget" data-tab="tools">Tools</button>
       <button class="tab-btn" data-tab="gcode">G-code</button>
-      <button class="tab-btn" data-tab="view">View</button>
+      <button class="tab-btn" data-tab="view">Settings</button>
       <button class="tab-btn" data-tab="project">Project</button>
     </nav>
 
@@ -598,14 +621,44 @@
           <div class="hint">Auto lowers sharpness and shadows when the device cannot keep 60 frames a second.</div>
         </div>
         <div class="card">
+          <div class="card-title"><span>Screen and sound</span></div>
+          <div class="row">
+            <button class="btn" id="btn-fullscreen">Full screen</button>
+            <button class="btn active" id="btn-sound">Sound: On</button>
+          </div>
+          <div class="row">
+            <button class="btn active" id="btn-vibrate">Vibration: On</button>
+          </div>
+          <div class="hint">Vibration buzzes the phone when the tool hits something.</div>
+        </div>
+        <div class="card">
           <div class="card-title"><span>App</span></div>
           <button class="btn" id="btn-add-home">Add to home screen</button>
           <div class="hint">Once opened, the app also works offline.</div>
         </div>
         <div class="card">
           <div class="card-title"><span>Widgets</span></div>
-          <button class="btn" id="btn-reset-widgets">Reset widget positions</button>
+          <div class="row">
+            <button class="btn" id="btn-open-widgets">Choose widgets</button>
+            <button class="btn" id="btn-reset-widgets">Reset widget positions</button>
+          </div>
           <div class="hint">Hold a widget for its settings. Choose Reposition there to move it.</div>
+        </div>
+        <details class="card" id="msg-history-box">
+          <summary class="card-title"><span>Recent messages</span></summary>
+          <ol id="msg-history" class="help-list"></ol>
+        </details>
+        <div class="card">
+          <div class="card-title"><span>Help and problems</span></div>
+          <div class="row">
+            <button class="btn" id="btn-problem">Problem report</button>
+          </div>
+          <div class="hint">Copies the version, browser and recent errors, to send with a description.</div>
+        </div>
+        <div class="card">
+          <div class="card-title"><span>Reset</span></div>
+          <button class="btn" id="btn-reset-all">Reset all settings</button>
+          <div class="hint">Puts settings back to the start. Your part and programs are kept.</div>
         </div>
         <div class="card">
           <div class="card-title"><span>Safety & Lighting</span></div>

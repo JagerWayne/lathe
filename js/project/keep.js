@@ -1,6 +1,8 @@
 // Values kept between visits: the settings that reset on reload, and whether a
 // G-code program is one the user wrote. No imports, so node tests can load it.
 export const SETTINGS_KEY = 'lathe-settings';
+// Set just before a reset reloads the page, so the view is not written back over the reset
+export const leaving = { resetting: false };
 const PIP_MODES = ['off', 'compact', 'expanded', 'split'];
 
 /** Keeps only saved values of the right type. Anything else falls back to the default. */
@@ -9,7 +11,7 @@ export function checkSettings(raw, materialIds) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
   if (materialIds.includes(raw.material)) out.material = raw.material;
   if (PIP_MODES.includes(raw.pipMode)) out.pipMode = raw.pipMode;
-  for (const key of ['muted', 'workLight', 'droDiameterMode']) {
+  for (const key of ['muted', 'workLight', 'droDiameterMode', 'vibrate']) {
     if (typeof raw[key] === 'boolean') out[key] = raw[key];
   }
   return out;

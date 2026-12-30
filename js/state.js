@@ -55,6 +55,8 @@ export const state = {
   collisionActive: false,
   workLightOn: d.workLight,
   muted: d.muted,
+  // Vibration: on unless the phone asks for less motion (Settings can change it)
+  vibrate: d.vibrate ?? !matchMedia('(prefers-reduced-motion: reduce)').matches,
   pipMode: d.pipMode,                      // 'off' | 'compact' | 'expanded' | 'split'
   measuring: false,
 

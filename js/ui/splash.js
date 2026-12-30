@@ -18,6 +18,8 @@ let markStarted;
 export const started = new Promise((resolve) => { markStarted = resolve; });
 
 const rad = THREE.MathUtils.degToRad;
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const seenTips = (() => { try { return localStorage.getItem(CONFIG.ui.help.seenKey) === '1'; } catch { return false; } })();
 let azimuth = rad(cfg.startAzimuthDeg);
 let saved = null;   // scene settings to restore on leaving
 let centre;
@@ -34,7 +36,7 @@ export function updateSplash(dt) {
     scene.fog = null;          // the camera stands far back on upright screens
     camera.clearViewOffset();
   }
-  azimuth += rad(cfg.rotateDegPerSec) * dt;
+  azimuth += rad(reduceMotion ? 0 : cfg.rotateDegPerSec) * dt;   // still placed, just not turning
   // Far enough that the longest side stays on screen at every angle
   const half = Math.atan(Math.tan(rad(camera.fov) / 2) * Math.min(1, camera.aspect));
   const distance = radius / Math.tan(half) * cfg.distanceFactor;
@@ -81,6 +83,8 @@ if (splashActive) {
   start.textContent = cfg.start;
   start.disabled = false;
   start.addEventListener('click', leave);
+  // After the first visit one tap anywhere starts the app (the first visit keeps the button, so it is read)
+  if (seenTips) root.addEventListener('click', leave);
   window.addEventListener('keydown', holdKeys, true);
 } else {
   markStarted();

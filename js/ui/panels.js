@@ -594,8 +594,10 @@ on('btn-interlock', () => { state.interlock = !state.interlock; guardChanged(); 
 
 function applyWorkLight() {
   setWorkLight(state.workLightOn);
+  const word = state.workLightOn ? 'ON' : 'OFF';
   $('btn-light').classList.toggle('active', state.workLightOn);
-  toggle('btn-light-toggle2', state.workLightOn, `Light: ${state.workLightOn ? 'ON' : 'OFF'}`);
+  $('btn-light').textContent = `${CONFIG.ui.settings.light}: ${word}`;
+  toggle('btn-light-toggle2', state.workLightOn, `Light: ${word}`);
 }
 for (const id of ['btn-light', 'btn-light-toggle2']) {
   on(id, () => { state.workLightOn = !state.workLightOn; keepSetting('workLight', state.workLightOn); applyWorkLight(); });
@@ -609,6 +611,7 @@ export function setPiPMode(mode) {
   if (mode === 'off') pipFrame.classList.add('hidden');
   if (mode === 'expanded' || mode === 'split') pipFrame.classList.add(mode);
   $('btn-pip').classList.toggle('active', mode !== 'off');
+  $('btn-pip').textContent = `${CONFIG.ui.settings.topView}: ${mode === 'off' ? CONFIG.ui.settings.off : CONFIG.ui.settings.on}`;
   for (const b of document.querySelectorAll('[data-pip]')) b.classList.toggle('active', b.dataset.pip === mode);
 }
 on('btn-pip', () => setPiPMode(state.pipMode === 'off' ? 'compact' : 'off'));
