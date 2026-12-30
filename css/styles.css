@@ -744,7 +744,7 @@ body:has(#collision-toast.show) #float-bar { transform: translateY(64px); }
 }
 #measure-panel {
   position: fixed;
-  right: 10px;
+  right: 62px;   /* clear of the side buttons, which sit at the right edge */
   top: calc(224px + var(--safe-top));
   z-index: 23;
   padding: 8px 12px;
@@ -754,6 +754,20 @@ body:has(#collision-toast.show) #float-bar { transform: translateY(64px); }
   font: 700 12px/1.5 ui-monospace, Menlo, monospace;
   white-space: pre;
   pointer-events: none;
+}
+/* Fine arrows under the readout: one slice per tap; the panel itself lets taps through */
+.measure-nav { display: flex; gap: 8px; margin-top: 6px; pointer-events: auto; }
+/* Part drawing: wide enough to read on a phone; the canvas keeps its shape */
+dialog.drawing-dialog { width: min(640px, calc(100vw - 16px)); }
+#drawing-canvas { display: block; width: 100%; height: auto; border-radius: 8px; border: 1px solid var(--border); background: #fff; }
+.measure-nav button {
+  flex: 1;
+  min-height: 44px;
+  border-radius: 10px;
+  border: 1px solid #22d3ee;
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
 }
 @media (min-width: 820px) { #measure-panel { top: auto; right: auto; bottom: 70px; left: 14px; }
 }

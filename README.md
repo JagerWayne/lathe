@@ -23,8 +23,8 @@ All paths are relative, so it also works on GitHub Pages under `/lathe/`.
 - **Tools tab:** quick-change tools, or hand turning with a tool rest, gouges,
   chisels and sandpaper grits.
 - **G-code tab:** run lathe programs (see below).
-- **Project tab:** blueprint challenges with a score, save/load, STL export.
-- **Floating buttons:** undo, redo, Measure (caliper: tap the workpiece), sound, Help.
+- **Project tab:** blueprint challenges with a score, save/load, STL export, and a part drawing (a side view to scale with the lengths and diameters, saved as a PNG).
+- **Floating buttons:** undo, redo, View, Measure, sound. **View** cycles Work, Iso, Front and Chuck; Work keeps the camera's angle and follows the tool tip. **Measure** (caliper): tap the workpiece for a size; a second tap gives the length between the two points. A tap snaps to a nearby step or groove (within 3 mm), and the ◀ ▶ arrows move the last point one slice.
 - **First visit:** a few tips open once. **Help** shows them again, and starts
   **Make your first part**, a checklist that ticks itself as you work: spindle on,
   move the tool, cut 2 mm off the diameter over 20 mm, back the tool out, spindle
@@ -32,7 +32,7 @@ All paths are relative, so it also works on GitHub Pages under `/lathe/`.
 - **Saved part:** a cut part is kept on this device. On the next visit, **Continue where you left off** brings it back, or **Start a new blank** discards it.
 - **Cut parts are asked about:** Reset Stock Blank, a blueprint start, loading a project or a sample asks first if the part has been cut.
 - **Side buttons:** Menu, Widgets, Tools, Help, and Hide, which hides every widget until tapped again. On phones Along and Swivel start hidden; widgets fade when untouched for a few seconds.
-- **Remembered:** the camera, and the top view size (Off, Compact, Expanded, Split), are kept across reloads.
+- **Remembered:** the camera, and the top view size (Off, Compact, Expanded, Split), are kept across reloads. In Work view only the name is kept: the tool may be elsewhere next time.
 - **In the 3D view:** drag the handwheels; the headstock buttons, speed knob and
   gear lever work.
 - **Keyboard:** arrows or WASD jog, Shift for micro-steps, Space for E-stop,

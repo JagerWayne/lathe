@@ -10,7 +10,7 @@ import {
 } from '../workpiece/profile.js';
 import { loadAutosave } from './program-files.js';
 
-function download(data, name, type) {
+export function download(data, name, type) {
   const url = URL.createObjectURL(new Blob([data], { type }));
   const a = document.createElement('a');
   a.href = url;

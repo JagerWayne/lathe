@@ -152,17 +152,61 @@ function fit(key) {
 }
 
 let presetKey = view.camera.startPreset;   // the last preset applied, for remembering
+let follow = null;   // Work view: { dir, distance, last } while the camera follows the tool tip
+let dragging = false; // a pointer is down on the 3D view: the camera holds still
+
+const viewButton = () => document.getElementById('btn-view');
+controls.domElement.addEventListener('pointerdown', () => { dragging = true; });
+window.addEventListener('pointerup', () => { dragging = false; });
+window.addEventListener('pointercancel', () => { dragging = false; });
 
 /** Applies a view.json camera preset; presets with "fit": true frame the whole lathe. */
 export function applyPreset(key) {
   const preset = view.presets[key];
   presetKey = key;
+  if (viewButton()) viewButton().textContent = preset.label;
+  if (preset.follow) {
+    fitted = null;
+    beforeZoom = null;
+    camera.clearViewOffset();
+    const dir = new THREE.Vector3().fromArray(preset.position).sub(new THREE.Vector3().fromArray(preset.target));
+    follow = { dir: dir.normalize(), distance: view.workView.distance, last: null };
+    return followWork();
+  }
+  follow = null;
   if (preset.fit) return fit(key);
   fitted = null;
   camera.clearViewOffset();
   camera.position.fromArray(preset.position);
   controls.target.fromArray(preset.target);
   controls.update();
+}
+
+/**
+ * Work view, once a frame after the machine has moved: the camera and orbit target move
+ * with the tool tip, so the angle and distance the user chose are kept. Holds still while
+ * a pointer is down, so a drag never fights the camera.
+ */
+export function followWork() {
+  if (!follow || dragging) return;
+  const tip = mountedToolGroup.getWorldPosition(new THREE.Vector3());
+  if (!follow.last) {
+    controls.target.copy(tip);
+    camera.position.copy(tip).addScaledVector(follow.dir, follow.distance);
+    controls.update();
+  } else {
+    const move = tip.clone().sub(follow.last);
+    controls.target.add(move);
+    camera.position.add(move);
+  }
+  follow.last = tip;
+}
+
+/** The View button in the float bar: the next view in view.workView.cycle. */
+export function cycleView() {
+  const list = view.workView.cycle;
+  applyPreset(list[(list.indexOf(presetKey) + 1) % list.length]);
+  rememberView();
 }
 
 const isUntouched = () => !!fitted
@@ -176,9 +220,11 @@ let beforeZoom = null; // camera and target from before focusTool, for leaveTool
  * The machine moves in the next frame, so the tip is read then.
  */
 export function focusTool(distance) {
+  if (follow) return; // Work view already follows the tool
   if (!beforeZoom) beforeZoom = { position: camera.position.clone(), target: controls.target.clone() };
   const dir = camera.position.clone().sub(controls.target).normalize();
   requestAnimationFrame(() => {
+    if (follow) return;
     const tip = mountedToolGroup.getWorldPosition(new THREE.Vector3());
     controls.target.copy(tip);
     camera.position.copy(tip).addScaledVector(dir, distance);
@@ -209,7 +255,7 @@ export function refitOnResize() {
 const VIEW_KEY = 'latheSim.view';
 export function rememberView() {
   const data = { preset: presetKey, landscape: window.innerWidth >= window.innerHeight };
-  if (!isUntouched()) {
+  if (!follow && !isUntouched()) {   // the Work view keeps only its preset: the tool may be elsewhere next time
     data.position = camera.position.toArray();
     data.target = controls.target.toArray();
   }
@@ -227,7 +273,7 @@ export function restoreView() {
   const known = (key) => typeof key === 'string' && !!view.presets[key];
   const numbers = (v) => Array.isArray(v) && v.length === 3 && v.every(Number.isFinite);
   applyPreset(known(saved?.preset) ? saved.preset : view.camera.startPreset);
-  if (saved?.landscape === (window.innerWidth >= window.innerHeight) && numbers(saved.position) && numbers(saved.target)) {
+  if (!follow && saved?.landscape === (window.innerWidth >= window.innerHeight) && numbers(saved.position) && numbers(saved.target)) {
     camera.position.fromArray(saved.position);
     controls.target.fromArray(saved.target);
     controls.update();
