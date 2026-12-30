@@ -4,7 +4,7 @@ import { CONFIG } from '../config.js';
 import { state, stock, dro } from '../state.js';
 import { CHUCK_FACE_X } from '../constants.js';
 import { events } from '../events.js';
-import { applyPreset, rememberView } from '../scene/fit.js';
+import { applyPreset, rememberView, cycleView } from '../scene/fit.js';
 import { updateBlankPreview } from '../scene/preview.js';
 import { setWorkLight } from '../machine/lamp.js';
 import { updateChuckJaws } from '../machine/spindle.js';
@@ -637,6 +637,7 @@ setTextSize(state.textSize);
 for (const b of document.querySelectorAll('[data-cam]')) {
   b.addEventListener('click', () => { applyPreset(b.dataset.cam); rememberView(); });
 }
+document.getElementById('btn-view').addEventListener('click', cycleView);
 
 // ---- Undo / redo ------------------------------------------------------------------
 function historyStep(fn) {

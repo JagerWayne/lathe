@@ -24,7 +24,7 @@ import './ui/whats-new.js';
 import { updateToolButton } from './ui/tool-picker.js';
 import { drawPreview } from './ui/tool-preview.js';
 import { updateMilling } from './ui/milling.js';
-import { restoreView, refitOnResize } from './scene/fit.js';
+import { restoreView, refitOnResize, followWork } from './scene/fit.js';
 import { initPanels } from './ui/panels.js';
 import { updateScore, loadProjectText } from './ui/project.js';
 import { updateHud } from './ui/hud.js';
@@ -34,6 +34,7 @@ import { renderPiP } from './ui/pip.js';
 import { quality, updateQuality } from './scene/quality.js';
 import { batchMachine } from './machine/batch.js';
 import { updateMeasure, measureAt } from './input/measure.js';
+import './ui/drawing.js';
 import './input/handwheels.js';
 import './input/keyboard.js';
 import * as executor from './sim/executor.js';
@@ -120,6 +121,7 @@ function animate(now) {
   if (splashActive) updateSplash(dt);
   else controls.update();
   updateMachineTransforms(dt, executor.frame(dt));
+  if (!splashActive) followWork();   // Work view: after the machine has moved
 
   // Resting: nothing moving and no touch for a moment. The picture is then drawn every few frames
   const resting = !busy(now);

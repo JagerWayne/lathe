@@ -59,14 +59,14 @@
       'js/machine/batch.js', 'js/machine/chisel.js', 'js/machine/extras.js', 'js/machine/frame.js', 'js/machine/lamp.js',
       'js/machine/parts.js', 'js/machine/spindle.js', 'js/machine/tailstock.js', 'js/main.js',
       'js/modules/audio.js', 'js/modules/blueprints.js', 'js/modules/cutters.js', 'js/modules/export.js',
-      'js/modules/hardware.js', 'js/modules/lesson.js', 'js/modules/materials.js', 'js/modules/mill-steps.js', 'js/modules/prefs.js', 'js/project/blueprint.js',
+      'js/modules/hardware.js', 'js/modules/lesson.js', 'js/modules/materials.js', 'js/modules/mill-steps.js', 'js/modules/outline.js', 'js/modules/prefs.js', 'js/project/blueprint.js',
       'js/project/files.js', 'js/project/keep.js', 'js/project/part-save.js', 'js/project/program-files.js', 'js/scene/fit.js',
       'js/scene/preview.js', 'js/scene/quality.js', 'js/scene/renderer.js', 'js/scene/surfaces.js', 'js/scene/toolpath.js',
       'js/sim/chips.js', 'js/sim/collision.js', 'js/sim/cutting.js', 'js/sim/executor.js',
       'js/sim/feed.js', 'js/sim/gearmath.js', 'js/sim/history.js', 'js/sim/live.js', 'js/sim/load.js',
       'js/sim/machine-control.js', 'js/sim/milling.js',
       'js/sim/tools.js', 'js/sim/update.js', 'js/sound.js', 'js/state.js', 'js/ui/cut-part.js',
-      'js/ui/ask.js', 'js/ui/dro.js', 'js/ui/gcode-editor.js', 'js/ui/gcode-settings.js',
+      'js/ui/ask.js', 'js/ui/dro.js', 'js/ui/drawing.js', 'js/ui/gcode-editor.js', 'js/ui/gcode-settings.js',
       'js/ui/gcode-tab.js', 'js/ui/gcode-run.js', 'js/ui/gcode-view.js', 'js/ui/gcode-widgets.js', 'js/ui/gcode-words.js',
       'js/ui/help.js', 'js/ui/hud.js', 'js/ui/immersive.js', 'js/ui/milling.js', 'js/ui/offline.js', 'js/ui/panels.js', 'js/ui/pip-zoom.js', 'js/ui/pip.js', 'js/ui/project.js', 'js/ui/sheet.js',
       'js/ui/problems.js', 'js/ui/settings.js', 'js/ui/sidebar.js', 'js/ui/splash.js', 'js/ui/toast.js', 'js/ui/tool-picker.js', 'js/ui/whats-new.js',
@@ -228,7 +228,10 @@
   <div id="mill-line" hidden></div>
   <div id="carve-banner">FREEHAND CARVE: Drag across workpiece (3D or top view)</div>
 
-  <div id="measure-panel" hidden></div>
+  <div id="measure-panel" hidden>
+    <span id="measure-text"></span>
+    <div class="measure-nav"><button type="button" id="measure-left">◀</button><button type="button" id="measure-right">▶</button></div>
+  </div>
   <section id="lesson" hidden>
     <details>
       <summary><b id="lesson-title"></b> <span id="lesson-count"></span><span id="lesson-next"></span></summary>
@@ -289,6 +292,15 @@
     </form>
   </dialog>
 
+  <dialog id="drawing-dialog" class="name-dialog drawing-dialog" aria-labelledby="drawing-title">
+    <h2 id="drawing-title"></h2>
+    <canvas id="drawing-canvas" aria-label="Side drawing of the part"></canvas>
+    <div class="row">
+      <button class="btn primary" type="button" id="drawing-save"></button>
+      <button class="btn" type="button" id="drawing-close" autofocus></button>
+    </div>
+  </dialog>
+
   <dialog id="help-dialog" class="name-dialog" aria-labelledby="help-title">
     <h2 id="help-title"></h2>
     <ol id="help-tips" class="help-list"></ol>
@@ -317,7 +329,8 @@
   <div id="float-bar">
     <button class="icon-btn" id="btn-undo" title="Undo (Ctrl+Z)" aria-label="Undo">↶</button>
     <button class="icon-btn" id="btn-redo" title="Redo (Ctrl+Y)" aria-label="Redo">↷</button>
-    <button class="icon-btn" id="btn-measure" title="Caliper: tap the workpiece">Measure</button>
+    <button class="icon-btn" id="btn-view" title="Change the view. Work follows the cut">Work</button>
+    <button class="icon-btn" id="btn-measure" title="Measure: tap the workpiece, twice for a length">Measure</button>
     <button class="icon-btn" id="btn-mute" title="Sound on / off">🔊</button>
   </div>
 
@@ -755,6 +768,7 @@
             <button class="btn" id="btn-load">Load project</button>
           </div>
           <button class="btn" id="btn-stl">Export STL (mm)</button>
+          <button class="btn" id="btn-drawing">Part drawing (picture)</button>
           <input type="file" id="file-input" accept=".json,application/json" hidden />
         </div>
       </div>

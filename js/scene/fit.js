@@ -2,6 +2,7 @@
 // top bar and the bottom sheet. Settings: config/view.json "fit".
 import * as THREE from 'three';
 import { CONFIG } from '../config.js';
+import { SPINDLE_Y } from '../constants.js';
 import { camera, controls, scene } from './renderer.js';
 import { leaving } from '../project/keep.js';
 import { latheGroup } from '../machine/parts.js';
@@ -153,17 +154,72 @@ function fit(key) {
 }
 
 let presetKey = view.camera.startPreset;   // the last preset applied, for remembering
+let follow = null;   // Work view: { dir, distance, anchor, easing } while the camera follows the tool tip
+let dragging = false; // a pointer is down on the 3D view: the camera holds still
+
+const viewButton = () => document.getElementById('btn-view');
+controls.domElement.addEventListener('pointerdown', () => { dragging = true; });
+const released = () => {
+  if (dragging && follow) follow.easing = true;   // catch up to the tool gently, not in one jump
+  dragging = false;
+};
+window.addEventListener('pointerup', released);
+window.addEventListener('pointercancel', released);
 
 /** Applies a view.json camera preset; presets with "fit": true frame the whole lathe. */
 export function applyPreset(key) {
   const preset = view.presets[key];
   presetKey = key;
+  beforeZoom = null;   // a chosen view is not undone by leaveTool when a zoomed run ends
+  if (viewButton()) viewButton().textContent = preset.label;
+  if (preset.follow) {
+    fitted = null;
+    camera.clearViewOffset();
+    const dir = new THREE.Vector3().fromArray(preset.position).sub(new THREE.Vector3().fromArray(preset.target));
+    follow = { dir: dir.normalize(), distance: view.workView.distance, anchor: null, easing: false };
+    return followWork();
+  }
+  follow = null;
   if (preset.fit) return fit(key);
   fitted = null;
   camera.clearViewOffset();
   camera.position.fromArray(preset.position);
   controls.target.fromArray(preset.target);
   controls.update();
+}
+
+/**
+ * Work view, once a frame after the machine has moved: the camera and orbit target move
+ * with the tool tip, so the angle and distance the user chose are kept. Holds still while
+ * a pointer is down. After a drag the camera eases back to the tool (view.json workView.catchUp).
+ */
+export function followWork() {
+  if (!follow) return;
+  // Aim at the spindle axis under the tool: the cut is about one radius above it, near the middle of the screen
+  const tool = mountedToolGroup.getWorldPosition(new THREE.Vector3());
+  const tip = new THREE.Vector3(tool.x, SPINDLE_Y, 0);
+  if (!follow.anchor) {
+    controls.target.copy(tip);
+    camera.position.copy(tip).addScaledVector(follow.dir, follow.distance);
+    controls.update();
+    follow.anchor = tip;
+    return;
+  }
+  if (dragging) return;
+  const gap = tip.clone().sub(follow.anchor);
+  if (gap.lengthSq() < 1e-8) { follow.easing = false; return; }
+  const step = follow.easing ? gap.clone().multiplyScalar(view.workView.catchUp) : gap;
+  if (follow.easing && gap.lengthSq() < 1e-4) follow.easing = false;   // close enough: follow exactly
+  follow.anchor.add(step);
+  controls.target.add(step);
+  camera.position.add(step);
+}
+
+/** The View button in the float bar: the next view in view.workView.cycle. */
+export function cycleView() {
+  const list = view.workView.cycle;
+  applyPreset(list[(list.indexOf(presetKey) + 1) % list.length]);
+  rememberView();
 }
 
 const isUntouched = () => !!fitted
@@ -177,9 +233,11 @@ let beforeZoom = null; // camera and target from before focusTool, for leaveTool
  * The machine moves in the next frame, so the tip is read then.
  */
 export function focusTool(distance) {
+  if (follow) return; // Work view already follows the tool
   if (!beforeZoom) beforeZoom = { position: camera.position.clone(), target: controls.target.clone() };
   const dir = camera.position.clone().sub(controls.target).normalize();
   requestAnimationFrame(() => {
+    if (follow) return;
     const tip = mountedToolGroup.getWorldPosition(new THREE.Vector3());
     controls.target.copy(tip);
     camera.position.copy(tip).addScaledVector(dir, distance);
@@ -211,7 +269,7 @@ const VIEW_KEY = 'latheSim.view';
 export function rememberView() {
   if (leaving.resetting) return;   // a reset is reloading the page: keep it cleared
   const data = { preset: presetKey, landscape: window.innerWidth >= window.innerHeight };
-  if (!isUntouched()) {
+  if (!follow && !isUntouched()) {   // the Work view keeps only its preset: the tool may be elsewhere next time
     data.position = camera.position.toArray();
     data.target = controls.target.toArray();
   }
@@ -229,7 +287,7 @@ export function restoreView() {
   const known = (key) => typeof key === 'string' && !!view.presets[key];
   const numbers = (v) => Array.isArray(v) && v.length === 3 && v.every(Number.isFinite);
   applyPreset(known(saved?.preset) ? saved.preset : view.camera.startPreset);
-  if (saved?.landscape === (window.innerWidth >= window.innerHeight) && numbers(saved.position) && numbers(saved.target)) {
+  if (!follow && saved?.landscape === (window.innerWidth >= window.innerHeight) && numbers(saved.position) && numbers(saved.target)) {
     camera.position.fromArray(saved.position);
     controls.target.fromArray(saved.target);
     controls.update();

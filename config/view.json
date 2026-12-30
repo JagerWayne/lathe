@@ -22,7 +22,14 @@
     "iso":   { "fit": true, "portraitSearch": true, "label": "Iso",   "position": [16, 30, 44], "target": [0, 11, 0] },
     "front": { "fit": true, "label": "Front", "position": [0, 16, 48],  "target": [0, 11, 0] },
     "chuck": { "label": "Chuck", "position": [8, 20, 22],  "target": [-9, 12, 0] },
-    "reset": { "fit": true, "portraitSearch": true, "label": "Reset", "position": [16, 30, 44], "target": [0, 11, 0] }
+    "reset": { "fit": true, "portraitSearch": true, "label": "Reset", "position": [16, 30, 44], "target": [0, 11, 0] },
+    "work":  { "follow": true, "label": "Work", "position": [16, 52, 36], "target": [0, 11, 0] }
+  },
+  "workView": {
+    "_about": "Work view: the camera keeps the angle of its preset (steep, to look down on the cut) and follows the tool tip at this distance (cm). catchUp: share of the gap closed each frame after a drag. The View button in the float bar cycles through cycle.",
+    "distance": 30,
+    "catchUp": 0.2,
+    "cycle": ["work", "iso", "front", "chuck"]
   },
   "fit": {
     "_about": "Presets with fit: true frame the whole lathe in the space between top bar and bottom sheet. On upright screens, presets with portraitSearch pick the azimuth/elevation (degrees, 0 = front, + = from the tailstock end) that shows it largest.",
