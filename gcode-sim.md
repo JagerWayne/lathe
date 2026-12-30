@@ -1,10 +1,12 @@
 # Lathe G-code simulator: plan
 
-Status: first release built in version 0.6 (G-code tab). Version 0.7 added C axis and live tool codes (see gears.md). The rest of this file is the plan and reference; where the two differ, the app is what counts.
+Status: first release built in version 0.6 (G-code tab). Version 0.7 added C axis and live tool codes (section 17 and gears.md). The rest of this file is the plan and reference; where the two differ, the app is what counts.
 
 **Built**
 
-- Fanuc A programs: G00-G04, G18, G20/G21, G28, G32, G50, G54-G59, G96-G99, single cycles G90/G92/G94, repetitive cycles G70, G71, G72, G75, G76, G80.
+- Fanuc A programs: G00-G04, G18, G20/G21, G28, G32, G50, G54-G59, G96-G99, single cycles G90/G92/G94, repetitive cycles G70, G71, G72, G75, G76.
+- C axis and live tools: M154/M155, M133/M134/M135, C and H words, G28 H0, G98 milling, G83, G87, G80, G12.1/G13.1, G07.1 and G17/G19. See section 17.
+- Subprograms: M98 and M99.
 - M00, M01, M02, M30, M03-M05, M08/M09, M41/M42, and T words with a tool table and work offsets.
 - Cycle Start, Feed Hold, Reset, Single Block, Optional Stop, Block Skip, Dry Run, run to a line, feed, rapid and spindle override, simulation speed.
 - Editor with keypad, samples, .nc open and save, renumber, find, 2D path view, run view and widgets.
@@ -13,9 +15,9 @@ Status: first release built in version 0.6 (G-code tab). Version 0.7 added C axi
 **Not built**
 
 - Nose radius compensation (G40 is accepted, G41/G42 are rejected).
-- G73, G74, G71 Type II, G34, drilling and tapping cycles G83-G89.
-- G09, G10, G17/G19, G22/G23, G27, G30, G52, G53.
-- Chamfer and corner rounding words (`,C` `,R`), subprograms (M98/M99), macros and variables.
+- G73, G74, G71 Type II, G34, tapping and boring cycles G84, G85, G88 and G89.
+- G09, G10, G22/G23, G27, G30, G52, G53.
+- Chamfer and corner rounding words (`,C` `,R`), macros and variables.
 - Other dialects (Fanuc B/C, Haas, LinuxCNC), timeline scrubbing, lessons.
 - The reference values marked [C] are still unconfirmed against a Fanuc manual.
 Researched on 30 December 2026.
@@ -40,7 +42,7 @@ A user must be able to:
 5. See the finished part, measure it and export it.
 6. Understand every error in plain language.
 
-Not part of the first release: live tooling, C axis, Y axis, sub spindle, bar feeder, probing, CAM.
+Not part of the first release: live tooling, C axis, Y axis, sub spindle, bar feeder, probing, CAM. Version 0.7 later added live tools and the C axis (section 17).
 
 ---
 
@@ -143,7 +145,7 @@ Arc rules:
 
 | Code | Behaviour | Release |
 |---|---|---|
-| G18 | XZ plane. Always on. G17/G19: alarm. | R1 |
+| G18 | XZ plane, the default. G17 and G19 are accepted since version 0.7 (section 17). | R1 |
 | G20 / G21 | Inch / millimetre. Must come before the first move. | R1 |
 | G28 `U0 W0` | Return to machine zero through the given point. Warn on `G28 X0 Z0`: it moves through work zero. | R1 |
 | G30 | Second reference point. | R3 |
@@ -236,7 +238,9 @@ Any other code raises alarm 010 with the line number, the code and a reason. Nev
 | M21 / M22 | Tailstock forward / back. | R3 |
 | M23 / M24 | Thread pull-out on / off. | R3 |
 | M41 / M42 | Low / high gear. | R1 |
-| M98 `P L` / M99 | Call subprogram / return. | R3 |
+| M98 `P L` / M99 | Call subprogram / return. Built in 0.7. | R3 |
+| M154 / M155 | C axis engage / release. Built in 0.7. | 0.7 |
+| M133 / M134 / M135 | Live tool forward / reverse / stop. Built in 0.7. | 0.7 |
 
 **T codes**: `T0101` = tool station 01 with offset 01. `T0100` cancels the offset. The app has no turret, so a tool change moves to a safe position, checks collisions, swaps the tool and shows its name.
 
@@ -395,7 +399,7 @@ Put the conversion in one module. No other file may convert.
 
 ### Known limits of the model
 
-- The part is a solid of revolution with 399 slices: 0.13-0.63 mm in Z. Very fine grooves and fine threads are approximate.
+- The part has 399 slices: 0.13-0.63 mm in Z. Very fine grooves and fine threads are approximate. Live tools can also cut flats, holes and teeth (version 0.7).
 - Threads are surface shading. They are not in the STL file.
 - There is no turret drill. `G74` drilling on the axis must drive the tailstock.
 - A boring bar needs a hole of at least 7 mm diameter and limits the radial bite to 4 mm.
@@ -674,7 +678,7 @@ The axes stop fully at the end of this one block. This keeps a corner sharp. It 
 
 #### G17, G18, G19: working plane
 
-G18 is the XZ plane and is the lathe default. G17 and G19 are for milling with live tools. In this simulator, G17 and G19 raise an alarm.
+G18 is the XZ plane and is the lathe default. G17 and G19 are for milling with live tools. This simulator accepts them since version 0.7. See section 17.9.
 
 #### G20 and G21: units
 
@@ -1160,15 +1164,15 @@ Line 2 [S]:
 
 ### 16.8 Drilling, tapping and boring cycles: G80 to G89
 
-These cycles drill along Z (face) or along X (side) [S]. The side cycles need a live tool and a stopped, indexed spindle. That is outside release 1.
+These cycles drill along Z (face) or along X (side) [S]. The app builds G80, G83 and G87 for live drills only. Section 17.8 describes what the app does.
 
 | Code | Name | Machine action | Release |
 |---|---|---|---|
-| G80 | Cancel | Ends the drilling cycle. | with G83 |
-| G83 | Face drilling | Rapid to R level, drill in Z (in pecks if Q is given), rapid out. | later |
+| G80 | Cancel | Ends the drilling cycle. | 0.7 |
+| G83 | Face drilling | Rapid to R level, drill in Z (in pecks if Q is given), rapid out. | 0.7 |
 | G84 | Face tapping | Feed in, reverse the rotation at the bottom, feed out. | later |
 | G85 | Face boring | Feed in, feed out. | later |
-| G87 | Side drilling | As G83, along X. | not planned |
+| G87 | Side drilling | As G83, along X. | 0.7 |
 | G88 | Side tapping | As G84, along X. | not planned |
 | G89 | Side boring | As G85, along X. | not planned |
 
@@ -1190,6 +1194,8 @@ G80
 
 The tool moves to Z2 (R level), drills to Z-30 in 5 mm pecks, and returns to Z5.
 
+This example drills on the centre line of a turning spindle. The app does not run it: it raises alarm 920. See section 17.8.
+
 - **Mistakes:** no G80. X not at 0 for a centre drill. G96 active on the axis. Wrong R sign. Feed override during non-rigid tapping can break the tap.
 - **Use:** holes and threads on the centre line. Haas has more cycles, for example G81 and G82 [S].
 
@@ -1209,8 +1215,6 @@ The simulator raises alarm 010 for these until it supports them.
 
 | Code | Purpose |
 |---|---|
-| G07.1 | Cylindrical interpolation (live tools). |
-| G12.1 / G13.1 | Polar coordinate interpolation on / off (live tools). |
 | G31 | Skip: stop the move on a probe signal. |
 | G36 / G37 | Automatic tool offset measurement. |
 | G50.2 / G51.2 | Polygon turning off / on. |
@@ -1336,7 +1340,617 @@ M30                        (end and rewind)
 
 ---
 
-## 17. Sources
+## 17. G-code reference for milling on a lathe (live tools)
+
+This section explains the C axis and live tool codes of version 0.7. It describes what **this app** does.
+
+**Read this first.**
+
+- **[C]** marks behaviour that differs from a real Fanuc, or that nobody has confirmed. **[S]** means an online source says it.
+- Mill mode differs a lot between machine builders. Check every code in the manual of the real machine. [C]
+- Do not run an example from this file on a real machine without a check by a qualified person.
+- Each example is a complete program. Each one compiles in the app without alarms or warnings.
+
+### 17.1 Basics
+
+**The idea.** The C axis holds the main spindle and turns it to exact angles. A small motor in the tool post drives the cutter.
+
+| Word | Meaning | Unit |
+|---|---|---|
+| `X_` / `U_` | Tool position from the part centre, absolute / incremental | mm, diameter |
+| `Z_` / `W_` | Position along the part, absolute / incremental | mm |
+| `C_` / `H_` | C angle, absolute / incremental | degrees (in G12.1: mm) |
+| `P_` with M133 or M134 | Cutter speed | rpm |
+| `F_` with G98 | Feed | mm/min |
+| `T_` | Station and offset, for example `T0909` | none |
+
+With G20, lengths and feed are in inches. C stays in degrees.
+
+**Live tool stations** (from `config/gcode.json`):
+
+| T code | Cutter | Size | Points along | Use |
+|---|---|---|---|---|
+| `T0909` | Radial end mill | 16 mm | X | Flats, G07.1 |
+| `T1010` | Gear cutter | Module 1, No. 3 | disc | Tooth spaces |
+| `T1111` | Axial end mill | 8 mm | Z | End face shapes, G12.1 |
+| `T1212` | Radial drill | 5 mm | X | G87 |
+| `T1313` | Axial drill | 5 mm | Z | G83 |
+
+For an axial tool, X gives the position of the cutter centre. The app has no cutter radius compensation. Program the path of the cutter centre.
+
+**Order of a milling job:**
+
+1. Select the live tool (`T0909`).
+2. Engage the C axis (`M154`).
+3. Start the cutter (`M133 P1500`).
+4. Set feed per minute (`G98`), then give an F value.
+5. Move and cut.
+6. Stop the cutter (`M135`), release C (`M155`).
+
+**Order inside one block.** The app does the tool change, M154 and M133 before the move. It does M135 and M155 after the move. Use one M code per block.
+
+### 17.2 M154 and M155: C axis engage and release
+
+These are Haas numbers [S]. Fanuc builders use their own M codes, often with a separate C brake. [C]
+
+- **Words:** none.
+
+**M154, step by step:**
+
+1. The app checks that the main spindle is stopped and G96 is off.
+2. It switches the spindle drive off and holds the part.
+3. If the tool overlaps the part, the tool backs out.
+4. C, H, live cuts and drilling cycles now work.
+
+**M155, step by step:**
+
+1. The app finishes the move in the same block.
+2. It releases the C axis.
+3. If a live cutter still overlaps the part, it backs out.
+4. The main spindle stays stopped until `M03` or `M04`.
+
+**Example:**
+
+```
+G21 G97 G18
+M05
+M154
+M155
+M30
+```
+
+**Common mistakes:**
+
+- `M154` while the spindle runs: alarm 922. Program `M05` first, or in the same block.
+- `M154` in G96: alarm 921. Program `G97` first.
+- `M03` or `M04` with C engaged: alarm 922.
+- A turning cut or turning cycle with C engaged: alarm 921.
+
+### 17.3 M133, M134 and M135: the cutter motor
+
+These are Haas numbers [S]. Other builders use other numbers. [C]
+
+| Code | Action | Words |
+|---|---|---|
+| M133 | Run the cutter forward | `P`: rpm |
+| M134 | Run the cutter reverse | `P`: rpm |
+| M135 | Stop the cutter | none |
+
+**Step by step:**
+
+1. The app reads P. Without P, it uses the last cutter speed.
+2. It limits P to 4000 rpm and warns. The run uses at least 100 rpm.
+3. The motor starts before the move in the same block. The app does not wait for it.
+4. M135 stops the motor after the move in the same block.
+
+**Example:**
+
+```
+G21 G97 G18
+T0909
+M154
+M133 P1500
+M135
+M155
+M30
+```
+
+**Common mistakes:**
+
+- `S1500` instead of `P1500`. S always means the main spindle. With no earlier P, the app raises alarm 923.
+- A cut with the motor stopped: alarm 923.
+- The wrong direction. The app cuts in both directions, but a real cutter does not. [C]
+
+### 17.4 C and H: the C angle
+
+- **Words:** `C` is the absolute angle in degrees. `H` is the step from the present angle in degrees.
+- **Use them with:** G00, G01, G28, G83, G87, G12.1 and G07.1.
+
+**Step by step:**
+
+1. The app works out the target angle.
+2. It turns the part there, together with any X and Z move in the block.
+3. With G00 it turns at rapid. With G01 it feeds and cuts.
+
+The app does not wrap angles. After `H18.0` twenty times, C is 360. A following `C0` turns one full turn back.
+
+In a C move with G01, F stays in mm/min, measured at the tool radius. Many real controls read F as degrees per minute there. [C]
+
+**Example:**
+
+```
+G21 G97 G18
+T0909
+M154
+G00 X24.0 Z10.0 C0
+H60.0
+C180.0
+M155
+M30
+```
+
+**Common mistakes:**
+
+- C or H without M154: alarm 924.
+- C and H in one block: alarm 004.
+- Indexing with the cutter still in the part. Move to a clear X first.
+- `C60` without a decimal point. The app reads 60 degrees and warns. Some controls read a much smaller angle. [C]
+
+### 17.5 G28 H0: return C to zero
+
+- **Words:** `H0` for C. `U0` and `W0` send X and Z home, as on a lathe. You can combine them.
+
+**Step by step:**
+
+1. The app moves at rapid through the intermediate point. `H0` means "the present angle".
+2. It then turns C to 0 at rapid.
+3. X and Z move home only when the block names them.
+
+A real control may also reference the C axis here. [C]
+
+**Example:**
+
+```
+G21 G97 G18
+M154
+G00 H45.0
+G28 H0
+G28 U0 W0
+M155
+M30
+```
+
+**Common mistakes:**
+
+- `G28 H0` without M154: alarm 924.
+- `G28 H90.0` turns 90 degrees first and then goes to 0.
+- `G28 U0 W0` with a radial tool inside a slot. Retract X first.
+
+### 17.6 G98: feed per minute for milling
+
+- **Words:** `F` in mm/min.
+- The main spindle stands still in mill mode, so feed per turn has no meaning.
+
+**Step by step:**
+
+1. G98 selects mm/min. A change between G98 and G99 clears F.
+2. Give a new F value after G98.
+3. Each later cut uses it. The feed override changes it.
+
+The app requires G98 for every live tool cut, drilling included. Some real lathes accept G99 per turn of the cutter. [C]
+
+**Example:**
+
+```
+G21 G97 G18
+T0909
+M154
+M133 P1500
+G98
+G00 X24.0 Z10.0 C0
+G01 X17.0 F60
+G00 X24.0
+M135
+M155
+G99
+M30
+```
+
+**Common mistakes:**
+
+- No G98. G99 is active: alarm 925.
+- F before G98. The mode change clears it: alarm 011.
+- No new F after `G99`, back in turning: alarm 011.
+
+### 17.7 M98 and M99: subprograms
+
+A subprogram is a part of the program with its own O number. Put it after `M30`.
+
+| Word | Meaning |
+|---|---|
+| `M98 P10` | Run O0010 once |
+| `M98 P60010` | Run O0010 6 times: the last 4 digits are the number, the digits before are the count |
+| `M98 P10 L6` | Run O0010 6 times |
+| `M99` | End of the subprogram |
+
+The P format differs between Fanuc models. [C] P and L are whole numbers. The count is 1 to 9999.
+
+**Step by step:**
+
+1. The app does the other actions of the M98 block first.
+2. It jumps to the O line.
+3. M99 starts the next repeat.
+4. After the last repeat, the app continues after the M98 block.
+
+**Example:**
+
+```
+G21 G97 G18
+M154
+M98 P40010
+M155
+M30
+O0010 (QUARTER TURN)
+H90.0
+M99
+```
+
+**Common mistakes:**
+
+- The subprogram is missing from the program text: alarm 927.
+- No M99: alarm 927.
+- More than 4 nested calls: alarm 927.
+- Absolute `C60.0` inside the subprogram. Every repeat goes to the same angle. Use `H`.
+- `M99` in the main program. The app ends the program with a warning. A real control usually starts again from the top. [C]
+
+### 17.8 G83, G87 and G80: live drilling
+
+G83 drills along Z with `T1313`. G87 drills along X with `T1212`. G80 cancels both. Both cycles need M154, a running cutter and G98.
+
+| Word | Meaning | Unit |
+|---|---|---|
+| `Z` (G83) / `X` (G87) | Hole bottom | mm; X is a diameter |
+| `W` (G83) / `U` (G87) | Hole bottom, counted from the R point | mm; U is a diameter value |
+| `R` | Signed distance from the start level to the R point | mm; G87: radius value |
+| `Q` | Peck depth, no decimal point | microns (2000 = 2 mm) |
+| `P` | Dwell at the bottom, no decimal point | milliseconds |
+| `F` | Feed | mm/min |
+| `C` / `H` | Hole angle | degrees |
+| `X` (G83) / `Z` (G87) | Hole position | mm |
+
+**Step by step:**
+
+1. The start level is the Z (G83) or X (G87) before the first cycle block.
+2. The tool moves at rapid to the hole position.
+3. It moves at rapid to the R point.
+4. It feeds one peck deeper. Without Q, it feeds to the bottom at once.
+5. It retracts at rapid to the R point.
+6. It moves back at rapid to 0.5 mm above the last depth, and feeds the next peck.
+7. At the bottom it waits for P, then retracts and returns to the start level.
+8. Each new position block repeats the cycle. `G80`, `G00` or `G01` ends it.
+
+Real controls select a short or full peck retract with a parameter. [C] The app has no K repeat word, no tapping and no boring cycles.
+
+**Example, two holes in the end face** (bar 20 mm):
+
+```
+G21 G97 G18 G54
+T1313
+M154
+M133 P2000
+G98
+G00 X12.0 Z5.0 C0
+G83 Z-10.0 R-3.0 Q3000 P200 F60
+H180.0
+G80
+M135
+M155
+M30
+```
+
+The R point is Z2.0. The tool drills at C0, then at C180, and returns to Z5.0 each time.
+
+**Example, three side holes:**
+
+```
+G21 G97 G18 G54
+T1212
+M154
+M133 P2000
+G98
+G00 X24.0 Z-8.0 C0
+G87 X10.0 R-1.0 Q2000 F50
+C120.0
+C240.0
+G80
+M135
+M155
+M30
+```
+
+The R point is X22.0: radius 12 minus 1.
+
+**Common mistakes:**
+
+- No M154: alarm 920.
+- The wrong drill for the cycle: alarm 030.
+- No hole bottom: alarm 062. A bottom at the R point also gives alarm 062.
+- `Q3.0` or `P0.2`: alarm 062.
+- A positive R that points into the part.
+- No G80 before the next move without a G code. It drills another hole.
+
+### 17.9 G17, G18 and G19: working plane
+
+| Code | Plane | Normal use |
+|---|---|---|
+| G17 | X-C (end face) | With G12.1 |
+| G18 | Z-X | Turning, the default |
+| G19 | Z-C (surface) | With G07.1 |
+
+**Step by step:** the app stores the plane. Nothing moves.
+
+The app does not require G17 for G12.1, or G19 for G07.1. Real controls often do. [C] Write them anyway.
+
+**Example:**
+
+```
+G21 G97
+G17
+G19
+G18
+M30
+```
+
+**Common mistake:** G02 or G03 in G17 or G19, outside G12.1 and G07.1, gives alarm 926. Program `G18` again after milling.
+
+### 17.10 G12.1 and G13.1: polar interpolation
+
+G12.1 turns the end face into a flat X-C drawing. You program a shape, and the app moves X and C together. `G112` and `G113` do the same as `G12.1` and `G13.1`.
+
+| Word inside G12.1 | Meaning | Unit |
+|---|---|---|
+| `X` / `U` | First axis of the drawing | mm, **diameter** value |
+| `C` / `H` | Second axis of the drawing | mm, **radius** value |
+| `G01`, `G02`, `G03` | Line, arc clockwise, arc counter-clockwise | none |
+| `R` | Arc radius | mm |
+| `I`, `J` | Arc centre from the start point, along X and along C | mm, radius values |
+| `F` | Feed along the drawn path | mm/min |
+
+View the drawing with +X to the right and +C up. Real controls may view it differently, or read C in other units. Confirm both on your machine. [C]
+
+**Step by step:**
+
+1. Move to C0, on the X+ side, away from the centre.
+2. `G12.1` starts the drawing at that point, with C value 0 mm. Nothing moves.
+3. The app splits each line or arc into steps of about 0.25 mm.
+4. For each step it sets X to the distance from the centre, and C to the angle.
+5. `G13.1` ends the mode. X and C keep their position.
+
+**Example, round boss of 14 mm** (8 mm end mill, so the centre path has radius 11):
+
+```
+G21 G97 G18 G54
+T1111
+M154
+M133 P2000
+G17
+G98
+G00 X40.0 C0 Z2.0
+G12.1
+G01 Z-6.0 F50
+X22.0 F100
+G03 X-22.0 C0 R11.0
+G03 X22.0 C0 R11.0
+G01 X40.0
+G13.1
+G00 Z2.0
+M135
+M155
+G18
+M30
+```
+
+**Common mistakes:**
+
+- C is not 0, or X is not positive, at G12.1: alarm 926.
+- A path through the centre of the part: alarm 926.
+- G00, G28, a cycle, T, M154 or M155 inside G12.1: alarm 926.
+- A move inside G12.1 while G00 is still active: alarm 926. Write `G01` first.
+- Degrees in the C word. It is a length in mm here.
+- The shape size instead of the cutter centre path. The part comes out one cutter diameter too small across.
+
+### 17.11 G07.1: cylindrical interpolation
+
+G07.1 unrolls the surface of the part into a flat Z-C sheet. You use it for slots and cam grooves around the part.
+
+| Word | Meaning | Unit |
+|---|---|---|
+| `G07.1 C8.5` | Start. C is the radius of the cylinder | mm |
+| `G07.1 C0` | End | none |
+| `C` / `H` in moves | Angle | degrees |
+| `Z` / `W` in moves | Position along the part | mm |
+| `X` / `U` in moves | Depth | mm, diameter |
+| `R` | Arc radius on the unrolled surface | mm |
+| `J`, `K` | Arc centre from the start point, along C and along Z | mm |
+
+For arc direction, view the sheet with +C to the right and +Z up. The `J` and `K` form and the direction are not confirmed for Fanuc. [C]
+
+**Step by step:**
+
+1. Engage C, start the cutter and move to the depth.
+2. `G07.1 C(radius)` starts the mode. Nothing moves.
+3. The app converts each degree into arc length with that radius.
+4. It splits each line or arc into steps of about 0.25 mm.
+5. `G07.1 C0` ends the mode.
+
+**Example, slanted slot over 90 degrees** (16 mm radial end mill, depth X17.0):
+
+```
+G21 G97 G18 G54
+T0909
+M154
+M133 P1500
+G19
+G98
+G00 X24.0 Z-10.0 C0
+G01 X17.0 F60
+G07.1 C8.5
+G01 C90.0 Z-15.0 F80
+G07.1 C0
+G00 X24.0
+M135
+M155
+G18
+M30
+```
+
+**Common mistakes:**
+
+- No C word: alarm 926. A negative radius also gives alarm 926.
+- A radius that does not match the depth. Distances on the part then differ from your drawing.
+- G00 inside the mode: alarm 926.
+- Real controls often need `G19 W0 H0` first. The app does not. [C]
+
+### 17.12 Alarms in mill mode
+
+| Alarm | Cause |
+|---|---|
+| 004 | A word has no meaning in the block, or C and H are together |
+| 010 | A code is not supported, for example G84 or G41 |
+| 011 | No feed |
+| 020 | An arc has no R or centre offsets, or they do not fit |
+| 030 | Unknown tool station, or the wrong drill for G83 / G87 |
+| 062 | Wrong drilling values |
+| 920 | Live cut, drilling or interpolation without M154 |
+| 921 | Turning code or G96 with C engaged |
+| 922 | Main spindle and C axis at the same time |
+| 923 | Cutter not running, or no cutter speed |
+| 924 | C or H without M154 |
+| 925 | Live cut in G99 |
+| 926 | Wrong use of G12.1, G07.1, or G02/G03 in G17/G19 |
+| 927 | Wrong M98, missing subprogram or M99 |
+
+The numbers 920-927 belong to this app. They are not Fanuc numbers. The run can also stop for travel, collision, stall or a rapid into the part.
+
+### 17.13 Built-in milling samples
+
+These are the three milling samples from the editor. The comments are added here.
+
+For each sample, Z0 lies 1 mm inside the raw end of the blank.
+
+#### Hexagon 17 AF
+
+A radial end mill cuts six flats, 17 mm across, on a 20 mm bar.
+
+```
+%                                (file start)
+O0004 (HEX 17 AF, 16 MM END MILL)
+(STOCK D20 L60 BRASS)            (blank: 20 mm diameter, 60 mm long)
+G21 G40 G80 G99                  (mm, no compensation, no drill cycle, mm/rev)
+G18 G97 G54                      (Z-X plane, fixed rpm, work offset 1)
+T0909                            (radial end mill 16 mm, offset 9)
+M154                             (hold the spindle, engage C)
+G28 H0                           (C to zero)
+M133 P1500                       (cutter forward, 1500 rpm)
+G98                              (feed in mm/min)
+G00 X24.0 Z10.0 C0               (clear of the bar, off the end, angle 0)
+M98 P60010                       (run O0010 6 times)
+M135                             (stop the cutter)
+M155                             (release C)
+G28 U0 W0                        (X and Z home)
+M30                              (end and rewind)
+O0010 (ONE FLAT)
+G01 X17.0 F60                    (set the depth in the air, 60 mm/min)
+Z-4.0 F120                       (cut the flat, cutter edge reaches Z-12)
+G00 X24.0                        (retract)
+Z10.0                            (back off the end)
+H60.0                            (turn 60 degrees to the next flat)
+M99                              (end of subprogram)
+%                                (file end)
+```
+
+#### Spur gear, module 1, 20 teeth
+
+A turning tool prepares the blank. A gear cutter then cuts 20 tooth spaces.
+
+```
+%                                (file start)
+O0005 (GEAR M1 Z20)
+(STOCK D25 L80 BRASS)            (blank: 25 mm diameter, 80 mm long)
+G21 G40 G80 G99                  (mm, no compensation, no drill cycle, mm/rev)
+G18 G97 G54                      (Z-X plane, fixed rpm, work offset 1)
+T0707                            (facing tool, offset 7)
+G97 S1200 M03                    (main spindle 1200 rpm forward)
+G00 X29.0 Z0.0                   (beside the bar, at the face line)
+G01 X-1.6 F0.12                  (face past the centre, 0.12 mm/rev)
+G00 Z2.0                         (move off the face)
+G00 X29.0                        (back outside the bar)
+T0101                            (turning tool, offset 1)
+G00 X27.0 Z2.0                   (start point for the turning cycle)
+G90 X23.0 Z-25.0 F0.2            (first pass to 23 mm diameter)
+X22.0                            (second pass, tip diameter 22 mm)
+G00 X150.0 Z50.0                 (safe position)
+M05                              (stop the main spindle)
+T1010 (GEAR CUTTER M1 NO.3)      (gear cutter, offset 10)
+M154                             (hold the spindle, engage C)
+G28 H0                           (C to zero)
+M133 P300                        (cutter forward, 300 rpm)
+G98                              (feed in mm/min)
+G00 X32.0 Z12.0 C0               (clear of the blank, off the end)
+M98 P200010                      (run O0010 20 times)
+M135                             (stop the cutter)
+M155                             (release C)
+G28 U0 W0                        (X and Z home)
+M30                              (end and rewind)
+O0010 (ONE TOOTH SPACE)
+G00 X17.5                        (full tooth depth, 2.25 mm, off the end)
+G01 Z-21.0 F60                   (cut the space, 60 mm/min)
+G00 X32.0                        (retract)
+Z12.0                            (back off the end)
+H18.0                            (turn 18 degrees, one tooth)
+M99                              (end of subprogram)
+%                                (file end)
+```
+
+#### Square 14 AF on the end
+
+An axial end mill cuts a square on the end with G12.1. The square is 10 mm long from Z0.
+
+```
+%                                (file start)
+O0006 (SQUARE 14 AF, 8 MM END MILL)
+(STOCK D20 L60 BRASS)            (blank: 20 mm diameter, 60 mm long)
+G21 G40 G80 G99                  (mm, no compensation, no drill cycle, mm/rev)
+G18 G97 G54                      (Z-X plane, fixed rpm, work offset 1)
+T1111                            (axial end mill 8 mm, offset 11)
+M154                             (hold the spindle, engage C)
+M133 P2000                       (cutter forward, 2000 rpm)
+G17                              (X-C plane)
+G98                              (feed in mm/min)
+G00 X40.0 C0 Z2.0                (outside the bar, angle 0, off the end)
+G12.1                            (start polar interpolation)
+G01 Z-10.0 F50                   (go to depth beside the bar)
+X22.0 F100                       (cutter centre to 11 mm from the axis)
+C11.0                            (first side, up to the corner)
+X-22.0                           (second side)
+C-11.0                           (third side)
+X22.0                            (fourth side)
+C0                               (back to the start of the square)
+X40.0                            (leave the part)
+G13.1                            (end polar interpolation)
+G00 Z2.0                         (retract from the face)
+M135                             (stop the cutter)
+M155                             (release C)
+G18                              (back to the Z-X plane)
+G28 U0 W0                        (X and Z home)
+M30                              (end and rewind)
+%                                (file end)
+```
+
+
+---
+
+## 18. Sources
 
 - https://www.cimco.com/software/cimco-edit/
 - http://www.cimco.com/documentation/online/cimco_edit/v7/en/TabBackplot.html
