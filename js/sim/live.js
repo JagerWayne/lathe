@@ -17,7 +17,7 @@
  *   setLiveMotor(bool), setLiveRpm(rpm)
  *   setDivide(n)          n = 2..120 divisions, starting at the present angle
  *   indexNext()           next division; false if blocked
- *   millingStatus()       {locked, angle, cutter, on, rpm, divide, tooth (1..divide)}
+ *   millingStatus()       {locked, angle, cutter, on, rpm, divide, from (machine angle of division 0), tooth (1..divide)}
  *   millFeedMmPerMin()    power feed speed in mill mode (from the feed chips)
  *   subscribe(fn) -> unsubscribe     fn(millingStatus()) after each change
  */
@@ -49,7 +49,7 @@ export function millingStatus() {
   const { cutter, on, rpm } = state.live;
   return {
     locked: state.spindleMode === 'mill', angle: cDisplayAngle(), cutter: cutter && { ...cutter }, on, rpm,
-    divide, tooth: divide ? (((step % divide) + divide) % divide) + 1 : 0
+    divide, from: divideFrom, tooth: divide ? (((step % divide) + divide) % divide) + 1 : 0
   };
 }
 export function subscribe(fn) {
@@ -93,7 +93,10 @@ export function applyCLock(on) {
 }
 export function setCLock(on) {
   if (lock.blocked()) return false;
+  const wasLocked = state.spindleMode === 'mill';
   applyCLock(!!on);
+  // The divisions start where C is locked, as the card asks for (Set divide, then Lock C)
+  if (on && !wasLocked && divide) { divideFrom = state.cAngle; step = 0; emit(); }
   return true;
 }
 

@@ -30,7 +30,7 @@
   "dryRunMmMin": 2000,
   "millProgram": {
     "_about": "Feeds, speeds and clearances of the flat and gear programs the milling card writes (js/gcode/mill-program.js). mm, mm/min, rpm.",
-    "flat": { "rpm": 1500, "approachFeed": 60, "cutFeed": 120, "approachMm": 6, "clearanceMm": 10 },
+    "flat": { "rpm": 1500, "approachFeed": 60, "cutFeed": 120, "approachMm": 6, "clearanceMm": 10, "endMarginMm": 2 },
     "gear": { "rpm": 300, "feed": 60, "retractMm": 10, "clearanceMm": 1.5 }
   },
   "home": {
