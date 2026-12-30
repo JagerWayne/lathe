@@ -79,6 +79,17 @@
     }
   },
   "askAboutCutPart": true,
+  "parts": {
+    "_about": "Pieces cut off in this visit, listed in the Project tab until the app closes. keep: how many.",
+    "keep": 8,
+    "title": "Parts",
+    "hint": "Pieces cut off in this visit. Save any of them as an STL file.",
+    "empty": "No parts yet. A piece you cut off is listed here.",
+    "size": "Ø {dia} mm × {length} mm",
+    "save": "Save STL",
+    "close": "Close",
+    "discard": "Discard"
+  },
   "partSave": {
     "_about": "The cut part is saved on this device after a change, at most once per delayMs while cutting goes on.",
     "delayMs": 2000

@@ -60,7 +60,7 @@
       'js/machine/parts.js', 'js/machine/spindle.js', 'js/machine/tailstock.js', 'js/main.js',
       'js/modules/audio.js', 'js/modules/blueprints.js', 'js/modules/cutters.js', 'js/modules/export.js',
       'js/modules/hardware.js', 'js/modules/lesson.js', 'js/modules/materials.js', 'js/project/blueprint.js',
-      'js/project/files.js', 'js/project/keep.js', 'js/project/part-save.js', 'js/project/program-files.js', 'js/scene/fit.js',
+      'js/project/files.js', 'js/project/keep.js', 'js/project/part-save.js', 'js/project/parts.js', 'js/project/program-files.js', 'js/scene/fit.js',
       'js/scene/preview.js', 'js/scene/quality.js', 'js/scene/renderer.js', 'js/scene/surfaces.js', 'js/scene/toolpath.js',
       'js/sim/chips.js', 'js/sim/collision.js', 'js/sim/cutting.js', 'js/sim/executor.js',
       'js/sim/feed.js', 'js/sim/gearmath.js', 'js/sim/history.js', 'js/sim/live.js', 'js/sim/load.js',
@@ -68,7 +68,7 @@
       'js/sim/tools.js', 'js/sim/update.js', 'js/sound.js', 'js/state.js', 'js/ui/cut-part.js',
       'js/ui/ask.js', 'js/ui/dro.js', 'js/ui/gcode-editor.js', 'js/ui/gcode-settings.js',
       'js/ui/gcode-tab.js', 'js/ui/gcode-run.js', 'js/ui/gcode-view.js', 'js/ui/gcode-widgets.js', 'js/ui/gcode-words.js',
-      'js/ui/help.js', 'js/ui/hud.js', 'js/ui/immersive.js', 'js/ui/milling.js', 'js/ui/offline.js', 'js/ui/panels.js', 'js/ui/pip-zoom.js', 'js/ui/pip.js', 'js/ui/project.js', 'js/ui/sheet.js',
+      'js/ui/help.js', 'js/ui/hud.js', 'js/ui/immersive.js', 'js/ui/milling.js', 'js/ui/offline.js', 'js/ui/panels.js', 'js/ui/parts-list.js', 'js/ui/pip-zoom.js', 'js/ui/pip.js', 'js/ui/project.js', 'js/ui/sheet.js',
       'js/ui/sidebar.js', 'js/ui/splash.js', 'js/ui/toast.js', 'js/ui/tool-picker.js',
       'js/ui/tool-preview.js',
       'js/ui/widget-dialog.js', 'js/ui/widgets.js', 'js/workpiece/mesh.js',
@@ -676,6 +676,11 @@
             <button class="btn" id="btn-bp-stop">Stop</button>
           </div>
           <div id="bp-score" class="score">No challenge running.</div>
+        </div>
+        <div class="card">
+          <div class="card-title"><span id="parts-title"></span></div>
+          <div class="hint" id="parts-hint"></div>
+          <ul class="parts-list" id="parts-list"></ul>
         </div>
         <div class="card">
           <div class="card-title"><span>Files</span></div>
