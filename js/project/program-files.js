@@ -22,6 +22,13 @@ export function keepPrevious(source) {
 export function dropPrevious() {
   try { localStorage.removeItem(PREVIOUS); } catch { /* storage blocked */ }
 }
+
+// Set while the program on screen came from a sample or New, even after edits: it is not the user's own
+const FROM_SAMPLE = 'lathe-gcode-from-sample';
+export const isFromSample = () => read(FROM_SAMPLE) === '1';
+export function setFromSample(on) {
+  try { if (on) localStorage.setItem(FROM_SAMPLE, '1'); else localStorage.removeItem(FROM_SAMPLE); } catch { /* storage blocked */ }
+}
 export const autosave = (source) => write(PROGRAM, source);
 
 export function saveProgramFile(source) {

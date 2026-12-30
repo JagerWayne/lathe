@@ -610,6 +610,7 @@ export function blankLimit(theta, x) {
 /** Fills the profile with a fresh blank using the pending size and shape. */
 export function newBlank() {
   loadedShort = false;
+  baseRough = blankRoughness();
   stock.dia = state.stockDia;
   stock.len = stock.blankLen = state.stockLen;
   stock.shape = state.blankShape;
@@ -623,14 +624,19 @@ export function newBlank() {
 }
 
 let loadedShort = false;   // a loaded part was shortened: it is not a fresh blank any more
+let baseRough = 0;         // roughness of a plain blank of the material it was made for
 
-/** True while the blank is the one newBlank() made: nothing cut, faced or parted off. */
+/** Faced or shortened, now or in a saved file: its length is not the blank's. */
+export const isShortened = () => loadedShort || stock.end !== SEGMENTS;
+
+/** True while the blank is the one newBlank() made: nothing cut, faced, polished or parted off. */
 export function blankUntouched() {
-  if (loadedShort || stock.end !== SEGMENTS || Math.abs(stock.len - stock.blankLen) > 1e-6) return false;
+  if (isShortened() || Math.abs(stock.len - stock.blankLen) > 1e-6) return false;
   const bore = kit.blankInnerRadius(stock.shape, stock.dia * 0.5);
   for (let i = 0; i <= stock.end; i++) {
     if (Math.abs(profileRadii[i] - stock.dia * 0.5) > 1e-5 || Math.abs(innerRadii[i] - bore) > 1e-5 ||
       knurl[i] || thread[i] || threadIn[i] || hasGaps(i) || isMilled(i)) return false;
+    if (Math.abs(roughness[i] - baseRough) > 1e-6 || heat[i] > 1e-6) return false;   // sanded or polished, or heated
   }
   return true;
 }
@@ -667,7 +673,8 @@ export function restore(s) {
  * The caller has already set state.material.
  */
 export function loadProfile(data, { dia, shape }) {
-  loadedShort = data.outer.length <= SEGMENTS;   // a faced part: the file keeps fewer slices
+  loadedShort = data.shortened === true || data.outer.length <= SEGMENTS;   // faced: the file keeps fewer slices, or says so
+  baseRough = blankRoughness();
   stock.dia = dia;
   stock.shape = shape;
   stock.len = stock.blankLen = data.length;

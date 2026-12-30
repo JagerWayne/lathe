@@ -25,8 +25,12 @@ export function readSettings(materialIds) {
 
 /** Remembers one setting. A browser that refuses storage just forgets it at reload. */
 export function keepSetting(key, value) {
+  let all = {};
   try {
-    const all = JSON.parse(localStorage.getItem(SETTINGS_KEY)) ?? {};
+    const raw = JSON.parse(localStorage.getItem(SETTINGS_KEY));   // unreadable text is replaced, not kept
+    if (raw && typeof raw === 'object' && !Array.isArray(raw)) all = raw;
+  } catch { /* not JSON: start again */ }
+  try {
     localStorage.setItem(SETTINGS_KEY, JSON.stringify({ ...all, [key]: value }));
   } catch { /* storage blocked */ }
 }

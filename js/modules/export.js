@@ -678,6 +678,7 @@ function projectFields(src) {
   for (const key of ['stockDia', 'stockLen']) {
     if (src[key] !== undefined && src[key] !== null) out[key] = projectLength(src[key], key);
   }
+  if (typeof src.shortened === 'boolean') out.shortened = src.shortened;   // faced or shortened part
   for (const key of ['material', 'chuckType', 'blankShape', 'blueprint']) {
     const v = src[key];
     if (v === undefined || v === null) continue;

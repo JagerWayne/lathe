@@ -9,7 +9,8 @@ import { createSettings } from './gcode-settings.js';
 import { addProgramWidgets } from './gcode-widgets.js';
 import { typing } from '../input/keyboard.js';
 import {
-  GCODE, sampleText, loadAutosave, autosave, saveProgramFile, renumber, loadPrevious, keepPrevious, dropPrevious
+  GCODE, sampleText, loadAutosave, autosave, saveProgramFile, renumber, loadPrevious, keepPrevious, dropPrevious,
+  isFromSample, setFromSample
 } from '../project/program-files.js';
 import { isOwnProgram } from '../project/keep.js';
 import { confirmCutAway } from './ask.js';
@@ -82,18 +83,21 @@ options.addEventListener('change', () => {
   const sample = GCODE.samples.find((s) => s.id === options.value);
   options.value = '';
   // A sample is a new job: it gets a new blank, whatever was done to the old one
-  if (sample) replaceProgram(sampleText(sample), `${sample.name}: new blank mounted`, true);
+  if (sample) replaceProgram(sampleText(sample), `${sample.name}: new blank mounted`, { freshBlank: true, sample: true });
 });
 
 /**
  * Puts another program in the editor. The user's own program is kept first, so a sample does not
  * replace it. A sample also gets a new blank, once the user agrees when a part was cut.
  */
-async function replaceProgram(text, message, freshBlank = false) {
+async function replaceProgram(text, message, { freshBlank = false, sample = false } = {}) {
   if (isBusy()) return notify('Press Reset first');
   if (freshBlank && !(await confirmCutAway())) return;
   if (isBusy()) return notify('Press Reset first');
-  if (own(editor.text) && !keepPrevious(editor.text)) return notify('Could not keep your program, so it was not replaced');
+  // A sample, even one edited, never replaces a backup of the user's own program
+  const backedUp = loadPrevious() !== null;
+  if ((!isFromSample() || !backedUp) && own(editor.text) && !keepPrevious(editor.text)) return notify('Could not keep your program, so it was not replaced');
+  setFromSample(sample);
   showBack();
   open(text, message, freshBlank);
 }
@@ -120,12 +124,13 @@ $('gc-back').addEventListener('click', () => {
   if (!previous) return showBack();
   if (isBusy()) return notify('Press Reset first');
   // The program on screen is kept in its place only if the user wrote it
-  if (own(editor.text)) { if (!keepPrevious(editor.text)) return notify('Could not keep your program'); } else dropPrevious();
+  if (!isFromSample() && own(editor.text)) { if (!keepPrevious(editor.text)) return notify('Could not keep your program'); } else dropPrevious();
+  setFromSample(false);
   showBack();
   open(previous, 'Your program is back');
 });
 $('gc-save').addEventListener('click', () => saveProgramFile(editor.text));
-$('gc-new').addEventListener('click', () => replaceProgram(NEW_PROGRAM, 'New program. Get back my program brings the old one back.'));
+$('gc-new').addEventListener('click', () => replaceProgram(NEW_PROGRAM, 'New program. Get back my program brings the old one back.', { sample: true }));
 $('gc-renum').addEventListener('click', () => open(renumber(editor.text), 'Blocks renumbered'));
 $('gc-undo').addEventListener('click', () => editor.undo());
 $('gc-redo').addEventListener('click', () => editor.redo());
@@ -393,7 +398,9 @@ panel.addEventListener('keydown', (e) => {
   if (e.target.matches('input, textarea, select')) e.stopPropagation();
 });
 
-editor.replace(loadAutosave() ?? (GCODE.samples[0] ? sampleText(GCODE.samples[0]) : ''));
+const first = loadAutosave() ?? (GCODE.samples[0] ? sampleText(GCODE.samples[0]) : '');
+if (!own(first)) setFromSample(true);   // the default sample, not the user's program
+editor.replace(first);
 showBack();
 show('edit');
 sizeButton();
