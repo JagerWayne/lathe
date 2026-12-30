@@ -12,6 +12,7 @@ const GAP_LO = Array.from({ length: GAP_SLOTS }, (_, k) => `gapLo${k}`);
 const GAP_HI = Array.from({ length: GAP_SLOTS }, (_, k) => `gapHi${k}`);
 const PROJECT_EXTRAS = ['rough', 'heat', 'knurl', 'thread', 'threadIn', ...GAP_LO, ...GAP_HI];
 export const PROJECT_MAX_CHARS = 12000000;
+const PROJECT_MAX_PROGRAM = 200000; // chars; as the G-code editor's limit (config/gcode.json maxSourceBytes)
 const PROJECT_MAX_SLICES = 4096;
 const PROJECT_MAX_RADIUS = 50;      // cm
 const PROJECT_MAX_LENGTH = 200;     // cm
@@ -714,6 +715,11 @@ function projectFields(src) {
     if (src[key] !== undefined && src[key] !== null) out[key] = projectLength(src[key], key);
   }
   if (typeof src.shortened === 'boolean') out.shortened = src.shortened;   // faced or shortened part
+  if (src.program !== undefined && src.program !== null) {
+    if (typeof src.program !== 'string' || src.program.length > PROJECT_MAX_PROGRAM) throw new Error('Invalid project: program is not text, or is too long');
+    out.program = src.program;
+  }
+  if (src.tools !== undefined && src.tools !== null) out.tools = projectTools(src.tools);
   for (const key of ['material', 'chuckType', 'blankShape', 'blueprint']) {
     const v = src[key];
     if (v === undefined || v === null) continue;
@@ -721,6 +727,36 @@ function projectFields(src) {
       throw new Error(`Invalid project: ${key} is not a valid name`);
     }
     out[key] = v;
+  }
+  return out;
+}
+
+// G-code program and tool table (optional; older files have neither)
+const isPlainObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+function projectNumber(v, name) {
+  if (typeof v !== 'number' || !Number.isFinite(v) || Math.abs(v) > 1e4) throw new Error(`Invalid project: ${name} is not a number`);
+  return v;
+}
+function projectTools(v) {
+  if (!isPlainObject(v)) throw new Error('Invalid project: tools must be an object');
+  const out = {};
+  for (const [station, entry] of Object.entries(v)) {
+    if (!/^\d{1,4}$/.test(station) || !isPlainObject(entry)) throw new Error('Invalid project: bad tool station');
+    const e = {};
+    if (entry.tool !== undefined) {
+      if (typeof entry.tool !== 'string' || !/^\w{1,32}$/.test(entry.tool)) throw new Error('Invalid project: bad tool name');
+      e.tool = entry.tool;
+    }
+    if (entry.size !== undefined) {
+      // a size is null (the default), a number, or the gear's {module, number}
+      e.size = entry.size === null ? null : isPlainObject(entry.size)
+        ? Object.fromEntries(Object.entries(entry.size).filter(([k]) => /^\w{1,16}$/.test(k)).map(([k, x]) => [k, projectNumber(x, 'size')]))
+        : projectNumber(entry.size, 'size');
+    }
+    for (const key of ['offsetX', 'offsetZ', 'noseRadius', 'tip']) {
+      if (entry[key] !== undefined && entry[key] !== null) e[key] = projectNumber(entry[key], key);
+    }
+    out[station] = e;
   }
   return out;
 }

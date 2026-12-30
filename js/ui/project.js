@@ -13,6 +13,9 @@ import { notify } from './toast.js';
 import { confirmCutAway } from './ask.js';
 import { lock } from '../sim/machine-control.js';
 import { CONFIG } from '../config.js';
+import { events } from '../events.js';
+import { getSettings, setSettings } from '../sim/executor.js';
+import { loadAutosave } from '../project/program-files.js';
 
 const $ = (id) => document.getElementById(id);
 const select = $('sel-blueprint');
@@ -44,7 +47,7 @@ export function updateScore() {
 
 $('btn-save').addEventListener('click', () => {
   try {
-    saveProject();
+    saveProject({ program: loadAutosave(), tools: getSettings().tools });
   } catch (err) {
     notify(err.message);
   }
@@ -75,11 +78,18 @@ $('btn-load').addEventListener('click', () => $('file-input').click());
 export function loadProjectText(text) {
   if (lock.blocked()) return false;
   stopFeed();
+  let project;
   try {
-    readProject(text);
+    project = readProject(text);
   } catch (err) {
     notify(err.message);
     return false;
+  }
+  // Only files that hold a tool table or program change them; older files leave both alone
+  if (project.tools) {
+    const known = (tool) => CONFIG.ui.mountedTools.some((t) => t.key === tool) || Object.hasOwn(CONFIG.tools.liveTools, tool);
+    const tools = Object.fromEntries(Object.entries(project.tools).filter(([, e]) => !e.tool || known(e.tool)));
+    setSettings({ tools });
   }
   stopBlueprint();
   clearPieces();
@@ -92,6 +102,7 @@ export function loadProjectText(text) {
   showStockSize();
   retractClear();
   updateScore();
+  if (project.program !== undefined) events.projectProgram(project.program);
   notify('Project loaded');
   return true;
 }

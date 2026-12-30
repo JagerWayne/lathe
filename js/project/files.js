@@ -123,7 +123,8 @@ export async function saveStl(cap, typed, fallback, qualityId) {
   events.notify(`Saved ${file}, ${size}. It is in your downloads.`);
 }
 
-export function projectText() {
+/** extra: program and tool table, added by Save project only (autosave keeps the part alone). */
+export function projectText(extra = {}) {
   commitSlices();
   const gaps = {};
   gapLo.forEach((a, k) => { gaps[`gapLo${k}`] = used(a); });
@@ -134,12 +135,13 @@ export function projectText() {
     outer: used(profileRadii), inner: used(innerRadii),
     rough: used(roughness), heat: used(heat), knurl: used(knurl), thread: used(thread), threadIn: used(threadIn),
     length: stock.len, stockDia: stock.dia, stockLen: stock.len, shortened: isShortened(),
-    material: state.material, chuckType: state.chuckType, blankShape: stock.shape
+    material: state.material, chuckType: state.chuckType, blankShape: stock.shape,
+    ...extra
   });
 }
 
-export function saveProject() {
-  download(projectText(), 'lathe-project.json', 'application/json');
+export function saveProject(extra) {
+  download(projectText(extra), 'lathe-project.json', 'application/json');
   events.projectSaved();
 }
 export { PROJECT_MAX_CHARS };

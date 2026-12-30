@@ -15,6 +15,7 @@ import {
 } from '../project/program-files.js';
 import { isOwnProgram } from '../project/keep.js';
 import { confirmCutAway } from './ask.js';
+import { events } from '../events.js';
 
 const NEW_PROGRAM = '%\nO0001\nG21 G99\n\nM30\n%';
 const own = (text) => isOwnProgram(text, [...GCODE.samples.map(sampleText), NEW_PROGRAM]);
@@ -131,6 +132,8 @@ $('gc-back').addEventListener('click', () => {
   open(previous, 'Your program is back');
 });
 $('gc-save').addEventListener('click', () => saveProgramFile(editor.text));
+// A loaded project brings its program; the user's own program is kept, as for a sample
+events.projectProgram = (text) => replaceProgram(text, 'Program loaded from the project');
 $('gc-new').addEventListener('click', () => replaceProgram(NEW_PROGRAM, 'New program. Get back my program brings the old one back.', { sample: true }));
 $('gc-renum').addEventListener('click', () => open(renumber(editor.text), 'Blocks renumbered'));
 $('gc-undo').addEventListener('click', () => editor.undo());
