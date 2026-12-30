@@ -29,6 +29,7 @@ import { updateMilling } from './ui/milling.js';
 import { restoreView, refitOnResize, followWork } from './scene/fit.js';
 import { initPanels } from './ui/panels.js';
 import { updateScore, loadProjectText } from './ui/project.js';
+import './ui/stl-import-dialog.js';
 import { updateHud } from './ui/hud.js';
 import { updateLesson } from './ui/help.js';
 import { updateWidgets } from './ui/widgets.js';

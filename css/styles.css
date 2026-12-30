@@ -1093,6 +1093,10 @@ body.splash > *:not(#viewport):not(#splash):not(#webgl-fallback):not(#startup-er
   -webkit-user-select: text;
 }
 
+/* Import STL (js/ui/stl-import-dialog.js): the checkbox row is one 44px touch target */
+#stl-import-form .name-field.check { display: flex; align-items: center; gap: 10px; min-height: 44px; color: var(--text); }
+#stl-import-flip { flex: 0 0 auto; width: 24px; height: 24px; margin: 0; }
+
 /* First-visit tips, the Help button and Make your first part (js/ui/help.js) */
 .help-list { margin: 0 0 14px; padding-left: 20px; text-align: left; font-size: 14px; line-height: 1.4; }
 .help-list li + li { margin-top: 8px; }
