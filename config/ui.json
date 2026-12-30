@@ -37,7 +37,7 @@
     "tips": [
       "Power: ON starts the spindle. The speed lever sets the RPM.",
       "Drag the Ø and Z dials on screen, or the handwheels in the 3D view, to move the tool.",
-      "Undo (↶) takes back the last cut. Ctrl+Z does the same on a keyboard.",
+      "Undo cut (↶) takes back the last cut. Ctrl+Z does the same on a keyboard.",
       "Save project in the Project tab keeps your part as a file on this device.",
       "Tap Help at any time to see these tips again, or to start Make your first part."
     ],
