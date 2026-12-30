@@ -1,6 +1,6 @@
 // Movable on-screen controls: square dials, levers and buttons. They rest on
-// top of the drawer. Tap or drag to use one, hold it for its settings, drag its
-// label to move it. The widget menu turns each on or off; a control with a
+// top of the drawer. Tap or drag to use one, hold it for its settings. To move
+// one, choose "Reposition" there; it snaps to the widgets near it. The widget menu turns each on or off; a control with a
 // widget that is on is left out of the drawer. Mounted, handheld and tailstock
 // work each keep their own set and positions. Settings: config/ui.json "widgets".
 import { CONFIG } from '../config.js';
@@ -105,6 +105,7 @@ function createWidget(id, kind, opts) {
       ...(widget.settings?.() ?? []),
       { title: 'Size (%)', ...sizeSlider(scaleOf(id, env), (k) => { sizes[env][id] = k; }) },
       { title: 'Widget', items: [
+        ...(locked ? [] : [{ label: 'Reposition', press: () => startReposition(widget), close: true }]),
         ...(locked ? [] : [{ label: 'Put back in place', press: () => { delete moved[env][id]; save(POSITIONS, moved); }, close: true }]),
         { label: 'Hide widget', press: () => setOn(id, env, false), close: true }
       ] }
@@ -112,15 +113,16 @@ function createWidget(id, kind, opts) {
   };
   box.addEventListener('contextmenu', (e) => e.preventDefault());
   box.addEventListener('pointerdown', (e) => {
-    if (grab || dialogOpen()) return;
+    if (grab || dialogOpen() || (placing && placing !== widget)) return;
     box.setPointerCapture(e.pointerId);
     const r = box.getBoundingClientRect();
-    const onControl = !!widget.control && widget.control.contains(e.target);
+    const onControl = placing !== widget && !!widget.control && widget.control.contains(e.target);
     grab = {
       id: e.pointerId, onControl, moved: false, held: false, rest: 0,
       x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY,
       dx: e.clientX - r.left, dy: e.clientY - r.top
     };
+    if (placing === widget) return;
     const mine = grab;
     mine.timer = setTimeout(() => {
       if (grab !== mine || mine.moved || dialogOpen() || box.hidden) return;
@@ -136,9 +138,7 @@ function createWidget(id, kind, opts) {
       clearTimeout(grab.timer);
     }
     if (!grab.onControl) {
-      if (locked) return;
-      moved[env][id] = { x: e.clientX - grab.dx, rise: baseline - (e.clientY - grab.dy + box.getBoundingClientRect().height) };
-      updateWidgets();
+      if (placing === widget) place(widget, e.clientX - grab.dx, e.clientY - grab.dy);
     } else if (dialogOpen() || (widget.moving && state.estop)) {
       end();
       return;
@@ -151,11 +151,105 @@ function createWidget(id, kind, opts) {
     if (grab?.id !== e.pointerId) return;
     const { held, moved: dragged, onControl } = grab;
     end();
-    if (dragged && !onControl) save(POSITIONS, moved);
+    if (placing === widget) {
+      showGuides();
+      save(POSITIONS, moved);
+      return;
+    }
     if (!held && !dragged && onControl && !dialogOpen() && !(widget.moving && state.estop)) widget.tap?.(e);
   });
-  box.addEventListener('pointercancel', end);
+  box.addEventListener('pointercancel', () => {
+    end();
+    showGuides();
+    if (placing) save(POSITIONS, moved);
+  });
   return widget;
+}
+
+// ---- Reposition and snapping ------------------------------------------------
+
+let placing = null;             // the widget being repositioned
+let anchors = [];               // the widgets it is snapped to
+const done = el(root, 'button', 'w-done', 'Done');
+done.type = 'button';
+done.hidden = true;
+done.addEventListener('click', () => stopReposition());
+const guides = ['v', 'h'].map((way) => el(root, 'div', `w-guide ${way}`));
+function showGuides(x, y) {
+  [x, y].forEach((at, i) => {
+    guides[i].hidden = at === undefined;
+    if (at !== undefined) guides[i].style[i ? 'top' : 'left'] = `${Math.round(at)}px`;
+  });
+}
+showGuides();
+
+function startReposition(widget) {
+  placing = widget;
+  widget.box.classList.add('placing');
+  done.hidden = false;
+}
+
+function stopReposition() {
+  // What the widget was snapped to stays beside it
+  if (placing) {
+    for (const other of anchors) {
+      const r = other.box.getBoundingClientRect();
+      if (!r.width) continue;                           // hidden, also with the whole layer
+      moved[env][other.id] = { x: Math.round(r.left), rise: Math.round(baseline - r.bottom) };
+    }
+    save(POSITIONS, moved);
+  }
+  anchors = [];
+  placing?.box.classList.remove('placing');
+  placing = null;
+  done.hidden = true;
+  done.style.top = '';
+  showGuides();
+}
+
+/**
+ * The nearest snap along one axis. a is the moving box's start, size its length,
+ * others [start, length] of the boxes close by. Returns [start, guide line].
+ */
+function snap(a, size, others) {
+  let best = [a, undefined];
+  let reach = cfg.snapPx;
+  for (const [b, length] of others) {
+    for (const [to, line] of [
+      [b, b],                                             // near sides level
+      [b + length - size, b + length],                    // far sides level
+      [b + (length - size) / 2, b + length / 2],          // centres level
+      [b + length + GAP, b + length + GAP / 2],           // just after
+      [b - size - GAP, b - GAP / 2]                       // just before
+    ]) {
+      if (Math.abs(to - a) <= reach) {
+        reach = Math.abs(to - a);
+        best = [to, line];
+      }
+    }
+  }
+  return best;
+}
+
+function place(widget, left, top) {
+  const own = widget.box.getBoundingClientRect();
+  const near = widgets.filter((other) => other !== widget && !other.box.hidden)
+    .map((other) => other.box.getBoundingClientRect())
+    .filter((r) => Math.max(r.left - (left + own.width), left - r.right) <= cfg.snapRangePx
+      && Math.max(r.top - (top + own.height), top - r.bottom) <= cfg.snapRangePx);
+  const [x, lineX] = snap(left, own.width, near.map((r) => [r.left, r.width]));
+  const [y, lineY] = snap(top, own.height, near.map((r) => [r.top, r.height]));
+  moved[env][widget.id] = { x: Math.round(x), rise: Math.round(baseline - y - own.height) };
+  updateWidgets();
+  showGuides(lineX, lineY);
+  done.style.top = y < window.innerHeight / 4 ? '45%' : '';
+  const level = (line, a, size) => line !== undefined && [a, a + size / 2, a + size, a - GAP / 2, a + size + GAP / 2]
+    .some((at) => Math.abs(at - line) < 1);
+  anchors = widgets.filter((other) => other !== widget && !other.box.hidden && near.some((r) => {
+    const now = other.box.getBoundingClientRect();
+    return Math.abs(now.left - r.left) < 1 && Math.abs(now.top - r.top) < 1
+      && (level(lineX, r.left, r.width) || level(lineY, r.top, r.height));
+  }));
 }
 
 // ---- Dials ----------------------------------------------------------------
@@ -239,7 +333,7 @@ function createDial(id, opts) {
   widget.control = drum;
   widget.refresh = () => {
     const n = opts.read();
-    setText(widget.label, `⠿ ${opts.name()} ${vertical ? '↕' : '↔'}`);
+    setText(widget.label, `${opts.name()} ${vertical ? '↕' : '↔'}`);
     setText(size, `D = ${step}${opts.unit === '°' ? '°' : ' mm'}`);
     setText(readout, `${opts.format(n)}${opts.unit === '°' ? '' : ' mm'}`);
     drawScale(drum, vertical, n, step);
@@ -336,7 +430,7 @@ const speed = createLever('w-speed', {
 });
 speed.drag = speed.tap = (e) => setRpm(minRpm + speed.at(e) * (maxRpm - minRpm));
 speed.refresh = () => {
-  setText(speed.label, '⠿ RPM');
+  setText(speed.label, 'RPM');
   speed.show((state.targetRPM - minRpm) / (maxRpm - minRpm), String(state.targetRPM));
 };
 
@@ -356,7 +450,7 @@ feed.drag = feed.tap = (e) => {
 };
 feed.refresh = () => {
   const z = state.feed.axis === 'z';
-  setText(feed.label, `⠿ Feed ${z ? 'Z' : 'X'}`);
+  setText(feed.label, `Feed ${z ? 'Z' : 'X'}`);
   const names = z ? ['◀ Left', 'Stop', 'Right ▶'] : ['▲ In', 'Stop', '▼ Out'];
   feed.show((state.feed.dir + 1) / 2, names[state.feed.dir + 1]);
 };
@@ -372,7 +466,7 @@ rate.drag = rate.tap = (e) => {
 };
 rate.refresh = () => {
   const rates = CONFIG.physics.feed.ratesMmPerRev;
-  setText(rate.label, '⠿ mm/rev');
+  setText(rate.label, 'mm/rev');
   rate.show(Math.max(0, rates.indexOf(state.feed.rate)) / Math.max(1, rates.length - 1), String(state.feed.rate));
 };
 
@@ -387,7 +481,7 @@ function createSliderLever(id, slider, name, format) {
   };
   lever.refresh = () => {
     const min = Number(input.min);
-    setText(lever.label, `⠿ ${name}`);
+    setText(lever.label, `${name}`);
     lever.show((Number(input.value) - min) / (Number(input.max) - min), format(Number(input.value)));
   };
 }
@@ -400,7 +494,7 @@ const power = createWidget('w-power', 'button', { cols: 0.5, rows: 0.5, settings
 power.control = el(power.box, 'div', 'w-control w-push');
 power.tap = press('btn-power');
 power.refresh = () => {
-  setText(power.label, '⠿');
+  setText(power.label, 'Power');
   setText(power.control, running() ? 'ON' : 'OFF');
   power.box.classList.toggle('lit', running());
 };
@@ -417,7 +511,7 @@ function createButton(id, { target, view, ...opts }) {
   };
   widget.refresh = () => {
     const { label, text, lit } = view();
-    setText(widget.label, `⠿ ${label}`);
+    setText(widget.label, `${label}`);
     setText(widget.control, text);
     widget.box.classList.toggle('lit', !!lit);
   };
@@ -484,11 +578,13 @@ function setOn(id, where, on) {
 }
 
 function resetPositions(where) {
+  stopReposition();
   moved[where] = {};
   save(POSITIONS, moved);
 }
 
 export function openWidgetMenu() {
+  stopReposition();
   let tab = env;
   openDialog('Widgets', () => {
     const list = cfg.items.filter((item) => offered(item.id, tab));
@@ -542,10 +638,19 @@ const setStyle = (node, name, value) => {
  * Spots avoid the blocked boxes (float bar, PiP, banner). A widget too large for
  * an empty page still gets one. keepFree: the pager's box.
  */
-function defaults(shown, sizeOf, width, height, blocked, keepFree) {
+function defaults(shown, sizeOf, width, height, blocked, keepFree, home) {
   const places = {};
   const pages = [];
   const clear = (used, x, y, w, h) => used.every((u) => x + w <= u.x || u.x + u.w <= x || y + h <= u.y || u.y + u.h <= y);
+  // First, whatever still fits where it was keeps that spot
+  for (const widget of home ? shown : []) {
+    const at = home[widget.id];
+    const { w, h } = sizeOf(widget);
+    const used = pages[at.page] ??= [...blocked, ...(keepFree ? [keepFree] : [])];
+    if (!clear(used, at.x, at.rise, w, h)) continue;
+    used.push({ x: at.x, y: at.rise, w, h });
+    places[widget.id] = at;
+  }
   for (const widget of shown) {
     const { w, h } = sizeOf(widget);
     for (let page = 0; !places[widget.id]; page++) {
@@ -565,12 +670,13 @@ function defaults(shown, sizeOf, width, height, blocked, keepFree) {
       places[widget.id] = { x: spot.x, rise: spot.y, page };
     }
   }
-  return { places, pages: pages.length };
+  return { places, pages: Math.max(0, ...Object.values(places).map((p) => p.page + 1)) };
 }
 
 let page = 0;
 let layout;
 let layoutKey = '';
+let layoutBase = '';
 const pager = el(root, 'button', 'w-pager');
 pager.type = 'button';
 pager.addEventListener('click', () => { page++; });
@@ -578,12 +684,14 @@ pager.addEventListener('click', () => { page++; });
 /** Call once per frame: the widgets follow the drawer, also while it slides. */
 export function updateWidgets() {
   if (env !== environment()) {
+    stopReposition();
     env = environment();
     syncDrawer();
     notify(`${ENVS[env]} widgets`);
   }
   const drawerHidden = document.body.classList.contains('drawer-hidden');
   root.hidden = !drawerHidden && sheet.classList.contains('snap-full');
+  if (placing && (root.hidden || placing.box.hidden && !isOn(placing.id, env))) stopReposition();
   if (root.hidden) return;
 
   const w = window.innerWidth;
@@ -625,16 +733,25 @@ export function updateWidgets() {
   const held = locked ? (pins[tag] = obj(pins[tag])) : {};
   const ownPlace = (widget) => spot(moved[env][widget.id]) ?? spot(held[widget.id]);
   const loose = shown.filter((widget) => !ownPlace(widget));
+  const fixedFrom = blocked.length;
   for (const widget of shown) {
-    const pin = spot(held[widget.id]);
-    if (pin) blocked.push({ x: pin.x, y: pin.rise, ...sizeOf(widget) });
+    const fixed = ownPlace(widget);
+    if (fixed) blocked.push({ x: fixed.x, y: fixed.rise, ...sizeOf(widget) });
   }
   const key = JSON.stringify([env, usable, roomH, size, blocked, loose.map((wd) => [wd.id, scaleOf(wd.id, env)])]);
-  if (key !== layoutKey) {
+  // While one widget is being repositioned the others stay where the layout had them
+  const base = JSON.stringify([env, usable, roomH, size]);
+  if (key !== layoutKey && !(placing && base === layoutBase)) {
     layoutKey = key;
-    layout = defaults(loose, sizeOf, usable, roomH, blocked);
+    layoutBase = base;
+    // Where every unpinned widget would be if none had been moved: moving one leaves the rest there
+    const free = shown.filter((widget) => !spot(held[widget.id]));
     const half = size / 2;
-    if (layout.pages > 1) layout = defaults(loose, sizeOf, usable, roomH, blocked, { x: usable - half, y: 0, w: half, h: half });
+    const arrange = (list, avoid, home) => {
+      const first = defaults(list, sizeOf, usable, roomH, avoid, undefined, home);
+      return first.pages > 1 ? defaults(list, sizeOf, usable, roomH, avoid, { x: usable - half, y: 0, w: half, h: half }, home) : first;
+    };
+    layout = arrange(loose, blocked, arrange(free, blocked.slice(0, fixedFrom)).places);
   }
   page %= Math.max(1, layout.pages);
   pager.hidden = layout.pages < 2;

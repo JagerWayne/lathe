@@ -59,6 +59,8 @@
     "speedPresetsRpm": [300, 600, 1200, 1800, 2400, 3000],
     "pxPerStep": 14,
     "tickPx": 9,
+    "snapPx": 10,
+    "snapRangePx": 60,
     "longPressMs": 500,
     "moveSlopPx": 8,
     "minSizePx": 104,

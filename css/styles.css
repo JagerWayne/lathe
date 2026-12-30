@@ -947,3 +947,14 @@ body.splash > *:not(#viewport):not(#splash):not(#webgl-fallback):not(#startup-er
 .dial.tall .w-step { font-size: 10px; }
 .dial.wide .w-value { bottom: 1px; font-size: 11px; line-height: 12px; }
 .dial.wide .w-value { background: rgba(20,20,24,.65); }
+
+/* Repositioning a widget */
+.widget { cursor: default; }
+.widget.placing { cursor: move; outline: 3px solid #facc15; z-index: 2; }
+.widget.placing * { pointer-events: none; }
+.w-done { position: fixed; left: 50%; top: calc(70px + var(--safe-top)); transform: translateX(-50%); z-index: 3; min-height: 44px; padding: 0 28px; border: 0; border-radius: 99px; background: #facc15; color: #111318; font-weight: 800; pointer-events: auto; }
+.w-guide { position: fixed; background: #22d3ee; pointer-events: none; z-index: 3; }
+.w-guide.v { top: 0; bottom: 0; width: 1px; }
+.w-guide.h { left: 0; right: 0; height: 1px; }
+.w-done[hidden], .w-guide[hidden] { display: none; }
+.widget.placing { outline-width: calc(3px / var(--k)); }
