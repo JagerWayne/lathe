@@ -201,6 +201,31 @@ export function load(text, { freshBlank = false } = {}) {
   return { alarms, warnings, steps, blocks };
 }
 
+/** The alarms a program text would give, checked without loading it (the fix-it offer). */
+export const alarmsOf = (text) => compile(String(text ?? ''), settingsFor()).alarms;
+
+/**
+ * Facts about a sample, from the config defaults and not the session: run time at 100 % (s), the
+ * blank's material name, its size (mm) and the path in program coordinates (Z0 is the work zero on the
+ * part's front face; tests/gcode.test.mjs checks that every sample compiles without alarms).
+ */
+export function sampleFacts(text) {
+  const source = String(text ?? '');
+  const program = compile(source, { ...cfg, blockDelete: false });
+  const m = STOCK_COMMENT.exec(source);
+  const id = m?.[3] ? MATERIALS[m[3].toUpperCase()] ?? CONFIG.materials.materials.find((x) => x.id === m[3].toLowerCase())?.id : null;
+  return {
+    seconds: estimate(program.steps),
+    material: CONFIG.materials.materials.find((x) => x.id === id)?.label ?? '',
+    stock: m ? { dia: Number(m[1]), len: Number(m[2]) } : null,
+    path: program.steps.filter((s) => s.to).map((s) => ({
+      type: s.type,
+      from: { x: s.from.x, z: s.from.z },
+      to: { x: s.to.x, z: s.to.z }
+    }))
+  };
+}
+
 export function getPath() {
   return program.steps.filter((s) => s.to).map((s) => ({
     from: { x: s.from.x + s.offset.x, z: s.from.z + s.offset.z },

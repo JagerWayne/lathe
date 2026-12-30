@@ -80,3 +80,16 @@ export function writeSetups(list) {
     localStorage.setItem(SETUPS_KEY, JSON.stringify(list));
   } catch { /* storage blocked */ }
 }
+
+/** "HEX NUT M16" -> "hex-nut-m16": letters and digits joined by "-". */
+export function titleSlug(title) {
+  return String(title ?? '').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '');
+}
+
+/** The file name for a program: "O0007 (HEX NUT M16)" -> "O0007-hex-nut-m16"; "O0007" without a title. */
+export function programFileName(source) {
+  const m = /^[ \t]*O(\d+)(?:[ \t]*\(([^)]*)\))?/m.exec(String(source ?? ''));
+  if (!m) return 'program';
+  const slug = titleSlug(m[2]).slice(0, 60).replace(/-+$/, '');
+  return slug ? `O${m[1]}-${slug}` : `O${m[1]}`;
+}

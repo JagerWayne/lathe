@@ -10,6 +10,7 @@ import {
   gapLo, gapHi, normalizeSlice, getSliceSpacing, loadProfile, milled, commitSlices, ANGLES, isShortened
 } from '../workpiece/profile.js';
 import { loadAutosave } from './program-files.js';
+import { titleSlug } from './keep.js';
 
 export function download(data, name, type) {
   const url = URL.createObjectURL(new Blob([data], { type }));
@@ -103,7 +104,7 @@ function programName() {
   const run = window.latheSim?.executor.status().state;
   if (!['running', 'hold', 'stopped', 'alarm', 'done'].includes(run)) return '';
   const title = /^[ \t]*O\d+[ \t]*\(([^)]*)\)/m.exec(loadAutosave() ?? '')?.[1] ?? '';
-  return cleanName(title.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, '-').replace(/^-+|-+$/g, ''));
+  return cleanName(titleSlug(title));
 }
 
 /** The name offered in a file name field: program title, last one used, or `fallback`. */

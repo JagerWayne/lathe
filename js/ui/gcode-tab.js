@@ -8,17 +8,21 @@ import { createView } from './gcode-view.js';
 import { createRunStrip } from './gcode-run.js';
 import { createSettings } from './gcode-settings.js';
 import { addProgramWidgets } from './gcode-widgets.js';
+import { findFix } from '../gcode/fixes.js';
+import { openSamples } from './samples.js';
 import { typing } from '../input/keyboard.js';
 import {
   GCODE, sampleText, loadAutosave, autosave, saveProgramFile, renumber, loadPrevious, keepPrevious, dropPrevious,
-  isFromSample, setFromSample
+  isFromSample, setFromSample, loadSaved, storeSaved, isSavedText
 } from '../project/program-files.js';
 import { isOwnProgram } from '../project/keep.js';
-import { confirmCutAway } from './ask.js';
+import { confirmCutAway, ask } from './ask.js';
 import { events } from '../events.js';
 
 const NEW_PROGRAM = '%\nO0001\nG21 G99\n\nM30\n%';
 const own = (text) => isOwnProgram(text, [...GCODE.samples.map(sampleText), NEW_PROGRAM]);
+// Only the user's own program that is not kept under My programs needs a backup
+const backupable = (text) => own(text) && !isSavedText(text);
 const showBack = () => { $('gc-back').hidden = !loadPrevious(); };
 
 const $ = (id) => document.getElementById(id);
@@ -31,6 +35,7 @@ let loaded = null;      // the result of the last load()
 let dirty = true;       // the editor or the settings differ from what was loaded
 let ran = false;
 let path = [];
+let offered = null;    // a fix-it offer for the first alarm: {label, text, alarm, source}; source is the text it was made for
 let view = 'edit';
 
 // ---- Editor -----------------------------------------------------------------
@@ -65,28 +70,20 @@ function check(freshBlank = false) {
   ran = false;
   loaded = exec.load(editor.text, { freshBlank });
   path = exec.getPath();
+  offerFix();
   preview.draw();
   big.draw();
   refresh();
 }
 
-const options = $('gc-sample');
-const groups = new Map();
-for (const sample of GCODE.samples) {
-  let group = groups.get(sample.group);
-  if (!group) {
-    group = Object.assign(document.createElement('optgroup'), { label: sample.group });
-    groups.set(sample.group, group);
-    options.appendChild(group);
-  }
-  group.appendChild(new Option(sample.name, sample.id));
+/** Works out a fix for a simple alarm, to offer as a button. Nothing is changed until it is pressed. */
+function offerFix() {
+  const fix = loaded?.alarms?.length ? findFix(editor.text, loaded.alarms, exec.alarmsOf, GCODE.fixes) : null;
+  offered = fix ? { ...fix, source: editor.text } : null;
 }
-options.addEventListener('change', () => {
-  const sample = GCODE.samples.find((s) => s.id === options.value);
-  options.value = '';
-  // A sample is a new job: it gets a new blank, whatever was done to the old one
-  if (sample) replaceProgram(sampleText(sample), `${sample.name}: new blank mounted`, { freshBlank: true, sample: true });
-});
+
+// A sample is a new job: it gets a new blank, whatever was done to the old one
+$('gc-samples').addEventListener('click', () => openSamples((sample) => replaceProgram(sampleText(sample), `${sample.name}: new blank mounted`, { freshBlank: true, sample: true })));
 
 /**
  * Puts another program in the editor. The user's own program is kept first, so a sample does not
@@ -98,7 +95,7 @@ async function replaceProgram(text, message, { freshBlank = false, sample = fals
   if (isBusy()) return notify('Press Reset first');
   // A sample, even one edited, never replaces a backup of the user's own program
   const backedUp = loadPrevious() !== null;
-  if ((!isFromSample() || !backedUp) && own(editor.text) && !keepPrevious(editor.text)) return notify('Could not keep your program, so it was not replaced');
+  if ((!isFromSample() || !backedUp) && backupable(editor.text) && !keepPrevious(editor.text)) return notify('Could not keep your program, so it was not replaced');
   setFromSample(sample);
   showBack();
   open(text, message, freshBlank);
@@ -129,10 +126,66 @@ $('gc-back').addEventListener('click', () => {
   if (!previous) return showBack();
   if (isBusy()) return notify('Press Reset first');
   // The program on screen is kept in its place only if the user wrote it
-  if (!isFromSample() && own(editor.text)) { if (!keepPrevious(editor.text)) return notify('Could not keep your program'); } else dropPrevious();
+  // A program kept under My programs needs no backup: the backup is used up
+  if (!isFromSample() && backupable(editor.text)) { if (!keepPrevious(editor.text)) return notify('Could not keep your program'); } else dropPrevious();
   setFromSample(false);
   showBack();
   open(previous, 'Your program is back');
+});
+// ---- My programs: named copies kept on this phone. The backup of the own program is kept as before.
+const progDialog = $('prog-dialog');
+/** The title from the O line, else the program number, to suggest as a name. */
+function suggestName(text) {
+  const m = /^[ \t]*(O\d+)[ \t]*(?:\(([^)]*)\))?/m.exec(text);
+  return (m?.[2]?.trim() || m?.[1] || '').slice(0, 40);
+}
+function drawSaved() {
+  const saved = loadSaved();
+  $('prog-empty').hidden = saved.length > 0;
+  $('prog-list').replaceChildren(...saved.map((p) => {
+    const row = document.createElement('li');
+    const name = Object.assign(document.createElement('span'), { className: 'prog-name', textContent: p.name });
+    const open = Object.assign(document.createElement('button'), { className: 'btn', type: 'button', textContent: 'Open' });
+    const remove = Object.assign(document.createElement('button'), { className: 'btn', type: 'button', textContent: 'Delete' });
+    open.addEventListener('click', () => { progDialog.close(); replaceProgram(p.text, `Opened ${p.name}`); });
+    remove.addEventListener('click', async () => {
+      const answer = await ask('Delete this program?', `"${p.name}" is removed from this phone. This cannot be undone.`, [
+        { label: 'Keep it', value: false, primary: true },
+        { label: 'Delete', value: true }
+      ]);
+      if (answer !== true) return;
+      if (!storeSaved(loadSaved().filter((x) => x.name !== p.name))) return notify('Could not change the list');
+      drawSaved();
+    });
+    row.append(name, open, remove);
+    return row;
+  }));
+}
+$('gc-mine').addEventListener('click', () => {
+  $('prog-name').value = suggestName(editor.text);
+  drawSaved();
+  progDialog.showModal();
+});
+$('prog-close').addEventListener('click', () => progDialog.close());
+$('prog-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const name = $('prog-name').value.trim().slice(0, 40);
+  const text = editor.text;
+  if (!name) return notify('Type a name first');
+  if (text.trim() === '') return notify('The program is empty');
+  const saved = loadSaved();
+  const same = saved.find((p) => p.name === name);
+  if (same && same.text !== text) {
+    const replace = await ask('Replace the saved program?', `"${name}" is already kept. Replace it with this one?`, [
+      { label: 'Keep the old one', value: false, primary: true },
+      { label: 'Replace', value: true }
+    ]);
+    if (replace !== true) return;
+  }
+  if (!storeSaved([{ name, text }, ...saved.filter((p) => p.name !== name)])) return notify('Could not save: the browser has no room');
+  setFromSample(false);   // a copy the user kept is the user's own program now
+  drawSaved();
+  notify(`Saved ${name}`);
 });
 $('gc-save').addEventListener('click', () => saveProgramFile(editor.text));
 // A loaded project brings its program; the user's own program is kept, as for a sample
@@ -219,6 +272,7 @@ async function cycleStart(line) {
       dirty = false;
       loaded = exec.load(editor.text);
       path = exec.getPath();
+      offerFix();
     }
   }
   // A cut bar that the program replaces with a new blank: ask first
@@ -252,6 +306,7 @@ async function runAgain() {
   loaded = exec.load(editor.text, { freshBlank: true });
   dirty = false;
   path = exec.getPath();
+  offerFix();
   preview.draw();
   big.draw();
   cycleStart();
@@ -350,6 +405,9 @@ function refresh() {
     setText('gc-alarm-text', alarm.message);
     setText('gc-alarm-hint', alarm.hint ? `Fix: ${alarm.hint}` : '');
   }
+  const fixable = !busy && !!offered && !!alarm && offered.alarm.code === alarm.code && offered.alarm.line === alarm.line && offered.source === editor.text;
+  $('gc-fix').hidden = !fixable;
+  if (fixable) setText('gc-fix', `Fix it: ${offered.label}`);
   const warning = loaded?.warnings?.[0];
   setText('gc-warn', !alarm && warning ? `Note, line ${warning.line + 1}: ${warning.message}` : '');
 
@@ -387,6 +445,13 @@ function refresh() {
   }
   if (view === 'check' && busy) big.draw();
 }
+// The button sits in the alarm box, which jumps to the line: this press only fixes
+$('gc-fix').addEventListener('click', (e) => {
+  e.stopPropagation();
+  if (!offered || isBusy()) return;
+  if (offered.source !== editor.text) return notify('The program changed. Check it again first');
+  open(offered.text, `Fixed: ${offered.label}. Tap Undo to take it back.`);
+});
 $('gc-alarm').addEventListener('click', () => {
   const alarm = alarmOf(exec.status());
   if (!alarm) return;

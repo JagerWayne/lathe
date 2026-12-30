@@ -1189,3 +1189,13 @@ html[data-text="large"] .tool-card span, html[data-text="large"] .tp-text small 
 /* Project tab: pieces cut off in this visit */
 .parts-list { list-style: none; margin: 6px 0 0; padding: 0; }
 .parts-list li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 0; }
+
+/* My programs: named copies on this phone */
+.prog-dialog { width: min(360px, calc(100vw - 32px)); text-align: left; }
+.prog-dialog h2 { text-align: center; }
+.prog-dialog .name-field { margin-bottom: 10px; }
+.prog-dialog .row { justify-content: center; }
+.prog-list { list-style: none; margin: 0 0 12px; padding: 0; max-height: 40vh; overflow-y: auto; }
+.prog-list li { display: flex; align-items: center; gap: 6px; padding: 4px 0; border-bottom: 1px solid var(--border); }
+.prog-list .prog-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.prog-list .btn { min-height: 44px; min-width: 64px; }
