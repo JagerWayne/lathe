@@ -5,7 +5,7 @@ import { CONFIG } from '../config.js';
 import { camera, controls, scene } from '../scene/renderer.js';
 import { applyPreset } from '../scene/fit.js';
 import { latheGroup } from '../machine/parts.js';
-import { enterFullscreen } from './fullscreen.js';
+import { enterFullscreen } from './immersive.js';
 
 const cfg = CONFIG.ui.splash;
 const root = document.getElementById('splash');

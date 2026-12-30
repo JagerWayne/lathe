@@ -27,8 +27,8 @@
   <script type="importmap">
   {
     "imports": {
-      "three": "https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.js",
-      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/"
+      "three": "./vendor/three-0.188.0/build/three.module.js",
+      "three/addons/": "./vendor/three-0.188.0/examples/jsm/"
     }
   }
   </script>
@@ -65,22 +65,23 @@
       'js/sim/feed.js', 'js/sim/gearmath.js', 'js/sim/history.js', 'js/sim/live.js', 'js/sim/load.js',
       'js/sim/machine-control.js', 'js/sim/milling.js',
       'js/sim/tools.js', 'js/sim/update.js', 'js/sound.js', 'js/state.js', 'js/ui/cut-part.js',
-      'js/ui/dro.js', 'js/ui/fullscreen.js', 'js/ui/gcode-editor.js', 'js/ui/gcode-settings.js',
+      'js/ui/dro.js', 'js/ui/gcode-editor.js', 'js/ui/gcode-settings.js',
       'js/ui/gcode-tab.js', 'js/ui/gcode-view.js', 'js/ui/gcode-widgets.js', 'js/ui/gcode-words.js',
-      'js/ui/hud.js', 'js/ui/milling.js', 'js/ui/panels.js', 'js/ui/pip.js', 'js/ui/project.js', 'js/ui/sheet.js',
+      'js/ui/hud.js', 'js/ui/immersive.js', 'js/ui/milling.js', 'js/ui/panels.js', 'js/ui/pip.js', 'js/ui/project.js', 'js/ui/sheet.js',
       'js/ui/sidebar.js', 'js/ui/splash.js', 'js/ui/toast.js', 'js/ui/tool-picker.js',
       'js/ui/widget-dialog.js', 'js/ui/widgets.js', 'js/workpiece/mesh.js',
       'js/workpiece/milled.js', 'js/workpiece/offcuts.js', 'js/workpiece/profile.js',
-      'three@0.188.0/build/three.module.js', 'three@0.188.0/build/three.core.js',
-      'three@0.188.0/examples/jsm/controls/OrbitControls.js',
-      'three@0.188.0/examples/jsm/environments/RoomEnvironment.js',
-      'three@0.188.0/examples/jsm/utils/BufferGeometryUtils.js'
+      'vendor/three-0.188.0/build/three.module.js', 'vendor/three-0.188.0/build/three.core.js',
+      'vendor/three-0.188.0/examples/jsm/controls/OrbitControls.js',
+      'vendor/three-0.188.0/examples/jsm/environments/RoomEnvironment.js',
+      'vendor/three-0.188.0/examples/jsm/utils/BufferGeometryUtils.js'
   ];
   var loader = document.getElementById('loader');
   var msg = document.getElementById('loader-msg');
   var retry = document.getElementById('loader-retry');
   var left = FILES.slice();
   var shown = 0, frames = 0, failed = false, done = false, stall;
+  var errors = [];
 
   function show(pct) {
     if (pct <= shown) return;
@@ -101,11 +102,31 @@
     tell('');
     stall = setTimeout(function () { tell('This is taking a long time. Check your connection.'); }, 30000);
   }
+  function report(what) {
+    tell('The simulator could not start.\n' + what + '\n\nBrowser: ' + navigator.userAgent);
+  }
   function fail(what) {
     if (failed || done) return;
     failed = true;
     clearTimeout(stall);
-    tell('The simulator could not start.\n' + what);
+    report(what);
+  }
+  // A module script errors when any file it imports fails, so fetch them all again to find which
+  function diagnose(entry) {
+    if (failed || done) return;
+    var head = 'Loading stopped at ' + entry;
+    fail(head + '\nChecking the files...');
+    Promise.all(FILES.map(function (file) {
+      return fetch(file, { cache: 'no-store' }).then(
+        function (r) { return r.ok ? null : file + ' (HTTP ' + r.status + ')'; },
+        function () { return file + ' (blocked, or no connection)'; });
+    })).then(function (results) {
+      var bad = results.filter(Boolean);
+      report(head + '\n' + (bad.length
+        ? 'These files failed. An ad or content blocker can cause this:\n' + bad.join('\n')
+        : 'All files download, but the browser refused a module.')
+        + (errors.length ? '\n' + errors.join('\n') : ''));
+    });
   }
   function close() {
     done = true;
@@ -117,9 +138,11 @@
   function onError(e) {
     var t = e.target;
     if (t && (t.tagName === 'SCRIPT' || t.tagName === 'LINK')) {
-      fail('A file failed to load. Check your connection.\n' + (t.src || t.href));
+      diagnose((t.getAttribute('src') || t.getAttribute('href')));
     } else if (e.message && e.message.indexOf('ResizeObserver') < 0) {
-      fail(e.message);
+      var text = e.message + (e.filename ? '\n' + e.filename + ':' + e.lineno : '');
+      errors.push(text);
+      fail(text);
     }
   }
   retry.onclick = function () { location.reload(); };
