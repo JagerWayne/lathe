@@ -1,5 +1,7 @@
 // Top-down picture-in-picture render and its 2D overlay.
+import * as THREE from 'three';
 import { CONFIG } from '../config.js';
+import { quality } from '../scene/quality.js';
 import { SPINDLE_Y, CHUCK_FACE_X } from '../constants.js';
 import { state, stock, getToolWorldX } from '../state.js';
 import { renderer, scene, pipCam } from '../scene/renderer.js';
@@ -28,7 +30,7 @@ export function endViewSlice() {
 
 /** Sizes the overlay canvas to the frame and leaves the context scaled to CSS pixels. */
 function beginOverlay(rect) {
-  const dpr = Math.min(window.devicePixelRatio || 1, CONFIG.appearance.scene.maxPixelRatio);
+  const dpr = renderer.getPixelRatio();
   const cw = Math.round(rect.width * dpr);
   const ch = Math.round(rect.height * dpr);
   if (pipHudCanvas.width !== cw || pipHudCanvas.height !== ch) {
@@ -103,11 +105,19 @@ function drawEndView(rect) {
 
   pipCtx.beginPath();
   const step = Math.PI / 180;
-  for (let d = 0; d < 360; d++) {
+  // Neighbouring degrees with the same material are drawn as one sector
+  let d = 0;
+  let ahead = solidIntervals(i, angleIndex(0.5));
+  while (d < 360) {
+    const parts = ahead;
+    const key = String(parts);
+    let end = d + 1;
+    while (end < 360 && String(ahead = solidIntervals(i, angleIndex(end + 0.5))) === key) end++;
     // Part angle d sits at d + spindle angle, measured from up towards the tool
     const from = d * step + turn - Math.PI / 2;
-    const to = from + step * 1.15;                 // a little overlap hides the seams
-    for (const [lo, hi] of solidIntervals(i, angleIndex(d + 0.5))) {
+    const to = from + step * (end - d + 0.15);     // a little overlap hides the seams
+    d = end;
+    for (const [lo, hi] of parts) {
       pipCtx.moveTo(cx + Math.cos(from) * hi * s, cy + Math.sin(from) * hi * s);
       pipCtx.arc(cx, cy, hi * s, from, to);
       pipCtx.lineTo(cx + Math.cos(to) * lo * s, cy + Math.sin(to) * lo * s);
@@ -131,6 +141,33 @@ function drawEndView(rect) {
 }
 
 
+// Below full rate the 3D view is drawn into a texture every few frames and that is
+// copied to the screen every frame, which costs one triangle pair instead of the scene
+let target = null;
+let age = Infinity;
+let shown = '';
+const blit = new THREE.Scene();
+const blitMaterial = new THREE.MeshBasicMaterial({ fog: false, depthTest: false, depthWrite: false });
+blit.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), blitMaterial));
+const blitCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+
+function targetFor(width, height) {
+  const ratio = renderer.getPixelRatio();
+  const w = Math.max(1, Math.round(width * ratio));
+  const h = Math.max(1, Math.round(height * ratio));
+  const { samples } = quality;
+  if (target && (target.width !== w || target.height !== h || target.samples !== samples)) {
+    target.dispose();
+    target = null;
+  }
+  if (!target) {
+    target = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples });
+    blitMaterial.map = target.texture;
+    age = Infinity;
+  }
+  return target;
+}
+
 export function renderPiP() {
   if (state.pipMode === 'off') return;
   const rect = pipFrame.getBoundingClientRect();
@@ -139,7 +176,20 @@ export function renderPiP() {
   const end = !!state.live.cutter;
   const name = end ? 'END VIEW' : 'TOP-DOWN 2D';
   if (badge.textContent !== name) badge.textContent = name;
-  if (end) return drawEndView(rect);
+  // A new frame size, pipe mode or zoom redraws at once
+  const layout = `${name} ${rect.left} ${rect.top} ${rect.width} ${rect.height} ${state.pipMode} ${renderer.getPixelRatio()}`;
+  const every = quality.pipEvery;
+  const stale = ++age >= every || layout !== shown;
+  if (stale) {
+    age = 0;
+    shown = layout;
+  }
+  if (end) {
+    if (stale) drawEndView(rect);
+    return;
+  }
+  const buffer = every > 1 ? targetFor(rect.width, rect.height) : null;
+  if (!stale && buffer) return show(rect, buffer);
 
   const manual = state.carvingMode === 'manual';
   const focusX = manual ? state.manualWorldX : getToolWorldX();
@@ -167,16 +217,13 @@ export function renderPiP() {
   pipCam.lookAt(viewX, SPINDLE_Y, viewZ);
   pipCam.updateProjectionMatrix();
 
-  const glLeft = Math.round(rect.left);
-  const glBottom = Math.round(window.innerHeight - rect.bottom);
-  const glWidth = Math.round(rect.width);
-  const glHeight = Math.round(rect.height);
-  renderer.setScissorTest(true);
-  renderer.setViewport(glLeft, glBottom, glWidth, glHeight);
-  renderer.setScissor(glLeft, glBottom, glWidth, glHeight);
-  renderer.clearDepth();
-  renderer.render(scene, pipCam);
-  renderer.setScissorTest(false);
+  if (buffer) {
+    renderer.setRenderTarget(buffer);
+    renderer.clear();
+    renderer.render(scene, pipCam);
+    renderer.setRenderTarget(null);
+  }
+  show(rect, buffer);
 
   // 2D overlay: ruler, centerline, blueprint, tool outline and readout
   beginOverlay(rect);
@@ -241,3 +288,18 @@ export function renderPiP() {
   pipCtx.restore();
 }
 
+
+/** Puts the top view into its frame on the screen: the texture, or the scene itself. */
+function show(rect, buffer) {
+  const glLeft = Math.round(rect.left);
+  const glBottom = Math.round(window.innerHeight - rect.bottom);
+  const glWidth = Math.round(rect.width);
+  const glHeight = Math.round(rect.height);
+  renderer.setScissorTest(true);
+  renderer.setViewport(glLeft, glBottom, glWidth, glHeight);
+  renderer.setScissor(glLeft, glBottom, glWidth, glHeight);
+  renderer.clearDepth();
+  if (buffer) renderer.render(blit, blitCamera);
+  else renderer.render(scene, pipCam);
+  renderer.setScissorTest(false);
+}

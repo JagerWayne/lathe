@@ -1,6 +1,20 @@
 {
   "_about": "Cameras, camera presets and the top-down picture-in-picture (PiP).",
   "camera": { "fov": 40, "near": 0.2, "far": 350, "minDistance": 12, "maxDistance": 120, "maxPolarAngleDeg": 88.2, "damping": 0.08, "startPreset": "iso" },
+  "graphics": {
+    "_about": "Graphics setting in the View tab. pixelRatio caps the screen's own; shadowSize 0 = no shadows; shadowEvery and pipEvery redraw shadows and the top view every so many frames; samples = smoothing of the top view below full rate; milledAngles = angles a milled surface is drawn with (the cut is the same). Auto walks the levels: a second or so slower than slowMs steps down, several windows faster than goodMs step back up.",
+    "default": "auto",
+    "levels": [
+      { "pixelRatio": 2,    "shadowSize": 1024, "shadowEvery": 2, "pipEvery": 2, "samples": 4, "milledAngles": 360 },
+      { "pixelRatio": 1.5,  "shadowSize": 1024, "shadowEvery": 4, "pipEvery": 3, "samples": 2, "milledAngles": 360 },
+      { "pixelRatio": 1.25, "shadowSize": 1024, "shadowEvery": 6, "pipEvery": 4, "samples": 0, "milledAngles": 360 },
+      { "pixelRatio": 1,    "shadowSize": 0,    "shadowEvery": 6, "pipEvery": 6, "samples": 0, "milledAngles": 360 }
+    ],
+    "high": { "pixelRatio": 2.75, "shadowSize": 2048, "shadowEvery": 1, "pipEvery": 1, "samples": 4, "milledAngles": 720 },
+    "fast": { "pixelRatio": 1.25, "shadowSize": 0, "shadowEvery": 6, "pipEvery": 4, "samples": 0, "milledAngles": 360 },
+    "auto": { "windowFrames": 60, "slowMs": 19.5, "goodMs": 17.6, "goodWindows": 6 },
+    "minShadowRadiusCm": 0.8
+  },
   "detail": { "_about": "Multiplies the segment count of round machine parts (chuck, wheels, shafts).", "roundSegmentFactor": 2 },
   "presets": {
     "iso":   { "fit": true, "portraitSearch": true, "label": "Iso",   "position": [16, 30, 44], "target": [0, 11, 0] },

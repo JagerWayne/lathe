@@ -55,12 +55,12 @@
       'js/gcode/alarms.js', 'js/gcode/arcs.js', 'js/gcode/cycles.js', 'js/gcode/interpreter.js',
       'js/gcode/lexer.js', 'js/gcode/milling.js', 'js/gcode/parser.js', 'js/input/carve.js', 'js/input/handwheels.js',
       'js/input/keyboard.js', 'js/input/measure.js', 'js/kit.js', 'js/machine/carriage.js',
-      'js/machine/chisel.js', 'js/machine/extras.js', 'js/machine/frame.js', 'js/machine/lamp.js',
+      'js/machine/batch.js', 'js/machine/chisel.js', 'js/machine/extras.js', 'js/machine/frame.js', 'js/machine/lamp.js',
       'js/machine/parts.js', 'js/machine/spindle.js', 'js/machine/tailstock.js', 'js/main.js',
       'js/modules/audio.js', 'js/modules/blueprints.js', 'js/modules/cutters.js', 'js/modules/export.js',
       'js/modules/hardware.js', 'js/modules/materials.js', 'js/project/blueprint.js',
       'js/project/files.js', 'js/project/program-files.js', 'js/scene/fit.js',
-      'js/scene/preview.js', 'js/scene/renderer.js', 'js/scene/surfaces.js', 'js/scene/toolpath.js',
+      'js/scene/preview.js', 'js/scene/quality.js', 'js/scene/renderer.js', 'js/scene/surfaces.js', 'js/scene/toolpath.js',
       'js/sim/chips.js', 'js/sim/collision.js', 'js/sim/cutting.js', 'js/sim/executor.js',
       'js/sim/feed.js', 'js/sim/gearmath.js', 'js/sim/history.js', 'js/sim/live.js', 'js/sim/load.js',
       'js/sim/machine-control.js', 'js/sim/milling.js',
@@ -558,6 +558,15 @@
       </div>
 
       <div class="tab-panel" id="tab-view">
+        <div class="card">
+          <div class="card-title"><span>Graphics</span></div>
+          <div class="row">
+            <button class="btn" data-gfx="auto">Auto</button>
+            <button class="btn" data-gfx="high">High</button>
+            <button class="btn" data-gfx="fast">Fast</button>
+          </div>
+          <div class="hint">Auto lowers sharpness and shadows when the device cannot keep 60 frames a second.</div>
+        </div>
         <div class="card">
           <div class="card-title"><span>Widgets</span></div>
           <button class="btn" id="btn-reset-widgets">Reset widget positions</button>

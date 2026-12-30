@@ -62,7 +62,7 @@ export const anyMilled = (i0 = 0, i1 = stock.end) => {
   return false;
 };
 
-const isRoundBlank = () => {
+export const isRoundBlank = () => {
   const def = CONFIG.materials.blankShapes[stock.shape];
   return !def?.sides && !def?.harmonics;
 };
@@ -186,6 +186,73 @@ export function removeAt(i, a, lo, hi) {
   writeRay(t, a, cutRay, m);
   t.rev++;
   pending.add(i);
+  return true;
+}
+
+/**
+ * removeAt(i, a, 0, hi) for every angle a of the milled slice i, in one pass: a drill
+ * on the axis takes the same from all of them. before() is called ahead of the first change.
+ */
+export function removeCore(i, hi, before) {
+  const to = toUnits(hi);
+  let t = milled[i];
+  let a = 0;
+  while (a < ANGLES && !(t.v[a * 2 + 1] && to > t.v[a * 2])) a++;   // the first range is the lowest
+  if (a === ANGLES || to <= 0) return false;
+  before?.();
+  if (t.frozen) t = milled[i] = { slots: t.slots, v: t.v.slice(), rev: t.rev, frozen: false, hash: 0 };
+  const { v, slots } = t;
+  for (; a < ANGLES; a++) {
+    if (!v[a * 2 + 1] || to <= v[a * 2]) continue;
+    let m = 0;
+    for (let k = 0; k < slots; k++) {
+      const at = (k * ANGLES + a) * 2;
+      const top = v[at + 1];
+      if (!top) break;
+      const low = Math.max(v[at], to);
+      if (top - low < MIN_RANGE) continue;
+      const put = (m++ * ANGLES + a) * 2;
+      v[put] = low;
+      v[put + 1] = top;
+    }
+    for (let k = m; k < slots; k++) {
+      const at = (k * ANGLES + a) * 2;
+      v[at] = v[at + 1] = 0;
+    }
+  }
+  t.rev++;
+  pending.add(i);
+  return true;
+}
+
+/**
+ * The same for a round slice of a round blank, which stays round: what makeTable,
+ * removeCore and commitSlice would come to, without going through every angle.
+ * Returns null when the slice has to be done angle by angle.
+ */
+export function removeCoreRound(i, hi, before) {
+  if (milled[i] || !isRoundBlank()) return null;
+  const to = toUnits(hi);
+  const n = limitRanges(ray, readRay(i, 0));
+  if (!n || to <= ray[0]) return false;
+  before?.();
+  let m = 0;
+  for (let k = 0; k < n; k++) {
+    const low = Math.max(ray[k * 2], to);
+    const top = ray[k * 2 + 1];
+    if (ray[k * 2] < to && top - low < MIN_RANGE) continue;
+    cutRay[m * 2] = low;
+    cutRay[m * 2 + 1] = top;
+    m++;
+  }
+  knurl[i] = thread[i] = threadIn[i] = 0;
+  for (let k = 0; k < GAP_SLOTS; k++) gapLo[k][i] = gapHi[k][i] = 0;
+  profileRadii[i] = m ? cutRay[m * 2 - 1] * RADIUS_STEP : 0;
+  innerRadii[i] = m ? cutRay[0] * RADIUS_STEP : 0;
+  for (let k = 1; k < m; k++) {
+    gapLo[k - 1][i] = cutRay[k * 2 - 1] * RADIUS_STEP;
+    gapHi[k - 1][i] = cutRay[k * 2] * RADIUS_STEP;
+  }
   return true;
 }
 

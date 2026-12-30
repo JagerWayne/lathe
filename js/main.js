@@ -25,6 +25,8 @@ import { updateScore, loadProjectText } from './ui/project.js';
 import { updateHud } from './ui/hud.js';
 import { updateWidgets } from './ui/widgets.js';
 import { renderPiP } from './ui/pip.js';
+import { quality, updateQuality } from './scene/quality.js';
+import { batchMachine } from './machine/batch.js';
 import { updateMeasure, measureAt } from './input/measure.js';
 import './input/handwheels.js';
 import './input/keyboard.js';
@@ -40,6 +42,7 @@ for (const [name, value] of Object.entries(CONFIG.appearance.theme)) {
 
 buildWorkpieceMesh();
 initPanels();
+batchMachine();
 
 const showHalt = events.halted;
 events.halted = () => {
@@ -53,7 +56,7 @@ window.latheSim = {
   profile, profileRadii, innerRadii, roughness, knurl, thread, gapLo, gapHi,
   get workpieceMesh() { return workpieceMesh; },
   markWorkpieceDirty, flushWorkpieceGeometry,
-  getCollision, readPose, backOff, currentScore, stlBuffer, projectText, loadProjectText, measureAt, executor, live, gearmath
+  getCollision, readPose, backOff, currentScore, quality, stlBuffer, projectText, loadProjectText, measureAt, executor, live, gearmath
 };
 
 const timer = typeof THREE.Timer === 'function' ? new THREE.Timer() : null;
@@ -65,11 +68,12 @@ function handleResize() {
   const h = window.innerHeight;
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, CONFIG.appearance.scene.maxPixelRatio));
+  renderer.setPixelRatio(quality.pixelRatio());
   renderer.setSize(w, h, false);
   refitOnResize();
 }
 window.addEventListener('resize', handleResize);
+quality.onChange = handleResize;
 window.addEventListener('orientationchange', () => setTimeout(handleResize, 120));
 
 function animate(now) {
@@ -89,6 +93,7 @@ function animate(now) {
   updateMachineTransforms(dt, executor.frame(dt));
 
   drawPreview(now);   // the picker's 3D view; drawn first, as the main view covers it
+  updateQuality(now, !splashActive);
 
   renderer.setScissorTest(false);
   renderer.setViewport(0, 0, window.innerWidth, window.innerHeight);
@@ -96,9 +101,12 @@ function animate(now) {
   renderer.render(scene, camera);
   if (!splashActive) renderPiP();
 
-  updateHud();
-  updateWidgets();
-  updateMilling();
+  // Readouts and widgets at half the frame rate: they cost more than they need to
+  if (frame % 2 === 0) {
+    updateHud();
+    updateWidgets();
+    updateMilling();
+  }
   updateSound();
   if (frame++ % 20 === 0) {
     updateScore();

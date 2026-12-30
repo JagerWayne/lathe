@@ -27,6 +27,7 @@ import { getMountedToolSpec } from './tools.js';
 import { setChiselTarget } from '../input/carve.js';
 
 const { spindle } = CONFIG.physics;
+const MILLED_PER_FRAME = 2;      // blocks of milled slices redrawn in one frame
 
 /** Spindle RPM ramp-up / ramp-down, sagging under load. */
 export function stepSpindle(dt) {
@@ -112,7 +113,7 @@ export function updateMachineTransforms(dt, program = false) {
   updateExtras(dt);
 
   if (!program) updateLoad(dt, updateCutting(dt));
-  flushWorkpieceGeometry();
+  flushWorkpieceGeometry(MILLED_PER_FRAME);
 
   coolantHose.userData.setMist(mounted && state.coolant && Math.abs(state.currentRPM) >= MIN_CUT_RPM);
 

@@ -77,13 +77,89 @@ function createGeometry(segments, cols) {
       quad(base + j, base + C + j, base + C + j + 1, base + j + 1, cap === 1);
     }
   }
-  geom.setIndex(index);
-  geom.userData = { segments, cols };
+  geom.setIndex(new THREE.BufferAttribute(new Uint32Array(index), 1).setUsage(THREE.DynamicDrawUsage));
+  geom.userData = { segments, cols, runs: [] };
   return geom;
 }
 
+/**
+ * Draws runs of identical segments (a cylinder or an even taper with one finish) as
+ * one band from the first ring to the last: the picture is the same, with a small
+ * part of the triangles. The vertices stay as they are; only the index changes.
+ */
+function writeIndex(mesh, i0, i1, round, smooth) {
+  const geom = mesh.geometry;
+  const { segments, cols, runs } = geom.userData;
+  const C = cols.length;
+  const spacing = getSliceSpacing();
+  const sideVerts = segments * 2 * C;
+  const same = (a, b) => Math.abs(a - b) < 2e-6;
+
+  const next = [];                               // side, first segment, last segment
+  for (let side = 0; side < 2; side++) {
+    const radius = side === 0 ? profileRadii : innerRadii;
+    const drop = (s) => radius[s + 1] - radius[s];
+    // The end rings share a smoothed normal with a neighbour at a slight angle
+    const bends = (s, o) => o >= i0 && o < i1 && !same(drop(s), drop(o)) &&
+      Math.cos(Math.atan(drop(s) / spacing) - Math.atan(drop(o) / spacing)) > CREASE_COS;
+    let open = -1;                               // position in `next` of a run that may grow
+    for (let n = 0; n < i1 - i0; n++) {
+      const s = i0 + n;
+      if (hasGaps(s) || hasGaps(s + 1) || isMilled(s) || isMilled(s + 1) || (radius[s] <= 0 && radius[s + 1] <= 0)) {
+        open = -1;
+        continue;
+      }
+      const plain = smooth && !bends(s, s - 1) && !bends(s, s + 1) && (round || same(drop(s), 0));
+      if (plain && open >= 0) {
+        const a = i0 + next[open + 1];
+        const code = knurl[a] || knurl[a + 1];
+        if (same(drop(s), drop(a)) && (knurl[s] || knurl[s + 1]) === code && thread[s] === thread[a] &&
+            thread[s + 1] === thread[a] && threadIn[s] === threadIn[a] && threadIn[s + 1] === threadIn[a] &&
+            Math.abs(roughness[s + 1] - roughness[a]) < 0.005 && Math.abs(roughness[a + 1] - roughness[a]) < 0.005 &&
+            Math.abs(heat[s + 1] - heat[a]) < 0.005 && Math.abs(heat[a + 1] - heat[a]) < 0.005) {
+          next[open + 2] = n;
+          continue;
+        }
+      }
+      next.push(side, n, n);
+      open = plain ? next.length - 3 : -1;
+    }
+  }
+
+  let from = 0;
+  while (from < next.length && from < runs.length && next[from] === runs[from]) from++;
+  if (from === next.length && from === runs.length) return;
+  from -= from % 3;
+  geom.userData.runs = next;
+
+  const attr = geom.index;
+  const index = attr.array;
+  const band = (C - 1) * 6;
+  let at = (from / 3) * band;
+  const start = Math.min(at, geom.userData.indexPending ?? at);
+  const quad = (a, b, c, d, flip) => {
+    if (flip) { index[at++] = a; index[at++] = b; index[at++] = d; index[at++] = b; index[at++] = c; index[at++] = d; }
+    else { index[at++] = a; index[at++] = d; index[at++] = b; index[at++] = b; index[at++] = d; index[at++] = c; }
+  };
+  for (let k = from; k < next.length; k += 3) {
+    const side = next[k];
+    const lo = side * sideVerts + next[k + 1] * 2 * C;
+    const hi = side * sideVerts + (next[k + 2] * 2 + 1) * C;
+    for (let j = 0; j < C - 1; j++) quad(lo + j, hi + j, hi + j + 1, lo + j + 1, side === 1);
+  }
+  for (let cap = 0; cap < 2; cap++) {
+    const base = 2 * sideVerts + cap * 2 * C;
+    for (let j = 0; j < C - 1; j++) quad(base + j, base + C + j, base + C + j + 1, base + j + 1, cap === 1);
+  }
+  geom.setDrawRange(0, at);
+  geom.userData.indexPending = start;
+  attr.clearUpdateRanges();
+  attr.addUpdateRange(start, at - start);
+  attr.needsUpdate = true;
+}
+
 /** Writes slices i0..i1 of the profile into the mesh (spare segments collapse). */
-function writeGeometry(mesh, i0, i1, from = i0, to = i1) {
+function writeGeometry(mesh, i0, i1, from = i0, to = i1, budget) {
   const geom = mesh.geometry;
   const { segments, cols } = geom.userData;
   const C = cols.length;
@@ -185,8 +261,9 @@ function writeGeometry(mesh, i0, i1, from = i0, to = i1) {
   }
 
   upload(mesh, first, last);
+  writeIndex(mesh, i0, i1, round, !CONFIG.materials.blankShapes[stock.shape]?.harmonics);
   writeGaps(mesh, i0, i1, atLimit, round);
-  writeMilled(mesh, i0, i1, from, to, makeMesh);
+  writeMilled(mesh, i0, i1, from, to, makeMesh, budget);
 }
 
 /** Sends the GPU only the segments written since the mesh was last drawn. */
@@ -368,7 +445,7 @@ function makeMesh(geom) {
   m.castShadow = true;
   m.receiveShadow = true;
   m.frustumCulled = false;
-  m.onAfterRender = () => { m.geometry.userData.pending = null; };
+  m.onAfterRender = () => { m.geometry.userData.pending = m.geometry.userData.indexPending = null; };
   return m;
 }
 
@@ -397,9 +474,9 @@ export function buildWorkpieceMesh() {
   rebuildWorkpieceMesh();
 }
 
-export function syncWorkpieceGeometry(from = 0, to = stock.end) {
+export function syncWorkpieceGeometry(from = 0, to = stock.end, budget) {
   commitSlices();
-  writeGeometry(workpieceMesh, 0, stock.end, from, to);
+  writeGeometry(workpieceMesh, 0, stock.end, from, to, budget);
   setStockMaterial(state.material);
   updateChuckJaws();
   dirty = null;
@@ -411,8 +488,12 @@ export function markWorkpieceDirty(i0, i1 = i0) {
   dirty = dirty ? [Math.min(dirty[0], i0), Math.max(dirty[1], i1)] : [i0, i1];
 }
 
-export function flushWorkpieceGeometry() {
-  if (dirty) syncWorkpieceGeometry(...dirty);
+/** `budget`: milled blocks to rebuild now; the others follow on later calls. */
+export function flushWorkpieceGeometry(budget) {
+  if (dirty) syncWorkpieceGeometry(...dirty, budget);
+  else if (workpieceMesh.userData.queue?.size) {
+    writeMilled(workpieceMesh, 0, stock.end, stock.end, stock.end, makeMesh, budget);
+  }
 }
 
 export function setStockMaterial(id) {

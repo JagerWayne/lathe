@@ -22,7 +22,7 @@ try {
   throw err;
 }
 
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, look.scene.maxPixelRatio));
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, view.graphics.levels[0].pixelRatio));
 renderer.setSize(window.innerWidth, window.innerHeight, false);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -67,7 +67,7 @@ pmrem.dispose();
 const hemiLight = new THREE.HemisphereLight(lights.hemisphere.sky, lights.hemisphere.ground, lights.hemisphere.intensity);
 scene.add(hemiLight);
 
-const keyLight = new THREE.DirectionalLight(lights.key.color, lights.key.intensity);
+export const keyLight = new THREE.DirectionalLight(lights.key.color, lights.key.intensity);
 keyLight.position.fromArray(lights.key.position);
 keyLight.castShadow = true;
 keyLight.shadow.mapSize.set(lights.key.shadowMapSize, lights.key.shadowMapSize);

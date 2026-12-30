@@ -7,7 +7,7 @@ import { MIN_CUT_RPM, SLICES } from '../constants.js';
 import { state, stock } from '../state.js';
 import {
   profileRadii, roughness, milled, ANGLES, ANGLE_STEP_DEG, partAngleFacingTool, removeAt, hasMaterial,
-  radiusAt, solidIntervals, commitSlices, dropLooseRings, getSliceSpacing
+  radiusAt, solidIntervals, removeCore, removeCoreRound, isRoundBlank, commitSlices, dropLooseRings, getSliceSpacing
 } from '../workpiece/profile.js';
 import { markWorkpieceDirty } from '../workpiece/mesh.js';
 import { chuckEnvelope } from '../machine/spindle.js';
@@ -143,11 +143,16 @@ export function cutterTouches(shape, x, h, theta, tol) {
   return footprint(small, xt, xt, (i, xi) => {
     const s = section(small, i, xi, xt, xt, ht);
     if (!s) return false;
-    if (theta === null) {
-      const solid = solidIntervals(i);
-      return rays(small, i, s, 0, (a, lo, hi) => solid.some(([p, q]) => lo < q - 1e-4 && hi > p + 1e-4));
-    }
-    return rays(small, i, s, theta, (a, lo, hi) => hasMaterial(i, a, lo, hi));
+    // On the axis of a round slice every angle is alike, so the first one answers
+    const once = small.kind === 'axial' && s.e < 1e-9 && !milled[i] && isRoundBlank();
+    let solid;
+    const inside = theta === null
+      ? (a, lo, hi) => solid.some(([p, q]) => lo < q - 1e-4 && hi > p + 1e-4)
+      : (a, lo, hi) => hasMaterial(i, a, lo, hi);
+    if (theta === null) solid = solidIntervals(i);
+    let touch = false;
+    rays(small, i, s, theta ?? 0, (a, lo, hi) => (touch = inside(a, lo, hi)) || once);
+    return touch;
   });
 }
 
@@ -162,6 +167,7 @@ let travelled = 0;
 let edited = false;
 /** Power of the cut since load.js last read it (W), and the material removed. */
 export const cut = { watts: 0 };
+const cored = new Set();            // round slices drilled in this step
 
 export function resetMill() {
   epoch++;
@@ -193,7 +199,18 @@ function cutSegment(shape, x0, x1, h, theta, out) {
     if (!s || done(i, shape, theta, s)) return false;
     const before = radiusAt(i, theta);
     let hit = false;
-    rays(shape, i, s, theta, (a, lo, hi) => {
+    // A drill on the axis takes the same at every angle: one pass instead of a ray each
+    let core = null;
+    if (shape.kind === 'axial' && s.e < 1e-9) {
+      const before = edited ? null : () => {
+        beginEdit();
+        edited = true;
+      };
+      core = milled[i] ? removeCore(i, s.v, before) : removeCoreRound(i, s.v, before);
+      if (core && !milled[i]) cored.add(i);
+    }
+    if (core !== null) hit = core;
+    else rays(shape, i, s, theta, (a, lo, hi) => {
       if (!edited) {
         if (!hasMaterial(i, a, lo, hi)) return false;
         beginEdit();                                // one undo step per continuous cut
@@ -249,6 +266,7 @@ export function millStep(a, b, dt) {
   const n = Math.min(600, Math.max(1, Math.ceil(path / SUB)));
   const out = { lo: Infinity, hi: -Infinity, depth: 0, i: -1, r: 0 };
   edited = false;
+  cored.clear();
   for (let k = 0; k < n; k++) {
     const x0 = a.x + (dx * k) / n;
     const x1 = a.x + (dx * (k + 1)) / n;
@@ -267,7 +285,7 @@ export function millStep(a, b, dt) {
   const feed = dt > 0 ? (travel * 600) / dt : 0;               // mm/min
   const toothFeed = feed / Math.max(1, state.live.rpm * CONFIG.tools.liveTools.teeth);
   const rough = Math.min(1, 0.2 + toothFeed * 2);
-  for (let i = out.lo; i <= out.hi; i++) if (milled[i]) roughness[i] = rough;
+  for (let i = out.lo; i <= out.hi; i++) if (milled[i] || cored.has(i)) roughness[i] = rough;
   dirty = [Math.min(dirty[0], out.lo), Math.max(dirty[1], out.hi)];
   commitSlices();
   touched = [Math.min(touched[0], out.lo), Math.max(touched[1], out.hi)];

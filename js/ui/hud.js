@@ -11,6 +11,7 @@ const dia = $('hud-dia');
 const fill = $('load-fill');
 const val = $('load-val');
 const flag = $('load-flag');
+const meter = $('load-meter');
 
 export function updateHud() {
   set(rpm, `${Math.round(Math.abs(state.currentRPM))}${state.direction < 0 && state.currentRPM !== 0 ? 'R' : ''}`);
@@ -19,10 +20,12 @@ export function updateHud() {
   set(dia, `${(i >= 0 ? profileRadii[i] * 20 : stock.dia * 10).toFixed(1)}mm`);
 
   const load = Math.round(state.load);
-  fill.style.width = `${Math.min(100, load)}%`;
-  fill.className = load >= CONFIG.physics.load.stallPercent ? 'over' : load >= CONFIG.physics.load.sagStartPercent ? 'warn' : '';
+  const width = `${Math.min(100, load)}%`;
+  if (fill.style.width !== width) fill.style.width = width;
+  const level = load >= CONFIG.physics.load.stallPercent ? 'over' : load >= CONFIG.physics.load.sagStartPercent ? 'warn' : '';
+  if (fill.className !== level) fill.className = level;
   set(val, `${load}%`);
-  $('load-meter').setAttribute('aria-valuenow', Math.min(100, load));
+  if (meter.getAttribute('aria-valuenow') !== String(Math.min(100, load))) meter.setAttribute('aria-valuenow', Math.min(100, load));
   set(flag, state.chatter > CONFIG.physics.chatter.threshold ? 'CHATTER' : state.sparking ? 'SPARKS' : '');
   updateDro();
 }

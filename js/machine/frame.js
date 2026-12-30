@@ -61,6 +61,7 @@ export const bedLeadscrew = addMesh(
   matSteel,
   2, 4.4, 8.6, 0, 0, Math.PI / 2
 );
+bedLeadscrew.userData.fixed = false;
 // Leadscrew bearing blocks
 addMesh(bedGroup, new THREE.BoxGeometry(1.4, 1.0, 1.6), matAnodized, -18.5, 4.4, 8.6);
 addMesh(bedGroup, new THREE.BoxGeometry(1.4, 1.0, 1.6), matAnodized, 23.0, 4.4, 8.6);

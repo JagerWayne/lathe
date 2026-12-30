@@ -24,6 +24,7 @@ addMesh(carriageGroup, new THREE.BoxGeometry(size.saddleWidth, 0.55, 3.6), matRe
 addMesh(carriageGroup, new THREE.BoxGeometry(4.4, 0.95, 5.25), matBlack, 0, 8.775, 10.175);
 // Orientation is baked into the geometry so rotation.z spins about the shaft.
 export const crossLeadscrew = addMesh(carriageGroup, new THREE.CylinderGeometry(0.32, 0.32, 7.1, roundSegments(10)).rotateX(Math.PI / 2), matSteel, 0, CROSS_Y, 10.35);
+crossLeadscrew.userData.fixed = false;
 export const crossWheel = new THREE.Group();
 crossWheel.position.set(0, CROSS_Y, 14.0);
 carriageGroup.add(crossWheel);
@@ -43,6 +44,7 @@ const postGroup = new THREE.Group();
 crossSlideGroup.add(postGroup);
 
 const crossPlate = addMesh(postGroup, new THREE.BoxGeometry(size.crossSlideWidth, 1.5, 4.4), matAnodized, 0, 10.0, 3.6);
+crossPlate.userData.fixed = false;
 export const compound = hardware.createCompoundRest();
 crossSlideGroup.add(compound);
 
@@ -104,6 +106,7 @@ export function rebuildMountedToolVisual() {
   if (spec.extension) {
     const { x, width, z0, z1 } = spec.extension;
     extension = addMesh(mountedToolGroup, new THREE.BoxGeometry(width, 0.7, z1 - z0), matDarkSteel, x, -0.45, (z0 + z1) / 2);
+    extension.userData.fixed = false;
   }
   applySwivel();
 }

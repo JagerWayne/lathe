@@ -13,16 +13,22 @@ import {
 } from './profile.js';
 
 const BLOCK = 16;
-const step = Math.max(1, Math.round(ANGLES / CONFIG.machine.mesh.displayAngles));
-const STEP = ANGLES % step ? 1 : step;
-const COLS = ANGLES / STEP;
 const RANGES = 4;
-const cos = new Float64Array(COLS + 1);
-const sin = new Float64Array(COLS + 1);
-for (let j = 0; j <= COLS; j++) {
-  cos[j] = Math.cos((j / COLS) * Math.PI * 2);
-  sin[j] = Math.sin((j / COLS) * Math.PI * 2);
+let STEP = 1;                                       // part angles per display column
+let COLS = ANGLES;
+const cos = new Float64Array(ANGLES + 1);
+const sin = new Float64Array(ANGLES + 1);
+/** Angles a milled slice is drawn with (the cut itself always keeps all of them). */
+export function setMilledDetail(displayAngles) {
+  const step = Math.max(1, Math.round(ANGLES / displayAngles));
+  STEP = ANGLES % step ? 1 : step;
+  COLS = ANGLES / STEP;
+  for (let j = 0; j <= COLS; j++) {
+    cos[j] = Math.cos((j / COLS) * Math.PI * 2);
+    sin[j] = Math.sin((j / COLS) * Math.PI * 2);
+  }
 }
+setMilledDetail(CONFIG.machine.mesh.displayAngles);
 
 // ---- Output buffers (scratch, grown as needed) ------------------------------------
 let cap = 0;
@@ -252,7 +258,7 @@ function buildBlock(b, i0, i1) {
   }
   if (to < i1) stations.push(to + 1);
   const xs = stations.map((i) => i * spacing);
-  const rays = stations.map((i, n) => readRays(i, STEP, (rayPool[n] ??= new Float64Array(COLS * RAY_STRIDE))));
+  const rays = stations.map((i, n) => readRays(i, STEP, (rayPool[n] ??= new Float64Array(ANGLES * RAY_STRIDE))));
   computeNormals(xs, rays);
   const segs = stations.length - 1;
 
@@ -291,13 +297,13 @@ function buildBlock(b, i0, i1) {
       }
     }
   }
-  if (from === i0 && milled[i0]) endFace(i0 * spacing, readRays(i0, STEP, (rayPool.end ??= new Float64Array(COLS * RAY_STRIDE))), i0, -1);
-  if (to === i1 && milled[i1]) endFace(i1 * spacing, readRays(i1, STEP, (rayPool.end ??= new Float64Array(COLS * RAY_STRIDE))), i1, 1);
+  if (from === i0 && milled[i0]) endFace(i0 * spacing, readRays(i0, STEP, (rayPool.end ??= new Float64Array(ANGLES * RAY_STRIDE))), i0, -1);
+  if (to === i1 && milled[i1]) endFace(i1 * spacing, readRays(i1, STEP, (rayPool.end ??= new Float64Array(ANGLES * RAY_STRIDE))), i1, 1);
 }
 
 /** Everything the look of a block depends on, to skip blocks that did not change. */
 function signature(b, i0, i1) {
-  const sig = [i0, i1, getSliceSpacing(), stock.shape];
+  const sig = [i0, i1, getSliceSpacing(), stock.shape, STEP];
   for (let i = Math.max(i0, b * BLOCK - 1); i <= Math.min(i1, (b + 1) * BLOCK + 1); i++) {
     const t = milled[i];
     sig.push(t, t ? t.rev : profileRadii[i], innerRadii[i], Math.round(roughness[i] * 50), Math.round(heat[i] * 50));
@@ -333,7 +339,8 @@ function store(geom) {
   geom.index.addUpdateRange(0, indices);
   geom.index.needsUpdate = true;
   geom.setDrawRange(0, indices);
-  geom.boundingSphere = null;                       // picking recomputes it
+  // A generous sphere for sorting and picking; computing the exact one costs more than it saves
+  (geom.boundingSphere ??= new THREE.Sphere()).set(new THREE.Vector3(stock.len / 2, 0, 0), Math.hypot(stock.len / 2 + 1, stock.dia));
 }
 
 function remove(mesh, blocks, b) {
@@ -350,7 +357,7 @@ function remove(mesh, blocks, b) {
  * Brings the milled children of `mesh` (stock slices i0..i1) up to date after slices
  * from..to changed. makeMesh(geometry) wraps a geometry like the other stock meshes.
  */
-export function writeMilled(mesh, i0, i1, from, to, makeMesh) {
+export function writeMilled(mesh, i0, i1, from, to, makeMesh, budget = Infinity) {
   const blocks = (mesh.userData.milled ??= new Map());
   const first = Math.floor(i0 / BLOCK);
   const final = Math.floor(Math.max(i0, i1 - 1) / BLOCK);
@@ -358,8 +365,14 @@ export function writeMilled(mesh, i0, i1, from, to, makeMesh) {
   const lo = Math.max(first, Math.floor((from - 2) / BLOCK));
   const hi = Math.min(final, Math.floor((to + 2) / BLOCK));
   // The end moves when the stock is faced or parted off
-  const todo = new Set([final]);
+  // Rebuilding is the dearest part of milling: blocks already on screen may wait a
+  // frame or two for their turn, so that one cut does not stall a frame
+  const queue = (mesh.userData.queue ??= new Set());
+  const todo = new Set([...queue].filter((b) => b >= first && b <= final));   // longest waiting first
+  todo.add(final);
   for (let b = lo; b <= hi; b++) todo.add(b);
+  queue.clear();
+  let left = budget;
   for (const b of todo) {
     if (!anyMilled(Math.max(i0, b * BLOCK), Math.min(i1, (b + 1) * BLOCK))) {
       remove(mesh, blocks, b);
@@ -368,6 +381,11 @@ export function writeMilled(mesh, i0, i1, from, to, makeMesh) {
     const sig = signature(b, i0, i1);
     let block = blocks.get(b);
     if (block && block.sig.length === sig.length && sig.every((v, k) => v === block.sig[k])) continue;
+    if (block && left <= 0) {
+      queue.add(b);
+      continue;
+    }
+    left--;
     buildBlock(b, i0, i1);
     if (!block) blocks.set(b, block = { child: null });
     block.sig = sig;

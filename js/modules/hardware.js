@@ -34,16 +34,19 @@ export function makeProfile(outline, extra = {}) {
     xMin,
     xMax,
     ...extra,
+    // Called for every slice under the tool at every collision check: no allocations
     edgeOffset(dx) {
       let best = internal ? -Infinity : Infinity;
       if (dx < xMin - 1e-9 || dx > xMax + 1e-9) return best;
       const x = Math.min(xMax, Math.max(xMin, dx));
-      for (let i = 0; i < outline.length; i++) {
-        const [ax, az] = outline[i];
-        const [bx, bz] = outline[(i + 1) % outline.length];
-        if (x < Math.min(ax, bx) - 1e-9 || x > Math.max(ax, bx) + 1e-9) continue;
-        const zs = Math.abs(bx - ax) < 1e-9 ? [az, bz] : [az + (bz - az) * ((x - ax) / (bx - ax))];
-        for (const z of zs) best = internal ? Math.max(best, z) : Math.min(best, z);
+      for (let i = 0, n = outline.length; i < n; i++) {
+        const a = outline[i], b = outline[i + 1 === n ? 0 : i + 1];
+        const ax = a[0], bx = b[0];
+        if ((x < ax - 1e-9 && x < bx - 1e-9) || (x > ax + 1e-9 && x > bx + 1e-9)) continue;
+        const upright = Math.abs(bx - ax) < 1e-9;
+        const z = upright ? a[1] : a[1] + (b[1] - a[1]) * ((x - ax) / (bx - ax));
+        if (internal ? z > best : z < best) best = z;
+        if (upright && (internal ? b[1] > best : b[1] < best)) best = b[1];
       }
       return best;
     }

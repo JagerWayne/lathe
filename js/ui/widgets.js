@@ -281,6 +281,9 @@ function svg(parent, tag, attrs, text) {
  * A flat graduated drum, like a feed thimble seen from the front. The scale
  * follows the finger under a fixed index line; a long mark every 5 steps.
  */
+const scales = new WeakMap();                  // node -> {key, ticks, at}
+const SPARE = 25;                              // ticks drawn beyond the ends, to slide over
+
 function drawScale(node, vertical, value, step) {
   const w = node.clientWidth;
   const h = node.clientHeight;
@@ -290,29 +293,39 @@ function drawScale(node, vertical, value, step) {
   const length = vertical ? h : w;
   const pitch = cfg.tickPx;
   const at = value / step;
-  const decimals = (String(step).split('.')[1] ?? '').length;
   const reach = Math.ceil(length / 2 / pitch) + 2;
   const base = Math.round(vertical ? w * 0.16 : 2);
-  const minor = Math.round(vertical ? w * 0.12 : h * 0.12);
   const long = Math.round(vertical ? w * 0.23 : h * 0.23);
-  node.setAttribute('viewBox', `0 0 ${w} ${h}`);
-  node.textContent = '';
-  svg(node, 'line', vertical ? { x1: base, y1: 0, x2: base, y2: h } : { x1: 0, y1: base, x2: w, y2: base });
-  for (let n = Math.round(at) - reach; n <= Math.round(at) + reach; n++) {
-    const size = n % 5 === 0 ? long : minor;
-    // Swiping up or right raises the value, so higher marks come from below or the left
-    const p = length / 2 + (vertical ? n - at : at - n) * pitch;
-    svg(node, 'line', vertical ? { x1: base, y1: p, x2: base + size, y2: p } : { x1: p, y1: base, x2: p, y2: base + size });
-    if (n % 10 === 0) {
-      const label = String(Number((n * step).toFixed(decimals)));
-      const x = vertical ? base + long + 10 : p;
-      const y = vertical ? p : base + long + 11;
-      svg(node, 'text', vertical ? { x, y, transform: `rotate(-90 ${x} ${y})` } : { x, y }, label);
+  const size = `${w},${h},${step}`;
+  let scale = scales.get(node);
+  // The ticks are built once around a value and then slid as one group
+  if (!scale || scale.key !== size || Math.abs(at - scale.at) > SPARE - 1) {
+    const decimals = (String(step).split('.')[1] ?? '').length;
+    const minor = Math.round(vertical ? w * 0.12 : h * 0.12);
+    node.setAttribute('viewBox', `0 0 ${w} ${h}`);
+    node.textContent = '';
+    svg(node, 'line', vertical ? { x1: base, y1: 0, x2: base, y2: h } : { x1: 0, y1: base, x2: w, y2: base });
+    const ticks = svg(node, 'g', {});
+    const mid = Math.round(at);
+    for (let n = mid - reach - SPARE; n <= mid + reach + SPARE; n++) {
+      const tick = n % 5 === 0 ? long : minor;
+      // Swiping up or right raises the value, so higher marks come from below or the left
+      const p = length / 2 + (vertical ? n - mid : mid - n) * pitch;
+      svg(ticks, 'line', vertical ? { x1: base, y1: p, x2: base + tick, y2: p } : { x1: p, y1: base, x2: p, y2: base + tick });
+      if (n % 10 === 0) {
+        const label = String(Number((n * step).toFixed(decimals)));
+        const x = vertical ? base + long + 10 : p;
+        const y = vertical ? p : base + long + 11;
+        svg(ticks, 'text', vertical ? { x, y, transform: `rotate(-90 ${x} ${y})` } : { x, y }, label);
+      }
     }
+    svg(node, 'line', vertical
+      ? { x1: 0, y1: h / 2, x2: base + long, y2: h / 2 }
+      : { x1: w / 2, y1: 0, x2: w / 2, y2: base + long });
+    scales.set(node, scale = { key: size, ticks, at: mid });
   }
-  svg(node, 'line', vertical
-    ? { x1: 0, y1: h / 2, x2: base + long, y2: h / 2 }
-    : { x1: w / 2, y1: 0, x2: w / 2, y2: base + long });
+  const move = (vertical ? scale.at - at : at - scale.at) * pitch;
+  scale.ticks.setAttribute('transform', vertical ? `translate(0 ${move})` : `translate(${move} 0)`);
 }
 
 /**
