@@ -5,7 +5,8 @@ import { whatsNewFor } from '../modules/prefs.js';
 import { started } from './splash.js';
 
 const cfg = CONFIG.ui.whatsNew;
-const VERSION_KEY = 'lathe-version-seen';
+// Builds before 0.28 could write the next version under the old key while still running old code
+const VERSION_KEY = 'lathe-note-seen';
 const current = String(CONFIG.version.version);
 
 // Read now, before the welcome screen can mark the tips as seen
@@ -13,7 +14,8 @@ let previous = null;
 let tipsSeen = false;
 try {
   previous = localStorage.getItem(VERSION_KEY);
-  tipsSeen = localStorage.getItem(CONFIG.ui.help.seenKey) === '1';
+  tipsSeen = localStorage.getItem(CONFIG.ui.help.seenKey) === '1'
+    || localStorage.getItem('lathe-version-seen') !== null;
 } catch { /* storage blocked: nothing is shown */ }
 const firstVisit = previous === null && !tipsSeen;
 try { localStorage.setItem(VERSION_KEY, current); } catch { /* not kept: may show again */ }

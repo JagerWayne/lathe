@@ -34,8 +34,9 @@ self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET') return;
   const url = new URL(e.request.url);
   if (url.origin !== self.location.origin) return;
-  // The version is always asked for on the network, so a new release is noticed at once
-  if (url.pathname.endsWith('/config/version.json')) {
+  // Only the update check (?latest) goes to the network: the app's own settings come from this
+  // build's cache, so it never shows the next release's number over old code
+  if (url.pathname.endsWith('/config/version.json') && url.searchParams.has('latest')) {
     e.respondWith(fetch(e.request).catch(() => caches.match(e.request, { ignoreSearch: true })));
     return;
   }

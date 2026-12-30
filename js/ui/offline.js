@@ -12,7 +12,7 @@ const hadWorker = !!navigator.serviceWorker?.controller;
 navigator.serviceWorker?.addEventListener('controllerchange', () => { if (hadWorker) location.reload(); });
 
 if ('serviceWorker' in navigator) {
-  fetch('config/version.json', { cache: 'no-store' })
+  fetch('config/version.json?latest', { cache: 'no-store' })
     .then((r) => r.json())
     .then((v) => navigator.serviceWorker.register(`sw.js?v=${v.version}`))
     .then((reg) => {
