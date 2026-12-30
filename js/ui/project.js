@@ -10,6 +10,7 @@ import { retractClear } from '../sim/collision.js';
 import { updateBlankPreview } from '../scene/preview.js';
 import { resetStock, setMaterial, setChuckType } from './panels.js';
 import { notify } from './toast.js';
+import { confirmCutAway } from './ask.js';
 import { lock } from '../sim/machine-control.js';
 import { CONFIG } from '../config.js';
 
@@ -17,8 +18,8 @@ const $ = (id) => document.getElementById(id);
 const select = $('sel-blueprint');
 blueprints.forEach((bp, i) => select.appendChild(new Option(bp.name, i)));
 
-$('btn-bp-start').addEventListener('click', () => {
-  if (lock.blocked()) return;
+$('btn-bp-start').addEventListener('click', async () => {
+  if (lock.blocked() || !(await confirmCutAway())) return;
   const bp = blueprints[Number(select.value)];
   setMaterial(bp.material);
   startBlueprint(Number(select.value));
@@ -105,6 +106,7 @@ $('file-input').addEventListener('change', async (e) => {
   e.target.value = '';
   if (!file) return;
   if (file.size > PROJECT_MAX_CHARS) return notify('That file is too large');
-  loadProjectText(await file.text());
+  const text = await file.text();
+  if (await confirmCutAway()) loadProjectText(text);
 });
 

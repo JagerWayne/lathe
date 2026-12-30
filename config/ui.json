@@ -30,6 +30,10 @@
     "distanceFactor": 1.05
   },
   "askAboutCutPart": true,
+  "partSave": {
+    "_about": "The cut part is saved on this device after a change, at most once per delayMs while cutting goes on.",
+    "delayMs": 2000
+  },
   "stlName": {
     "_about": "Naming of saved STL files. A running G-code program suggests its title comment; otherwise the last name used.",
     "partDefault": "lathe-part",

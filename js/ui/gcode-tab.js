@@ -8,7 +8,15 @@ import { createView } from './gcode-view.js';
 import { createSettings } from './gcode-settings.js';
 import { addProgramWidgets } from './gcode-widgets.js';
 import { typing } from '../input/keyboard.js';
-import { GCODE, sampleText, loadAutosave, autosave, saveProgramFile, renumber } from '../project/program-files.js';
+import {
+  GCODE, sampleText, loadAutosave, autosave, saveProgramFile, renumber, loadPrevious, keepPrevious, dropPrevious
+} from '../project/program-files.js';
+import { isOwnProgram } from '../project/keep.js';
+import { confirmCutAway } from './ask.js';
+
+const NEW_PROGRAM = '%\nO0001\nG21 G99\n\nM30\n%';
+const own = (text) => isOwnProgram(text, [...GCODE.samples.map(sampleText), NEW_PROGRAM]);
+const showBack = () => { $('gc-back').hidden = !loadPrevious(); };
 
 const $ = (id) => document.getElementById(id);
 const panel = $('tab-gcode');
@@ -74,8 +82,21 @@ options.addEventListener('change', () => {
   const sample = GCODE.samples.find((s) => s.id === options.value);
   options.value = '';
   // A sample is a new job: it gets a new blank, whatever was done to the old one
-  if (sample) open(sampleText(sample), `${sample.name}: new blank mounted`, true);
+  if (sample) replaceProgram(sampleText(sample), `${sample.name}: new blank mounted`, true);
 });
+
+/**
+ * Puts another program in the editor. The user's own program is kept first, so a sample does not
+ * replace it. A sample also gets a new blank, once the user agrees when a part was cut.
+ */
+async function replaceProgram(text, message, freshBlank = false) {
+  if (isBusy()) return notify('Press Reset first');
+  if (freshBlank && !(await confirmCutAway())) return;
+  if (isBusy()) return notify('Press Reset first');
+  if (own(editor.text) && !keepPrevious(editor.text)) return notify('Could not keep your program, so it was not replaced');
+  showBack();
+  open(text, message, freshBlank);
+}
 
 function open(text, message, freshBlank = false) {
   if (isBusy()) return notify('Press Reset first');
@@ -92,10 +113,19 @@ fileInput.addEventListener('change', async () => {
   fileInput.value = '';
   if (!file) return;
   if (file.size > (GCODE.maxSourceBytes ?? 200000)) return notify('That file is too large');
-  open(await file.text(), `Opened ${file.name}`);
+  replaceProgram(await file.text(), `Opened ${file.name}`);
+});
+$('gc-back').addEventListener('click', () => {
+  const previous = loadPrevious();
+  if (!previous) return showBack();
+  if (isBusy()) return notify('Press Reset first');
+  // The program on screen is kept in its place only if the user wrote it
+  if (own(editor.text)) { if (!keepPrevious(editor.text)) return notify('Could not keep your program'); } else dropPrevious();
+  showBack();
+  open(previous, 'Your program is back');
 });
 $('gc-save').addEventListener('click', () => saveProgramFile(editor.text));
-$('gc-new').addEventListener('click', () => open('%\nO0001\nG21 G99\n\nM30\n%', 'New program. Undo brings the old one back.'));
+$('gc-new').addEventListener('click', () => replaceProgram(NEW_PROGRAM, 'New program. Get back my program brings the old one back.'));
 $('gc-renum').addEventListener('click', () => open(renumber(editor.text), 'Blocks renumbered'));
 $('gc-undo').addEventListener('click', () => editor.undo());
 $('gc-redo').addEventListener('click', () => editor.redo());
@@ -167,7 +197,7 @@ for (const node of panel.querySelectorAll('[data-view]')) node.addEventListener(
 
 // ---- Run controls -------------------------------------------------------------
 
-function cycleStart(line) {
+async function cycleStart(line) {
   const { state } = exec.status();
   if (state === 'running') return;
   if (state !== 'hold') {
@@ -179,6 +209,9 @@ function cycleStart(line) {
       path = exec.getPath();
     }
   }
+  // A cut bar that the program replaces with a new blank: ask first
+  if (exec.freshBlankPending() && !(await confirmCutAway())) return;
+  if (exec.status().state === 'running') return;
   // The machine comes into view first: the run starts from the screen the user will watch
   if (line === undefined) exec.start();
   else exec.runToLine(line);
@@ -361,6 +394,7 @@ panel.addEventListener('keydown', (e) => {
 });
 
 editor.replace(loadAutosave() ?? (GCODE.samples[0] ? sampleText(GCODE.samples[0]) : ''));
+showBack();
 show('edit');
 sizeButton();
 addProgramWidgets(exec, { active, readout: programReadout });

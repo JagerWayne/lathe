@@ -3,6 +3,7 @@ import { CONFIG } from './config.js';
 import { state } from './state.js';
 import { createLatheAudio } from './modules/audio.js';
 import { materialDef } from './kit.js';
+import { keepSetting } from './project/keep.js';
 
 export const audio = createLatheAudio(CONFIG.audio);
 audio.setMuted(state.muted);
@@ -14,6 +15,7 @@ function showMute() {
 }
 button.addEventListener('click', () => {
   state.muted = !state.muted;
+  keepSetting('muted', state.muted);
   audio.setMuted(state.muted);
   showMute();
 });

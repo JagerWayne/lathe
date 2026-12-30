@@ -25,6 +25,8 @@ import { materialDef, isWood, isMetal } from '../kit.js';
 import { setChiselTarget, pipFrame } from '../input/carve.js';
 import { getDroPosition, syncSlidersToState, refreshDroLabels } from './dro.js';
 import { notify } from './toast.js';
+import { confirmCutAway } from './ask.js';
+import { keepSetting } from '../project/keep.js';
 import { lock } from '../sim/machine-control.js';
 import { setDivide, applyCLock } from '../sim/live.js';
 
@@ -152,6 +154,8 @@ function speedHint() {
 
 export function setMaterial(id) {
   state.material = materialDef(id).id;
+  keepSetting('material', state.material);
+  events.partChanged();
   $('sel-material').value = state.material;
   setStockMaterial(state.material);
   speedHint();
@@ -195,6 +199,7 @@ export function setChuckType(type) {
   buildChuckChips();
   retractClear();   // the new holder may reach where the tool is parked
   if (state.carvingMode === 'manual') setChiselTarget(state.manualWorldX, state.manualWorldZ);
+  events.partChanged();
   return true;
 }
 
@@ -256,7 +261,10 @@ on('rng-stock-len', () => {
   $('val-stock-len').textContent = `${state.stockLen.toFixed(1)} cm`;
   pendingChanged();
 }, 'input');
-on('btn-reset-stock', resetStock);
+on('btn-reset-stock', async () => {
+  if (lock.blocked() || !(await confirmCutAway())) return;
+  resetStock();
+});
 
 /** Mounts a fresh blank of the given size (cm) and keeps the sliders in step. */
 export function mountBlank(dia, len, material) {
@@ -590,12 +598,13 @@ function applyWorkLight() {
   toggle('btn-light-toggle2', state.workLightOn, `Work LED: ${state.workLightOn ? 'ON' : 'OFF'}`);
 }
 for (const id of ['btn-light', 'btn-light-toggle2']) {
-  on(id, () => { state.workLightOn = !state.workLightOn; applyWorkLight(); });
+  on(id, () => { state.workLightOn = !state.workLightOn; keepSetting('workLight', state.workLightOn); applyWorkLight(); });
 }
 
 const pipModes = ['off', 'compact', 'expanded', 'split'];
 export function setPiPMode(mode) {
   state.pipMode = mode;
+  keepSetting('pipMode', mode);
   pipFrame.classList.remove('hidden', 'expanded', 'split');
   if (mode === 'off') pipFrame.classList.add('hidden');
   if (mode === 'expanded' || mode === 'split') pipFrame.classList.add(mode);

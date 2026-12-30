@@ -12,6 +12,9 @@ const root = document.getElementById('splash');
 const start = document.getElementById('splash-start');
 
 export let splashActive = cfg.enabled;
+let markStarted;
+/** Resolves once the welcome screen is gone. */
+export const started = new Promise((resolve) => { markStarted = resolve; });
 
 const rad = THREE.MathUtils.degToRad;
 let azimuth = rad(cfg.startAzimuthDeg);
@@ -47,6 +50,7 @@ export function updateSplash(dt) {
 function leave() {
   if (!splashActive) return;
   splashActive = false;
+  markStarted();
   if (saved) {
     camera.far = saved.far;
     scene.fog = saved.fog;
@@ -77,6 +81,7 @@ if (splashActive) {
   start.addEventListener('click', leave);
   window.addEventListener('keydown', holdKeys, true);
 } else {
+  markStarted();
   root.remove();
   document.body.classList.remove('splash');
 }

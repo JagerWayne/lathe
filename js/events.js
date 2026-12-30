@@ -6,6 +6,8 @@ export const events = {
   machineChanged() {},
   /** The workpiece was replaced, severed, restored or loaded. */
   stockChanged() {},
+  /** The part changed in a way worth saving (a cut, undo, load, material). */
+  partChanged() {},
   /** A piece was parted off: {piece, stl, length, dia} (mm). */
   pieceCut(_cut) {},
   /** Short informational message. */
