@@ -24,8 +24,9 @@ const PROJECT_MAX_ANGLES = 2880;
 
 /* Slices to keep so that dropped ones lie on the straight line between kept
    neighbours, within tol (cm). caps: optional outer radius limit per ring angle
-   (flats, corners), applied before the test. Ends are always kept. */
-function simplifyIndices(outer, inner, tol, caps = null) {
+   (flats, corners), applied before the test. must: optional flags of slices always kept.
+   Ends are always kept. */
+function simplifyIndices(outer, inner, tol, caps = null, must = null) {
   const n = outer.length;
   const J = caps ? caps.length : 1;
   const ring = (i, j) => (caps ? Math.min(outer[i], caps[j]) : outer[i]);
@@ -34,6 +35,7 @@ function simplifyIndices(outer, inner, tol, caps = null) {
   for (let b = 2; b < n; b++) {
     let straight = true;
     for (let i = a + 1; i < b && straight; i++) {
+      if (must && must[i]) { straight = false; break; }   // a must-keep slice is never dropped
       const t = (i - a) / (b - a);
       for (let j = 0; j < J && straight; j++) {
         straight = Math.abs(ring(i, j) - (ring(a, j) + (ring(b, j) - ring(a, j)) * t)) <= tol;
@@ -205,7 +207,7 @@ const STL_SNAP = 0.05;              // cm
 const STL_STRIDE = 1 + 2 * (TABLE_SLOTS + 1);          // one ray: count, lo, hi ...
 const STL_MAX_COLUMNS = 700000;     // above this the angle count is halved
 
-function exportMilledSurfaces(outer, inner, L, gaps, milled, maxOuterRadius, emit, tol = 0) {
+function exportMilledSurfaces(outer, inner, L, gaps, milled, maxOuterRadius, emit, tol = 0, innerClip = null) {
   const n = outer.length;
   const N = milled.angles;
   const dx = L / (n - 1);
@@ -224,15 +226,23 @@ function exportMilledSurfaces(outer, inner, L, gaps, milled, maxOuterRadius, emi
         count++;
       };
       out.fill(0, at, at + STL_STRIDE);
+      // A thread in the bore replaces the bore radius (the lowest solid radius) where it has one
+      const bore = innerClip ? innerClip(i * dx, (a / N) * Math.PI * 2) : null;
       if (t) {
+        let first = true;
         for (let k = 0; k < t.slots; k++) {
           const p = (k * N + a) * 2;
-          if (t.v[p + 1]) add(t.v[p] * TABLE_STEP, t.v[p + 1] * TABLE_STEP);
+          if (!t.v[p + 1]) continue;
+          let lo = t.v[p] * TABLE_STEP;
+          const hi = t.v[p + 1] * TABLE_STEP;
+          if (first && bore !== null && lo > EXPORT_SOLID_EPS && bore < hi) lo = bore;
+          first = false;
+          add(lo, hi);
         }
       } else {
         let top = outer[i] > 0 ? outer[i] : 0;
         if (maxOuterRadius) top = Math.min(top, maxOuterRadius(i * dx, (a / N) * Math.PI * 2));
-        let lo = inner && inner[i] > EXPORT_SOLID_EPS ? inner[i] : 0;
+        let lo = bore !== null ? bore : inner && inner[i] > EXPORT_SOLID_EPS ? inner[i] : 0;
         if (gaps) {
           for (let k = 0; k < gaps.hi.length && gaps.hi[k][i] > 0; k++) {
             add(lo, Math.min(top, gaps.lo[k][i]));
@@ -404,12 +414,87 @@ function exportMilledSurfaces(outer, inner, L, gaps, milled, maxOuterRadius, emi
   }
 }
 
+// ---- Real threads ------------------------------------------------------------
+// A threaded slice keeps the root radius the threading pass left. An external crest stands
+// depth above it; an internal crest stands depth into the bore. The phase is the one the screen's
+// thread shader uses (x / pitch - theta / 2 pi), so the shape lines up with what is seen.
+const THREAD_WALL_MIN = 0.05;       // cm; an internal and an external thread keep this much wall
+const THREAD_STATIONS = 12;         // stations per pitch wanted, by resampling the profile
+const THREAD_MAX_SPLIT = 8;
+
+/** 1 at a crest, 0 at a root, for an axial position x and angle theta (radians). */
+export function threadCrest(x, theta, pitch) {
+  const u = x / pitch - theta / (2 * Math.PI);
+  return Math.abs((u - Math.floor(u)) - 0.5) * 2;
+}
+
+const resample = (a, k) => {
+  const n = a.length, out = new Float32Array((n - 1) * k + 1);
+  for (let m = 0; m < out.length; m++) {
+    const p = m / k, i = Math.min(n - 2, Math.floor(p)), f = p - i;
+    out[m] = a[i] + (a[i + 1] - a[i]) * f;
+  }
+  return out;
+};
+const spread = (a, k) => {
+  const out = new Float32Array((a.length - 1) * k + 1);
+  for (let m = 0; m < out.length; m++) out[m] = a[Math.round(m / k)];
+  return out;
+};
+
+/** A per-slice list repeated split times (one entry per station), as buildSTL needs it. */
+export function spreadList(list, split) {
+  if (split <= 1) return list;
+  return Array.from({ length: (list.length - 1) * split + 1 }, (_, m) => list[Math.round(m / split)]);
+}
+
+/**
+ * Reshapes threaded slices into real thread surfaces for buildSTL. pitch / innerPitch: per-slice
+ * pitch (cm) of external and internal threads, 0 where none. depthRatio: depth as a share of pitch.
+ * Returns the profile to pass to buildSTL (outer, inner), a clip(x, theta) for the outer surface
+ * (Infinity where no thread), innerClip(x, theta) for the bore (null where no thread), and split:
+ * how many stations each slice became (callers repeat their other per-slice lists with spreadList).
+ * A milled slice gets its bore thread too; its flats are not reshaped.
+ */
+export function shapeThreads(outer, inner, L, { pitch = null, innerPitch = null, depthRatio = 0.6 } = {}) {
+  const n = outer.length;
+  const finest = Math.min(...[pitch, innerPitch].flatMap((p) => (p ? Array.from(p).filter((v) => v > 0) : [])));
+  // Finer stations where a pitch is short for the slice spacing
+  const split = finest < Infinity
+    ? Math.min(THREAD_MAX_SPLIT, Math.max(1, Math.ceil((THREAD_STATIONS * L) / ((n - 1) * finest)))) : 1;
+  const rootOut = split > 1 ? resample(outer, split) : Float32Array.from(outer);
+  const N = rootOut.length, dx = L / (N - 1);
+  // The end faces are never threaded, so the thread clip is open (Infinity) at both ends
+  const ext = pitch ? spread(pitch, split) : new Float32Array(N);
+  const int = innerPitch ? spread(innerPitch, split) : new Float32Array(N);
+  for (const a of [ext, int]) { a[0] = 0; a[N - 1] = 0; }
+  const threaded = Uint8Array.from({ length: N }, (_, m) => (ext[m] > 0 || int[m] > 0 ? 1 : 0));
+  const boreIn = inner ? (split > 1 ? resample(inner, split) : Float32Array.from(inner)) : new Float32Array(N);
+  const outerNew = Float32Array.from(rootOut);
+  const threadDepth = (p) => depthRatio * p;
+  for (let m = 0; m < N; m++) if (ext[m] > 0) outerNew[m] = rootOut[m] + threadDepth(ext[m]);
+  const clip = (x, theta) => {
+    const m = Math.min(N - 1, Math.max(0, Math.round(x / dx)));
+    if (!(ext[m] > 0)) return Infinity;
+    return rootOut[m] + threadDepth(ext[m]) * threadCrest(x, theta, ext[m]);
+  };
+  const innerClip = (x, theta) => {
+    const m = Math.min(N - 1, Math.max(0, Math.round(x / dx)));
+    if (!(int[m] > 0)) return null;
+    const bore = boreIn[m] - threadDepth(int[m]) * (1 - threadCrest(x, theta, int[m]));
+    return Math.max(0, Math.min(bore, rootOut[m] - THREAD_WALL_MIN));
+  };
+  return { outer: outerNew, inner: boreIn, clip, innerClip, threaded, split };
+}
+
 /** Binary STL (millimetres), revolved about +X, outward normals.
     gaps: optional {lo: [array per slot], hi: [...]} undercut radii per slice.
     milled: optional {angles, tables: [table or null per slice], coarse}: coarse halves the angles.
     simplify: optional tolerance (cm) for dropping slices on straight or tapered stretches
-    (round, square, hex and bored parts only; the clip must not vary along the length). */
-export function buildSTL(outer, inner, L, radialSegments = 48, maxOuterRadius = null, gaps = null, milled = null, simplify = 0) {
+    (round, square, hex and bored parts only; the clip must not vary along the length).
+    innerClip: optional bore radius (cm) per (x, theta) from shapeThreads, or null where the bore is plain.
+    threaded: optional flags per slice of the threaded slices, which simplify never drops. */
+export function buildSTL(outer, inner, L, radialSegments = 48, maxOuterRadius = null, gaps = null, milled = null, simplify = 0, innerClip = null, threaded = null) {
   if (!outer || outer.length < 2) throw new Error('buildSTL: need at least 2 slices');
   if (inner && inner.length !== outer.length) throw new Error('buildSTL: outer/inner length mismatch');
   if (!(L > 0) || !Number.isFinite(L)) throw new Error('buildSTL: length must be > 0');
@@ -452,7 +537,7 @@ export function buildSTL(outer, inner, L, radialSegments = 48, maxOuterRadius = 
   };
 
   const isMilled = !!milled && milled.tables.some(Boolean);
-  if (isMilled) exportMilledSurfaces(outer, inner, L, gaps, milled, maxOuterRadius, tri, simplify);
+  if (isMilled) exportMilledSurfaces(outer, inner, L, gaps, milled, maxOuterRadius, tri, simplify, innerClip);
   const undercut = !isMilled && !!gaps && gaps.hi.some((a) => a.some((v) => v > 0));
   if (undercut) {
     const top = outer.reduce((m, r) => Math.max(m, r), 0);
@@ -473,16 +558,26 @@ export function buildSTL(outer, inner, L, radialSegments = 48, maxOuterRadius = 
   }
 
   const plain = !undercut && !isMilled;
+  // An internal thread's bore: the profile's radius is replaced by innerClip where it has a thread
+  const bore = (x, r) => {
+    const pts = ring(x, r);
+    if (!innerClip) return pts;
+    for (let j = 0; j < segs; j++) {
+      const v = innerClip(x, (j / segs) * Math.PI * 2);
+      if (v !== null) pts[j] = [Math.fround(x * 10), Math.fround(cos[j] * v * 10), Math.fround(sin[j] * v * 10)];
+    }
+    return pts;
+  };
   const dx = L / (outer.length - 1);
   const caps = plain && simplify > 0 && maxOuterRadius
     ? Array.from({ length: segs }, (_, j) => maxOuterRadius(0, (j / segs) * Math.PI * 2)) : null;
-  const keep = plain && simplify > 0 ? simplifyIndices(outer, inner, simplify, caps)
+  const keep = plain && simplify > 0 ? simplifyIndices(outer, inner, simplify, caps, threaded)
     : Array.from({ length: outer.length }, (_, i) => i);
   const pick = (a) => (a ? keep.map((i) => a[i]) : null);
   const xs = keep.map((i) => (i === outer.length - 1 ? L : i * dx));
   for (const run of plain ? exportSolidRuns(pick(outer), pick(inner), xs) : []) {
     const outerRings = run.map((s) => ring(s.x, s.ro, true));
-    const innerRings = run.map((s, i) => (s.tip ? outerRings[i] : ring(s.xi, s.ri)));
+    const innerRings = run.map((s, i) => (s.tip ? outerRings[i] : bore(s.xi, s.ri)));
     const last = run.length - 1;
     for (let s = 0; s < last; s++) {
       band(outerRings[s], outerRings[s + 1]);

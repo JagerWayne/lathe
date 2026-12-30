@@ -128,7 +128,8 @@ function makeTable(i) {
     if (n > t.slots) t = grown(t, n);
     writeRay(t, a, ray, n);
   }
-  knurl[i] = thread[i] = threadIn[i] = 0;
+  // Threads stay: the STL shapes a milled bore's thread (milled slices show none on screen)
+  knurl[i] = 0;
   for (let k = 0; k < GAP_SLOTS; k++) gapLo[k][i] = gapHi[k][i] = 0;
   return t;
 }

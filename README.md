@@ -23,7 +23,7 @@ All paths are relative, so it also works on GitHub Pages under `/lathe/`.
 - **Tools tab:** quick-change tools, or hand turning with a tool rest, gouges,
   chisels and sandpaper grits.
 - **G-code tab:** run lathe programs (see below).
-- **Project tab:** blueprint challenges with a score, save/load (the file keeps the part, the G-code program and the tool table), **Parts** (pieces cut off in this visit, kept until the app closes, each can be saved again), **Photo** (a picture of the 3D view, shared or saved), and **Export file** as STL or 3MF (mm), and a part drawing (a side view to scale, saved as a PNG).
+- **Project tab:** blueprint challenges with a score, save/load (the file keeps the part, the G-code program and the tool table), **Parts** (pieces cut off in this visit, kept until the app closes, each can be saved again), **Photo** (a picture of the 3D view, shared or saved), and **Export file** as STL or 3MF (mm; tick **Real threads** to shape threads into the file), and a part drawing (a side view to scale, saved as a PNG).
 - **Floating buttons:** Undo cut, Redo cut, View, Measure, sound. **View** cycles Work, Iso, Front and Chuck; Work keeps the camera's angle and follows the tool tip. **Measure** (caliper): tap the workpiece for a size; a second tap gives the length between the two points. A tap snaps to a nearby step or groove (within 3 mm), and the ◀ ▶ arrows move the last point one slice. In the G-code tab, Undo typing and Redo typing.
 - **Settings tab:** Full screen, Sound, Vibration (a collision buzzes the phone), Graphics, the top view size, the camera presets, the light and collision guard, Choose widgets, Recent messages, **Problem report** (copies the version, browser and recent errors) and **Reset all settings**. Reset asks first and keeps your part, G-code program and tool table. The Light and Top view buttons on the top bar show On or Off.
 - **Welcome screen:** after the first visit, one tap anywhere starts the app. The motion stops when the phone asks for reduced motion. **What's new** appears once after an update.
@@ -136,4 +136,8 @@ In the browser console, `latheSim` exposes the live state for debugging.
 
 - The workpiece is a solid of revolution around the spindle axis, so off-center
   (eccentric) turning is not possible. There is no follow rest.
-- Threads and knurling are surface shading only; they are not in the STL export.
+- Threads are surface shading on screen. The STL and 3MF files show them only when
+  **Real threads** is ticked in the save box: outside threads on turned slices, and
+  inside threads in plain or milled bores (the hex nut sample). The hex nut and
+  the hex bolt samples are both M16x2, so their threads fit. Knurls, and outside
+  threads on milled flats, are not in the file (the save box says so).

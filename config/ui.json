@@ -59,7 +59,7 @@
     "_about": "A short note after an update, shown once on the first load of that version. Keys are the version numbers in config/version.json: the entry for the release being pushed must have the same number. Nothing shows for a version with no entry.",
     "close": "Got it",
     "notes": {
-      "0.29": {
+      "0.30": {
         "title": "What's new",
         "items": [
           "Your part is saved and can be continued after a reload.",
@@ -202,7 +202,9 @@
     "export": "Export",
     "cancel": "Cancel",
     "qualityLabel": "Detail",
-    "threadNote": "Threads and knurls are painted on. They are not in the STL file."
+    "threadNote": "Threads and knurls are painted on. They are not in the file. Tick Real threads to shape the threads in.",
+    "realThreads": "Real threads (shaped in the file)",
+    "realThreadNote": "Knurls and outer threads on milled flats are painted on. They are not in the file. Other threads are shaped in, outside and in bores."
   },
   "widgets": {
     "_about": "items: the widget menu, in screen order. on: where the widget is offered (mounted, handheld, tailstock, milling, program) and whether it starts switched on there. offOnSmallScreen: widgets that start switched off on phones and short screens (not for layouts saved before). idleOpacity / idleMs: a widget not touched for idleMs becomes see-through.",

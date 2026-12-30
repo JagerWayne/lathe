@@ -2,7 +2,7 @@
 // leaving the piece in the chip pan; Discard removes it. Several cuts are asked in turn.
 import { CONFIG } from '../config.js';
 import { events } from '../events.js';
-import { saveModel, suggestedStlName, fillQualityChoices, fillFormatChoices, formatNamed, hasTextures } from '../project/files.js';
+import { saveModel, suggestedStlName, fillQualityChoices, fillFormatChoices, formatNamed, leavesOut } from '../project/files.js';
 import { removePiece } from '../workpiece/offcuts.js';
 import { stopFeed } from '../sim/feed.js';
 
@@ -12,6 +12,8 @@ const nameField = document.getElementById('cut-part-name');
 const discardButton = document.getElementById('cut-part-discard');
 const quality = document.getElementById('cut-part-quality');
 const note = document.getElementById('cut-part-note');
+const realRow = document.getElementById('cut-part-real-row');
+const realThreads = document.getElementById('cut-part-real');
 const text = CONFIG.ui.stlName;
 const queue = [];
 const TEXT = CONFIG.ui.parts;
@@ -25,6 +27,8 @@ fillFormatChoices(format);
 const showExtension = () => { extension.textContent = formatNamed(format.value).ext; };
 format.addEventListener('change', showExtension);
 showExtension();
+document.getElementById('cut-part-real-label').textContent = text.realThreads;
+realThreads.addEventListener('change', showNote);
 note.textContent = text.threadNote;
 nameField.maxLength = text.maxLength + 4;       // room to type ".stl"
 
@@ -33,15 +37,24 @@ function showNext() {
   label.textContent = `Length ${queue[0].length.toFixed(1)} mm, largest Ø${queue[0].dia.toFixed(1)} mm`;
   nameField.value = suggestedStlName(text.cutDefault);
   showExtension();
-  note.hidden = !queue[0].cap.textures;
+  realThreads.checked = false;
+  realRow.hidden = !queue[0].cap.threaded;
+  showNote();
   discardButton.textContent = queue[0].listed ? TEXT.close : TEXT.discard;
   dialog.showModal();
+}
+
+/** The note says what the file leaves out, for the piece on screen. */
+function showNote() {
+  const cap = queue[0].cap, real = realThreads.checked;
+  note.hidden = !leavesOut(cap, real);
+  note.textContent = real && cap.threaded ? text.realThreadNote : text.threadNote;
 }
 
 function answer(save) {
   const cut = queue.shift();
   if (save) {
-    saveModel(cut.cap, nameField.value, text.cutDefault, quality.value, format.value)
+    saveModel(cut.cap, nameField.value, text.cutDefault, quality.value, format.value, realThreads.checked)
       .catch((err) => events.notify(`Save failed: ${err.message}`));
   } else if (!cut.listed) removePiece(cut.piece);   // a listed piece is still in the chip pan
   dialog.close();
