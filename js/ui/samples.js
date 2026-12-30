@@ -31,13 +31,13 @@ function picture(f) {
     <path d="${line('rapid')}" class="rapid"/><path d="${line('cut')}" class="cut"/></svg>`;
 }
 
-const minutes = (seconds) => (seconds < 60 ? 'under 1 min' : `about ${Math.round(seconds / 60)} min`);
+const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(Math.round(seconds % 60)).padStart(2, '0')}`;
 
 function card(sample) {
   const f = factsOf(sample);
   const item = document.createElement('li');
   item.className = 'sample-card';
-  const meta = [f.material, `run time ${minutes(f.seconds)} at 1×`, sample.level].filter(Boolean).join(' · ');
+  const meta = [f.material, `run time ${clock(f.seconds)} at 1×`, sample.level].filter(Boolean).join(' · ');
   const text = document.createElement('div');
   text.innerHTML = picture(f);   // numbers from the program only
   const body = document.createElement('div');

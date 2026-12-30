@@ -122,7 +122,8 @@ $('gc-back').addEventListener('click', () => {
   if (!previous) return showBack();
   if (isBusy()) return notify('Press Reset first');
   // The program on screen is kept in its place only if the user wrote it
-  if (!isFromSample() && own(editor.text)) { if (!isSavedText(editor.text) && !keepPrevious(editor.text)) return notify('Could not keep your program'); } else dropPrevious();
+  // A program kept under My programs needs no backup: the backup is used up
+  if (!isFromSample() && backupable(editor.text)) { if (!keepPrevious(editor.text)) return notify('Could not keep your program'); } else dropPrevious();
   setFromSample(false);
   showBack();
   open(previous, 'Your program is back');
@@ -265,6 +266,7 @@ async function cycleStart(line) {
       dirty = false;
       loaded = exec.load(editor.text);
       path = exec.getPath();
+      offerFix();
     }
   }
   // A cut bar that the program replaces with a new blank: ask first
@@ -298,6 +300,7 @@ async function runAgain() {
   loaded = exec.load(editor.text, { freshBlank: true });
   dirty = false;
   path = exec.getPath();
+  offerFix();
   preview.draw();
   big.draw();
   cycleStart();

@@ -206,7 +206,8 @@ export const alarmsOf = (text) => compile(String(text ?? ''), settingsFor()).ala
 
 /**
  * Facts about a sample, from the config defaults and not the session: run time at 100 % (s), the
- * blank's material name, its size (mm) and the path in program coordinates (Z0 is the chuck face).
+ * blank's material name, its size (mm) and the path in program coordinates (Z0 is the work zero on the
+ * part's front face; tests/gcode.test.mjs checks that every sample compiles without alarms).
  */
 export function sampleFacts(text) {
   const source = String(text ?? '');
@@ -221,8 +222,7 @@ export function sampleFacts(text) {
       type: s.type,
       from: { x: s.from.x, z: s.from.z },
       to: { x: s.to.x, z: s.to.z }
-    })),
-    alarms: program.alarms.length
+    }))
   };
 }
 
