@@ -107,7 +107,7 @@ function openProgram(text, message) {
 }
 
 $('flat-program').addEventListener('click', () => {
-  if (!flat || lock.blocked()) return;
+  if (!flat || lock.blocked() || barTooBig('flat')) return;
   const table = stationFor('endRadial', flat.size, `Ø${flat.size} end mill`);
   if (!table) return;
   job = null;
@@ -116,7 +116,7 @@ $('flat-program').addEventListener('click', () => {
   `${table.note}Flat program written: ${flat.sides} sides`);
 });
 $('gear-program').addEventListener('click', () => {
-  if (!gear || lock.blocked()) return;
+  if (!gear || lock.blocked() || barTooBig('gear')) return;
   const table = stationFor('gear', { module: gear.module, number: gear.number },
     `Gear cutter M${gear.module} No. ${gear.number}`);
   if (!table) return;
@@ -160,6 +160,13 @@ function checkBar(key) {
     : `Ø${need.toFixed(1)} mm is outside the lathe's bar range (${barRange.min * 10} to ${barRange.max * 10} mm).`);
   $(`${key}-bar-mount`).disabled = !fits;
   set($(`${key}-bar-mount`), `Mount Ø${need.toFixed(1)} bar`);
+}
+/** A part thicker at the cut end than the program expects would hit the tool post: say so instead. */
+function barTooBig(key) {
+  const bar = barCheck(key);
+  if (!bar || bar.milled || bar.dia <= bar.need + BAR_TOLERANCE_MM) return false;
+  notify(`The part is Ø${bar.dia.toFixed(1)} mm at the cut end. Turn it to Ø${bar.need.toFixed(1)} or mount that bar first.`);
+  return true;
 }
 async function mountBar(key) {
   const need = wanted[key];
@@ -206,8 +213,11 @@ function updateFlat() {
   // The cutter centre stops at the length, so its edge runs half a cutter further
   cutLen.flat = flat.length > 0 ? flat.length : null;
   wantedLen.flat = cutLen.flat && cutLen.flat + size / 2;
-  // A flat wider than the widest end mill has no program
-  $('flat-program').disabled = size < data.width || !(flat.length > 0);
+  // No program for a flat wider than the widest end mill, or deeper than its flutes reach
+  const { fluteDias, fluteMinMm, fluteMaxMm } = liveTools;
+  const flute = Math.min(fluteMaxMm, Math.max(fluteMinMm, size * fluteDias));
+  const tooDeep = data.depth > flute;
+  $('flat-program').disabled = size < data.width || tooDeep || !(flat.length > 0);
   set($('flat-result'), [
     `Depth of cut  ${mm(data.depth)} mm`,
     `Set X Ø       ${mm(data.cutterX)}`,
@@ -215,6 +225,7 @@ function updateFlat() {
     sides > 1 ? `Side length   ${mm(data.sideLength)} mm\nC step        ${+data.cStep.toFixed(3)}°` : null,
     sides > 2 ? `Corners       ${data.sharpCorners ? 'sharp' : 'rounded'}` : null,
     size < data.width ? `Ø${size} end mill is too narrow for this flat.` : null,
+    tooDeep ? `Too deep for the Ø${size} end mill (${flute} mm), so no program. Use a smaller bar.` : null,
   ].filter(Boolean).join('\n'));
   steps('flat', [
     `Turn the bar to Ø${dia}.`,
