@@ -27,6 +27,8 @@ All paths are relative, so it also works on GitHub Pages under `/lathe/`.
 - **Saved part:** a cut part is kept on this device. On the next visit, **Continue where you left off** brings it back, or **Start a new blank** discards it.
 - **Cut parts are asked about:** Reset Stock Blank, a blueprint start, loading a project or a sample asks first if the part has been cut.
 - **Floating buttons:** undo, redo, caliper (tap the workpiece), sound.
+- **Side buttons:** Menu, Widgets, Tools, and Hide, which hides every widget until tapped again. On phones Along and Swivel start hidden; widgets fade when untouched for a few seconds.
+- **Remembered:** the camera, and the top view size (Off, Compact, Expanded, Split), are kept across reloads.
 - **In the 3D view:** drag the handwheels; the headstock buttons, speed knob and
   gear lever work.
 - **Keyboard:** arrows or WASD jog, Shift for micro-steps, Space for E-stop,

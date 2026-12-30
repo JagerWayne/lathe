@@ -47,7 +47,10 @@
     "threadNote": "Threads and knurls are painted on. They are not in the STL file."
   },
   "widgets": {
-    "_about": "items: the widget menu, in screen order. on: where the widget is offered (mounted, handheld, tailstock, milling, program) and whether it starts switched on there.",
+    "_about": "items: the widget menu, in screen order. on: where the widget is offered (mounted, handheld, tailstock, milling, program) and whether it starts switched on there. offOnSmallScreen: widgets that start switched off on phones and short screens (not for layouts saved before). idleOpacity / idleMs: a widget not touched for idleMs becomes see-through.",
+    "offOnSmallScreen": {"mounted": ["w-along", "w-swivel"]},
+    "idleOpacity": 0.6,
+    "idleMs": 4000,
     "items": [
       {"id": "w-c-angle", "label": "C angle dial", "on": {"milling": true}},
       {"id": "w-position", "label": "Position dial", "on": {"mounted": true, "milling": true}},

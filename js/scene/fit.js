@@ -150,9 +150,12 @@ function fit(key) {
   fitted = { key, landscape: w >= h, position: camera.position.clone(), target: controls.target.clone() };
 }
 
+let presetKey = view.camera.startPreset;   // the last preset applied, for remembering
+
 /** Applies a view.json camera preset; presets with "fit": true frame the whole lathe. */
 export function applyPreset(key) {
   const preset = view.presets[key];
+  presetKey = key;
   if (preset.fit) return fit(key);
   fitted = null;
   camera.clearViewOffset();
@@ -161,11 +164,43 @@ export function applyPreset(key) {
   controls.update();
 }
 
+const isUntouched = () => !!fitted
+  && camera.position.distanceTo(fitted.position) < cfg.untouchedTolerance
+  && controls.target.distanceTo(fitted.target) < cfg.untouchedTolerance;
+
 /** Re-fits after a rotation, or after a resize if the camera was not moved by hand. */
 export function refitOnResize() {
   if (!fitted) return;
   const rotated = fitted.landscape !== (window.innerWidth >= window.innerHeight);
-  const untouched = camera.position.distanceTo(fitted.position) < cfg.untouchedTolerance
-    && controls.target.distanceTo(fitted.target) < cfg.untouchedTolerance;
-  if (rotated || untouched) fit(fitted.key);
+  if (rotated || isUntouched()) fit(fitted.key);
+}
+
+// The camera is remembered across reloads (localStorage). A camera left at a fitted
+// preset is stored as the preset only, so it still refits to a new screen size.
+const VIEW_KEY = 'latheSim.view';
+export function rememberView() {
+  const data = { preset: presetKey, landscape: window.innerWidth >= window.innerHeight };
+  if (!isUntouched()) {
+    data.position = camera.position.toArray();
+    data.target = controls.target.toArray();
+  }
+  try { localStorage.setItem(VIEW_KEY, JSON.stringify(data)); } catch { /* not kept after a reload */ }
+}
+controls.addEventListener('end', rememberView);
+// Also when the page is left: the view may still be settling (damping) after a drag
+window.addEventListener('pagehide', rememberView);
+document.addEventListener('visibilitychange', () => { if (document.hidden) rememberView(); });
+
+/** The start view: the remembered preset and camera if the screen is still the same shape. */
+export function restoreView() {
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem(VIEW_KEY)); } catch { /* storage blocked */ }
+  const known = (key) => typeof key === 'string' && !!view.presets[key];
+  const numbers = (v) => Array.isArray(v) && v.length === 3 && v.every(Number.isFinite);
+  applyPreset(known(saved?.preset) ? saved.preset : view.camera.startPreset);
+  if (saved?.landscape === (window.innerWidth >= window.innerHeight) && numbers(saved.position) && numbers(saved.target)) {
+    camera.position.fromArray(saved.position);
+    controls.target.fromArray(saved.target);
+    controls.update();
+  }
 }

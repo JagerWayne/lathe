@@ -39,6 +39,21 @@ for (const env in ENVS) {
   moved[env] = obj(moved[env]);
   switches[env] = obj(switches[env]);
 }
+// Phones and short screens: the G-code tab's full height, and fewer widgets start on
+const smallScreen = () => window.innerWidth < 820 || window.innerHeight <= 500;
+
+// Layouts saved before the phone defaults keep the widgets they had
+const PHONE_DEFAULTS = 'lathe-widgets-phone';
+if (!load(PHONE_DEFAULTS).done) {
+  const stored = (key) => { try { return localStorage.getItem(key) !== null; } catch { return false; } };
+  if (['lathe-widget-positions', SWITCHES, 'lathe-widget-sizes', 'lathe-widgets-locked', 'lathe-widgets-pinned'].some(stored)) {
+    for (const [env, ids] of Object.entries(cfg.offOnSmallScreen)) {
+      for (const id of ids) switches[env][id] ??= true;
+    }
+    save(SWITCHES, switches);
+  }
+  save(PHONE_DEFAULTS, { done: true });
+}
 
 // env -> { all, <id> }: size as a factor. A widget's own size beats "all".
 const SIZES = 'lathe-widget-sizes';
@@ -61,7 +76,9 @@ const spot = (p) => (Number.isFinite(p?.x) && Number.isFinite(p?.rise) ? p : nul
 const items = new Map(cfg.items.map((item) => [item.id, item]));
 /** An item is offered where "on" names the environment; the value is its default. */
 const offered = (id, env) => items.get(id)?.on[env] !== undefined;
-const isOn = (id, env) => offered(id, env) && (switches[env][id] ?? items.get(id).on[env]);
+const defaultOn = (id, env) => items.get(id).on[env] && !(smallScreen() && cfg.offOnSmallScreen[env]?.includes(id));
+let hiddenAll = false;            // the Hide button: this visit only, the saved choices stay
+const isOn = (id, env) => !hiddenAll && offered(id, env) && (switches[env][id] ?? defaultOn(id, env));
 
 // Which work the user is doing: the last tool they picked decides
 let drilling = state.tailTool !== 'live';
@@ -106,7 +123,7 @@ function el(parent, tag, className, text) {
 export function createWidget(id, kind, opts) {
   const box = el(root, 'div', `widget ${kind}`);
   box.id = id;
-  const widget = { id, box, cols: 1, rows: 1, ...opts };
+  const widget = { id, box, cols: 1, rows: 1, active: false, touched: 0, ...opts };
   widgets.push(widget);
   widget.label = el(box, 'div', 'w-label');
 
@@ -114,6 +131,8 @@ export function createWidget(id, kind, opts) {
   const end = () => {
     if (grab) clearTimeout(grab.timer);
     grab = null;
+    widget.active = false;
+    widget.touched = performance.now();
   };
   const showSettings = () => {
     openDialog(items.get(id).label, () => [
@@ -130,6 +149,7 @@ export function createWidget(id, kind, opts) {
   box.addEventListener('pointerdown', (e) => {
     if (grab || dialogOpen() || (placing && placing !== widget)) return;
     box.setPointerCapture(e.pointerId);
+    widget.active = true;
     const r = box.getBoundingClientRect();
     const onControl = placing !== widget && !!widget.control && widget.control.contains(e.target);
     grab = {
@@ -677,6 +697,7 @@ function syncDrawer() {
 
 function setOn(id, where, on) {
   switches[where][id] = on;
+  if (on) hiddenAll = false;      // turning one on shows the widgets again
   save(SWITCHES, switches);
   syncDrawer();
 }
@@ -727,6 +748,15 @@ $('btn-reset-widgets').addEventListener('click', () => {
   for (const where in ENVS) resetPositions(where);
   notify('Widgets are back in their places');
 });
+// One tap hides every widget, and the drawer gets its controls back; tap again to show them
+const hideButton = $('btn-hide-widgets');
+const hideLabel = hideButton.querySelector('span');
+hideButton.addEventListener('click', () => {
+  stopReposition();
+  hiddenAll = !hiddenAll;
+  syncDrawer();
+});
+root.style.setProperty('--idle-opacity', String(cfg.idleOpacity));
 syncDrawer();
 
 // ---- Layout -----------------------------------------------------------------
@@ -785,9 +815,6 @@ const pager = el(root, 'button', 'w-pager');
 pager.type = 'button';
 pager.addEventListener('click', () => { page++; });
 
-// The G-code tab's full height, which only small screens have
-const smallScreen = () => window.innerWidth < 820 || window.innerHeight <= 500;
-
 /** Call once per frame: the widgets follow the drawer, also while it slides. */
 export function updateWidgets() {
   if (env !== environment()) {
@@ -817,11 +844,18 @@ export function updateWidgets() {
   setStyle(root, '--s', `${size}px`);
 
   const shown = [];
+  const now = performance.now();
+  setText(hideLabel, hiddenAll ? 'Show' : 'Hide');
+  hideButton.setAttribute('aria-pressed', String(hiddenAll));
   for (const widget of widgets) {
     const visible = isOn(widget.id, env);
     widget.box.hidden = !visible;
     widget.box.classList.toggle('locked', locked);
     widget.box.classList.toggle('blocked', !!widget.moving && state.estop);
+    // Untouched for a while: see-through, so the machine shows behind it
+    const idle = !widget.active && now - widget.touched > cfg.idleMs && placing !== widget
+      && !widget.box.classList.contains('gc-readout');
+    widget.box.classList.toggle('idle', idle);
     if (!visible) continue;
     widget.refresh();
     shown.push(widget);

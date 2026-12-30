@@ -206,6 +206,15 @@
       <button class="icon-btn active" id="btn-light" title="Toggle Work Light">LED</button>
       <button class="icon-btn estop" id="btn-estop" title="Emergency Stop (Space)">STOP</button>
     </div>
+    <!-- Messages: top left, over the readouts, so they cover no button -->
+    <div id="collision-toast" role="alert">
+      <div class="toast-text">
+        <strong id="toast-title">COLLISION HALT</strong>
+        <span id="toast-msg">Tool contacted chuck.</span>
+      </div>
+      <button class="backoff-btn" id="btn-backoff">Back Off</button>
+    </div>
+    <div id="info-toast" role="status"></div>
   </header>
 
   <div id="load-meter" role="meter" aria-label="Spindle load" aria-valuemin="0" aria-valuemax="100">
@@ -219,7 +228,6 @@
   <div id="carve-banner">FREEHAND CARVE: Drag across workpiece (3D or PiP)</div>
 
   <div id="measure-panel" hidden></div>
-  <div id="info-toast" role="status"></div>
 
   <dialog id="cut-part-dialog" class="name-dialog" aria-labelledby="cut-part-title">
     <h2 id="cut-part-title">Part cut off</h2>
@@ -270,15 +278,6 @@
     <button class="icon-btn" id="btn-redo" title="Redo (Ctrl+Y)" aria-label="Redo">↷</button>
     <button class="icon-btn" id="btn-measure" title="Caliper: tap the workpiece">⌀?</button>
     <button class="icon-btn" id="btn-mute" title="Sound on / off">🔊</button>
-  </div>
-
-  <!-- Collision Alert Toast -->
-  <div id="collision-toast" role="alert">
-    <div class="toast-text">
-      <strong id="toast-title">COLLISION HALT</strong>
-      <span id="toast-msg">Tool contacted chuck.</span>
-    </div>
-    <button class="backoff-btn" id="btn-backoff">Back Off</button>
   </div>
 
   <section id="bottom-sheet" class="snap-peek" aria-label="Lathe Controls">
@@ -643,6 +642,7 @@
     <button id="btn-drawer" aria-pressed="true" title="Hide or show the menu"><b>▼</b>Menu</button>
     <button id="btn-widgets" title="Choose the widgets"><b>◎</b>Widgets</button>
     <button id="btn-tool-picker" title="Choose a tool and size"><b>🛠</b>Tools</button>
+    <button id="btn-hide-widgets" aria-pressed="false" title="Hide all widgets"><b>✕</b><span>Hide</span></button>
   </div>
 
   <div id="widgets" hidden></div>

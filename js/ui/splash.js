@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { CONFIG } from '../config.js';
 import { camera, controls, scene } from '../scene/renderer.js';
-import { applyPreset } from '../scene/fit.js';
+import { restoreView } from '../scene/fit.js';
 import { latheGroup } from '../machine/parts.js';
 import { enterFullscreen } from './immersive.js';
 
@@ -59,7 +59,7 @@ function leave() {
   root.remove();
   document.body.classList.remove('splash');
   controls.enabled = true;
-  applyPreset(CONFIG.view.camera.startPreset);
+  restoreView();
   window.removeEventListener('keydown', holdKeys, true);
 }
 

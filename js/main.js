@@ -20,7 +20,7 @@ import './project/part-save.js';
 import './ui/tool-picker.js';
 import { drawPreview } from './ui/tool-preview.js';
 import { updateMilling } from './ui/milling.js';
-import { applyPreset, refitOnResize } from './scene/fit.js';
+import { restoreView, refitOnResize } from './scene/fit.js';
 import { initPanels } from './ui/panels.js';
 import { updateScore, loadProjectText } from './ui/project.js';
 import { updateHud } from './ui/hud.js';
@@ -117,5 +117,5 @@ function animate(now) {
 
 // Frame the start view once the parts are in their places
 updateMachineTransforms(0);
-applyPreset(CONFIG.view.camera.startPreset);
+restoreView();
 requestAnimationFrame(animate);
