@@ -29,6 +29,31 @@
     "elevationDeg": 24,
     "distanceFactor": 1.05
   },
+  "help": {
+    "_about": "Tips shown on the first visit (then only from the Help button), and the steps of Make your first part. Each step ticks itself from the machine; the test for each step is in js/modules/lesson.js.",
+    "seenKey": "lathe-tips-seen",
+    "title": "Help",
+    "tips": [
+      "Power: ON starts the spindle. The speed lever sets the RPM.",
+      "Move the tool with the handwheels in the 3D view, or the + and − buttons in Controls.",
+      "Undo (↶) takes back the last cut. Ctrl+Z does the same on a keyboard.",
+      "Save project in the Project tab keeps your part as a file on this device.",
+      "Tap Help at any time to see these tips again, or to start Make your first part."
+    ],
+    "close": "Got it",
+    "lessonButton": "Make your first part",
+    "lessonTitle": "Make your first part",
+    "lessonClose": "Close",
+    "next": "Next: ",
+    "done": "First part finished. Save it, or start again from Help.",
+    "steps": [
+      {"id": "spindle", "text": "Start the spindle (Power: ON)"},
+      {"id": "move", "text": "Move the tool toward the blank"},
+      {"id": "cut", "text": "Feed the tool in and cut the blank smaller"},
+      {"id": "stop", "text": "Stop the spindle (Power: OFF)"},
+      {"id": "save", "text": "Save project (Project tab)"}
+    ]
+  },
   "askAboutCutPart": true,
   "stlName": {
     "_about": "Naming of saved STL files. A running G-code program suggests its title comment; otherwise the last name used.",

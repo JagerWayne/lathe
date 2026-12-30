@@ -11,5 +11,7 @@ export const events = {
   /** Short informational message. */
   notify(_text) {},
   /** A crash, stall or other halt was raised. */
-  halted() {}
+  halted() {},
+  /** The project file was saved. */
+  projectSaved() {}
 };

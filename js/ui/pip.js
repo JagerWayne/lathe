@@ -174,7 +174,7 @@ export function renderPiP() {
   if (rect.width < 10 || rect.height < 10) return;
 
   const end = !!state.live.cutter;
-  const name = end ? 'END VIEW' : 'TOP-DOWN 2D';
+  const name = end ? 'END VIEW' : 'TOP VIEW';
   if (badge.textContent !== name) badge.textContent = name;
   // A new frame size, pipe mode or zoom redraws at once
   const layout = `${name} ${rect.left} ${rect.top} ${rect.width} ${rect.height} ${state.pipMode} ${renderer.getPixelRatio()}`;
@@ -283,7 +283,7 @@ export function renderPiP() {
   const i = sliceIndexAt(focusX);
   let text = `Ø${(i >= 0 ? profileRadii[i] * 20 : 0).toFixed(1)}`;
   if (i >= 0 && innerRadii[i] > 0) text += ` ID${(innerRadii[i] * 20).toFixed(1)}`;
-  text += `  W${(tool.profile.widthMm).toFixed(tool.profile.widthMm < 10 ? 1 : 0)}  DOC ${state.cutDepth.toFixed(2)}`;
+  text += `  W${(tool.profile.widthMm).toFixed(tool.profile.widthMm < 10 ? 1 : 0)}  Cut depth ${state.cutDepth.toFixed(2)}`;
   footer(rect, text);
   pipCtx.restore();
 }

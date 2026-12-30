@@ -7,6 +7,7 @@ import {
   gapLo, gapHi, normalizeSlice, blankLimit, getSliceSpacing, loadProfile, milled, commitSlices, ANGLES
 } from '../workpiece/profile.js';
 import { loadAutosave } from './program-files.js';
+import { events } from '../events.js';
 
 function download(data, name, type) {
   const url = URL.createObjectURL(new Blob([data], { type }));
@@ -87,7 +88,10 @@ export function projectText() {
   });
 }
 
-export const saveProject = () => download(projectText(), 'lathe-project.json', 'application/json');
+export function saveProject() {
+  download(projectText(), 'lathe-project.json', 'application/json');
+  events.projectSaved();
+}
 export { PROJECT_MAX_CHARS };
 
 /** Validates the file and fills the profile. Returns the parsed project. */

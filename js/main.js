@@ -23,6 +23,7 @@ import { applyPreset, refitOnResize } from './scene/fit.js';
 import { initPanels } from './ui/panels.js';
 import { updateScore, loadProjectText } from './ui/project.js';
 import { updateHud } from './ui/hud.js';
+import { updateLesson } from './ui/help.js';
 import { updateWidgets } from './ui/widgets.js';
 import { renderPiP } from './ui/pip.js';
 import { quality, updateQuality } from './scene/quality.js';
@@ -111,6 +112,7 @@ function animate(now) {
   if (frame++ % 20 === 0) {
     updateScore();
     updateMeasure();
+    updateLesson();
   }
 }
 

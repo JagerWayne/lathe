@@ -6,7 +6,7 @@ const FILES = {
   physics: ['spindle', 'cutting', 'chisel', 'feed', 'threading', 'finish', 'sanding', 'heat', 'load', 'chatter'],
   appearance: ['theme', 'scene', 'environment', 'lights', 'surfaces', 'grid', 'collisionFlash', 'ghost'],
   view: ['camera', 'presets', 'pip'],
-  ui: ['defaults', 'jogStepMm', 'microStepMm', 'handwheels', 'mountedTools', 'chisels'],
+  ui: ['defaults', 'jogStepMm', 'microStepMm', 'handwheels', 'mountedTools', 'chisels', 'help'],
   tools: ['materials', 'mountedTools', 'manualTools', 'tailstockTools', 'workholding'],
   materials: ['materials', 'shader', 'blankShapes', 'chips', 'physics'],
   audio: ['materials', 'motor', 'cutting', 'clank'],
