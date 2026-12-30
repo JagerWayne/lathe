@@ -68,7 +68,7 @@
       'js/sim/tools.js', 'js/sim/update.js', 'js/sound.js', 'js/state.js', 'js/ui/cut-part.js',
       'js/ui/ask.js', 'js/ui/dro.js', 'js/ui/drawing.js', 'js/ui/gcode-editor.js', 'js/ui/gcode-settings.js',
       'js/ui/gcode-tab.js', 'js/ui/gcode-run.js', 'js/ui/gcode-view.js', 'js/ui/gcode-widgets.js', 'js/ui/gcode-words.js',
-      'js/ui/help.js', 'js/ui/hud.js', 'js/ui/immersive.js', 'js/ui/milling.js', 'js/ui/offline.js', 'js/ui/panels.js', 'js/ui/parts-list.js', 'js/ui/photo.js', 'js/ui/pip-zoom.js', 'js/ui/pip.js', 'js/ui/project.js', 'js/ui/sheet.js',
+      'js/ui/help.js', 'js/ui/hud.js', 'js/ui/immersive.js', 'js/ui/milling.js', 'js/ui/offline.js', 'js/ui/panels.js', 'js/ui/parts-list.js', 'js/ui/photo.js', 'js/ui/pip-zoom.js', 'js/ui/pip.js', 'js/ui/project.js', 'js/ui/sheet.js', 'js/ui/stl-import-dialog.js',
       'js/ui/problems.js', 'js/ui/samples.js', 'js/ui/settings.js', 'js/ui/sidebar.js', 'js/ui/splash.js', 'js/ui/toast.js', 'js/ui/tool-picker.js', 'js/ui/whats-new.js',
       'js/ui/tool-preview.js',
       'js/ui/widget-dialog.js', 'js/ui/widgets.js', 'js/workpiece/mesh.js',
@@ -314,6 +314,28 @@
       <div class="row">
         <button class="btn" type="submit" id="stl-export" autofocus></button>
         <button class="btn" type="button" id="stl-cancel"></button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="stl-import-dialog" class="name-dialog" aria-labelledby="stl-import-title">
+    <h2 id="stl-import-title"></h2>
+    <p id="stl-import-status" role="status"></p>
+    <form id="stl-import-form" hidden>
+      <p id="stl-import-size"></p>
+      <label class="name-field"><span id="stl-import-axis-label"></span>
+        <select id="stl-import-axis"></select></label>
+      <label class="name-field check"><input type="checkbox" id="stl-import-flip" /><span id="stl-import-flip-label"></span></label>
+      <label class="name-field"><span id="stl-import-scale-label"></span>
+        <span><input type="number" id="stl-import-scale" inputmode="decimal" min="1" step="1" /></span></label>
+      <button class="btn" type="button" id="stl-import-fit"></button>
+      <label class="name-field"><span id="stl-import-material-label"></span>
+        <select id="stl-import-material"></select></label>
+      <div id="stl-import-warnings" hidden><p id="stl-import-warnings-title"></p><ul id="stl-import-warning-list"></ul></div>
+      <p id="stl-import-error" role="alert" hidden></p>
+      <div class="row">
+        <button class="btn primary" type="submit" id="stl-import-load"></button>
+        <button class="btn" type="button" id="stl-import-cancel"></button>
       </div>
     </form>
   </dialog>
@@ -820,7 +842,9 @@
             <button class="btn" id="btn-drawing">Part drawing (picture)</button>
           </div>
           <button class="btn" id="btn-stl">Export file (mm)</button>
+          <button class="btn" id="btn-stl-import">Import STL</button>
           <input type="file" id="file-input" accept=".json,application/json" hidden />
+          <input type="file" id="stl-input" accept=".stl,model/stl" hidden />
         </div>
       </div>
     </div>

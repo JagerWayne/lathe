@@ -59,7 +59,7 @@
     "_about": "A short note after an update, shown once on the first load of that version. Keys are the version numbers in config/version.json: the entry for the release being pushed must have the same number. Nothing shows for a version with no entry.",
     "close": "Got it",
     "notes": {
-      "0.34": {
+      "0.35": {
         "title": "What's new",
         "items": [
           "Your part is saved and can be continued after a reload.",
@@ -67,7 +67,7 @@
           "New G-code editor, saved programs and sample cards.",
           "Work view, two-point Measure and a part drawing.",
           "3MF export, photos and a parts list.",
-          "A better layout when the phone is sideways."
+          "Import an STL (Project tab) and machine it."
         ]
       }
     }
@@ -190,6 +190,28 @@
       { "id": "stl", "label": "STL", "ext": ".stl", "mime": "model/stl" },
       { "id": "3mf", "label": "3MF (keeps mm, smaller)", "ext": ".3mf", "mime": "model/3mf" }
     ]
+  },
+  "stlImport": {
+    "_about": "Import STL (Project tab): a mesh file becomes a part and is loaded like Load project. maxMB: largest file taken. axisTol: two sizes this close (a fraction) count as the round sides, so the third is the spindle axis; otherwise the longest. scaleDefault: scale in %. Machine limits come from config/machine.json.",
+    "maxMB": 60,
+    "axisTol": 0.02,
+    "scaleDefault": 100,
+    "button": "Import STL",
+    "title": "Import STL (mm)",
+    "reading": "Reading…",
+    "tooBig": "That file is too large. The limit is {mb} MB.",
+    "size": "Size: {x} × {y} × {z} mm",
+    "axisLabel": "Spindle axis (the round part's long side)",
+    "axisNames": { "x": "X", "y": "Y", "z": "Z" },
+    "flipLabel": "Turn end for end",
+    "scaleLabel": "Scale (%)",
+    "fitButton": "Shrink to fit the machine",
+    "materialLabel": "Material",
+    "warningsTitle": "Check before loading:",
+    "load": "Load part",
+    "loadAnyway": "Load anyway",
+    "cancel": "Cancel",
+    "badScale": "Scale must be more than 0%."
   },
   "stlName": {
     "_about": "Naming of saved files. A running G-code program suggests its title comment; otherwise the last name used.",
