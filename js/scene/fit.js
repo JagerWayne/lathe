@@ -5,6 +5,7 @@ import { CONFIG } from '../config.js';
 import { camera, controls, scene } from './renderer.js';
 import { latheGroup } from '../machine/parts.js';
 import { tailstockGroup } from '../machine/tailstock.js';
+import { mountedToolGroup } from '../machine/carriage.js';
 
 const { view, appearance, machine } = CONFIG;
 const cfg = view.fit;
@@ -158,6 +159,34 @@ export function applyPreset(key) {
   camera.clearViewOffset();
   camera.position.fromArray(preset.position);
   controls.target.fromArray(preset.target);
+  controls.update();
+}
+
+let beforeZoom = null; // camera and target from before focusTool, for leaveTool
+
+/**
+ * Moves the orbit target onto the tool tip and the camera in to `distance`, keeping its angle.
+ * The machine moves in the next frame, so the tip is read then.
+ */
+export function focusTool(distance) {
+  if (!beforeZoom) beforeZoom = { position: camera.position.clone(), target: controls.target.clone() };
+  const dir = camera.position.clone().sub(controls.target).normalize();
+  requestAnimationFrame(() => {
+    const tip = mountedToolGroup.getWorldPosition(new THREE.Vector3());
+    controls.target.copy(tip);
+    camera.position.copy(tip).addScaledVector(dir, distance);
+    fitted = null;
+    controls.update();
+  });
+}
+
+/** Puts the camera back where focusTool found it. */
+export function leaveTool() {
+  if (!beforeZoom) return;
+  camera.position.copy(beforeZoom.position);
+  controls.target.copy(beforeZoom.target);
+  beforeZoom = null;
+  fitted = null;
   controls.update();
 }
 

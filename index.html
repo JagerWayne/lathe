@@ -66,7 +66,7 @@
       'js/sim/machine-control.js', 'js/sim/milling.js',
       'js/sim/tools.js', 'js/sim/update.js', 'js/sound.js', 'js/state.js', 'js/ui/cut-part.js',
       'js/ui/dro.js', 'js/ui/gcode-editor.js', 'js/ui/gcode-settings.js',
-      'js/ui/gcode-tab.js', 'js/ui/gcode-view.js', 'js/ui/gcode-widgets.js', 'js/ui/gcode-words.js',
+      'js/ui/gcode-tab.js', 'js/ui/gcode-run.js', 'js/ui/gcode-view.js', 'js/ui/gcode-widgets.js', 'js/ui/gcode-words.js',
       'js/ui/hud.js', 'js/ui/immersive.js', 'js/ui/milling.js', 'js/ui/panels.js', 'js/ui/pip-zoom.js', 'js/ui/pip.js', 'js/ui/project.js', 'js/ui/sheet.js',
       'js/ui/sidebar.js', 'js/ui/splash.js', 'js/ui/toast.js', 'js/ui/tool-picker.js',
       'js/ui/tool-preview.js',
@@ -635,7 +635,24 @@
   <div id="widgets" hidden></div>
 
   <div id="gc-strip" aria-label="Program">
-    <div class="gc-strip-lines"><div id="gc-prev"></div><div id="gc-cur"></div><div id="gc-next"></div></div>
+    <div id="gc-live">
+      <div class="gc-strip-lines"><div id="gc-prev"></div><div id="gc-cur"></div><div id="gc-next"></div></div>
+      <div class="gc-progress">
+        <div id="gc-progress" role="progressbar" aria-label="Program progress" aria-valuemin="0" aria-valuemax="100"><div id="gc-progress-fill"></div></div>
+        <span id="gc-left"></span>
+      </div>
+      <div class="gc-speeds">
+        <div id="gc-speed-buttons" role="group" aria-label="Simulation speed"></div>
+        <button id="gc-focus" aria-pressed="true">Zoom to cut</button>
+      </div>
+    </div>
+    <div id="gc-done" hidden>
+      <div id="gc-done-text" role="status"></div>
+      <div class="gc-speeds">
+        <button id="gc-save-stl">Save STL</button>
+        <button id="gc-again">Run again</button>
+      </div>
+    </div>
     <div class="gc-strip-foot"><div id="gc-strip-state" role="status"></div><button id="gc-exit">Editor</button></div>
     <div class="gc-note">Training simulator. Verify programs on your machine.</div>
   </div>

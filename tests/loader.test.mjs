@@ -5,8 +5,9 @@ import { readFileSync, readdirSync } from 'node:fs';
 
 const root = new URL('../', import.meta.url);
 const read = (path) => readFileSync(new URL(path, root), 'utf8');
+// readdir gives backslashes on Windows; the loader list uses forward slashes
 const list = (dir, ext) => readdirSync(new URL(dir, root), { recursive: true })
-  .filter((f) => f.endsWith(ext)).map((f) => `${dir}/${f}`);
+  .map((f) => f.replace(/\\/g, '/')).filter((f) => f.endsWith(ext)).map((f) => `${dir}/${f}`);
 
 const html = read('index.html');
 const listed = /var FILES = \[([\s\S]*?)\];/.exec(html)[1].match(/[^'\s,]+(?=')/g);

@@ -82,6 +82,17 @@ body.splash #gc-strip { display: none; }
 #gc-strip .gc-note { font-size: 9px; color: var(--yellow); margin-top: 2px; }
 #gc-strip.alarm { border-color: #fca5a5; background: rgba(127,29,29,0.92); }
 #gc-exit { padding: 0 10px; }
+/* Run strip: progress, speed buttons and the end card */
+#gc-strip button[aria-pressed="true"] { border-color: var(--yellow); color: var(--yellow); }
+.gc-progress { display: flex; align-items: center; gap: 6px; margin-top: 4px; font: 700 11px/16px ui-monospace, Menlo, monospace; }
+#gc-progress { flex: 1; height: 8px; border-radius: 4px; background: var(--surface-elev); overflow: hidden; }
+#gc-progress-fill { height: 100%; width: 0; background: #16a34a; }
+#gc-left { white-space: nowrap; }
+.gc-speeds { display: flex; gap: 5px; margin-top: 4px; }
+#gc-speed-buttons { display: flex; flex: 1; gap: 5px; min-width: 0; }
+#gc-speed-buttons button, #gc-focus, #gc-done button { flex: 1; min-width: 0; padding: 0 4px; }
+#gc-done { margin-top: 4px; }
+#gc-done-text { font-size: 12px; font-weight: 700; white-space: pre-line; margin-bottom: 4px; }
 @media (min-width: 820px) { #gc-strip { right: auto; width: 420px; left: 14px; } }
 
 /* Program readout widgets */

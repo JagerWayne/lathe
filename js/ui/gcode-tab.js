@@ -5,6 +5,7 @@ import { refitOnResize } from '../scene/fit.js';
 import { notify } from './toast.js';
 import { createEditor } from './gcode-editor.js';
 import { createView } from './gcode-view.js';
+import { createRunStrip } from './gcode-run.js';
 import { createSettings } from './gcode-settings.js';
 import { addProgramWidgets } from './gcode-widgets.js';
 import { typing } from '../input/keyboard.js';
@@ -198,6 +199,17 @@ $('gc-reset').addEventListener('click', () => {
   check();
   refresh();
 });
+// Run again from the end card: a fresh blank, then the program from its start
+function runAgain() {
+  exec.reset();
+  ran = false;
+  loaded = exec.load(editor.text, { freshBlank: true });
+  dirty = false;
+  path = exec.getPath();
+  preview.draw();
+  big.draw();
+  cycleStart();
+}
 const OPTIONS = { 'gc-single': 'singleBlock', 'gc-ostop': 'optionalStop', 'gc-skip': 'blockSkip', 'gc-dry': 'dryRun' };
 for (const [id, name] of Object.entries(OPTIONS)) {
   $(id).addEventListener('click', () => {
@@ -272,6 +284,7 @@ export function programReadout() {
 
 function refresh() {
   const { status, current, next } = programReadout();
+  updateRunStrip(status);
   const busy = BUSY.includes(status.state);
   body.classList.toggle('gc-busy', busy);
   editor.lock(busy);
@@ -360,6 +373,8 @@ panel.addEventListener('keydown', (e) => {
   if (e.target.matches('input, textarea, select')) e.stopPropagation();
 });
 
+// Before the first refresh, which reads it
+const updateRunStrip = createRunStrip(exec, { runAgain });
 editor.replace(loadAutosave() ?? (GCODE.samples[0] ? sampleText(GCODE.samples[0]) : ''));
 show('edit');
 sizeButton();
