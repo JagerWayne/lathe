@@ -300,6 +300,8 @@
       "id": "face-turn",
       "name": "Facing and turning",
       "group": "Basics",
+      "level": "Beginner",
+      "about": "Face the end, turn a step, add a chamfer and part off.",
       "lines": [
         "%",
         "O0001 (FACE AND TURN)",
@@ -349,6 +351,8 @@
       "id": "arcs",
       "name": "Radius and fillet pin",
       "group": "Basics",
+      "level": "Beginner",
+      "about": "Turn a pin with a radius and a fillet, then part off.",
       "lines": [
         "%",
         "O0002 (ROUNDED PIN)",
@@ -400,6 +404,8 @@
       "id": "thread-pin",
       "name": "Threaded pin M24",
       "group": "Basics",
+      "level": "Intermediate",
+      "about": "Rough with a canned cycle, cut a groove, then cut an M24 thread.",
       "lines": [
         "%",
         "O0003 (THREADED PIN M24X2)",
@@ -470,6 +476,8 @@
       "id": "nut",
       "name": "Hex nut M16",
       "group": "Hardware",
+      "level": "Advanced",
+      "about": "Turn a brass hex nut: drill and bore, cut an internal thread, mill six flats.",
       "lines": [
         "%",
         "O0007 (HEX NUT M16X2, 24 AF)",
@@ -577,6 +585,8 @@
       "id": "bolt",
       "name": "Hex bolt M14",
       "group": "Hardware",
+      "level": "Advanced",
+      "about": "Turn and thread a hex bolt, then mill the flats on the head.",
       "lines": [
         "%",
         "O0008 (HEX BOLT M14X2, 25 THREAD)",
@@ -667,6 +677,8 @@
       "id": "spacer",
       "name": "Spacer bush",
       "group": "Hardware",
+      "level": "Intermediate",
+      "about": "Turn the outside of a spacer bush and drill its bore.",
       "lines": [
         "%",
         "O0009 (SPACER 22 OD, 8 ID, 10 LONG)",
@@ -730,6 +742,8 @@
       "id": "shaft",
       "name": "Shaft with keyway",
       "group": "Machine parts",
+      "level": "Intermediate",
+      "about": "Turn a stepped shaft and cut a keyway.",
       "lines": [
         "%",
         "O0010 (STEPPED SHAFT, 4 MM KEYWAY)",
@@ -805,6 +819,8 @@
       "id": "gear",
       "name": "Spur gear M1 Z20",
       "group": "Machine parts",
+      "level": "Advanced",
+      "about": "Turn a gear blank, then cut the teeth with a gear cutter.",
       "lines": [
         "%",
         "O0005 (GEAR M1 Z20, 8 BORE)",
@@ -891,6 +907,8 @@
       "id": "pulley",
       "name": "V-belt pulley",
       "group": "Machine parts",
+      "level": "Intermediate",
+      "about": "Turn a V-belt pulley: the outside, a V groove and the bore.",
       "lines": [
         "%",
         "O0011 (V PULLEY 36 DIA, 8 BORE)",
@@ -971,6 +989,8 @@
       "id": "knob",
       "name": "Knob with arcs",
       "group": "Turned shapes",
+      "level": "Beginner",
+      "about": "Turn a domed knob with a finger cove and a neck.",
       "lines": [
         "%",
         "O0012 (DOMED KNOB, 28 DIA)",
@@ -1036,6 +1056,8 @@
       "id": "pawn",
       "name": "Chess pawn",
       "group": "Turned shapes",
+      "level": "Advanced",
+      "about": "Turn a chess pawn with a carbide tool that cuts both ways.",
       "lines": [
         "%",
         "O0013 (CHESS PAWN, 40 HIGH)",
@@ -1123,6 +1145,8 @@
       "id": "hex",
       "name": "Hexagon bar 17 AF",
       "group": "Milled",
+      "level": "Advanced",
+      "about": "Turn a brass bar, then mill six flats for a hexagon.",
       "lines": [
         "%",
         "O0004 (HEXAGON 17 AF, 12 LONG)",
@@ -1194,6 +1218,8 @@
       "id": "square-face",
       "name": "Square drive 14 AF",
       "group": "Milled",
+      "level": "Advanced",
+      "about": "Mill a square on the end, using the C axis.",
       "lines": [
         "%",
         "O0006 (SQUARE 14 AF ON THE END)",

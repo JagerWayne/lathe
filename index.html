@@ -69,7 +69,7 @@
       'js/ui/ask.js', 'js/ui/dro.js', 'js/ui/gcode-editor.js', 'js/ui/gcode-settings.js',
       'js/ui/gcode-tab.js', 'js/ui/gcode-run.js', 'js/ui/gcode-view.js', 'js/ui/gcode-widgets.js', 'js/ui/gcode-words.js',
       'js/ui/help.js', 'js/ui/hud.js', 'js/ui/immersive.js', 'js/ui/milling.js', 'js/ui/offline.js', 'js/ui/panels.js', 'js/ui/pip-zoom.js', 'js/ui/pip.js', 'js/ui/project.js', 'js/ui/sheet.js',
-      'js/ui/sidebar.js', 'js/ui/splash.js', 'js/ui/toast.js', 'js/ui/tool-picker.js',
+      'js/ui/samples.js', 'js/ui/sidebar.js', 'js/ui/splash.js', 'js/ui/toast.js', 'js/ui/tool-picker.js',
       'js/ui/tool-preview.js',
       'js/ui/widget-dialog.js', 'js/ui/widgets.js', 'js/workpiece/mesh.js',
       'js/workpiece/milled.js', 'js/workpiece/offcuts.js', 'js/workpiece/profile.js',
@@ -270,6 +270,13 @@
     <p id="prog-empty" hidden>No saved programs yet.</p>
     <ul id="prog-list" class="prog-list"></ul>
     <div class="row"><button class="btn" type="button" id="prog-close">Close</button></div>
+  </dialog>
+
+  <dialog id="samples-dialog" class="name-dialog samples-dialog" aria-labelledby="samples-title">
+    <h2 id="samples-title">Samples</h2>
+    <p>Pick one. It mounts a new blank.</p>
+    <div id="samples-list"></div>
+    <div class="row"><button class="btn" type="button" id="samples-close">Close</button></div>
   </dialog>
 
   <dialog id="stl-dialog" class="name-dialog" aria-labelledby="stl-title">
@@ -538,7 +545,7 @@
 
         <div class="gc-view" id="gc-view-edit">
           <div class="gc-tools">
-            <select id="gc-sample" class="gc-lockable" aria-label="Sample programs"><option value="">Samples…</option></select>
+            <button id="gc-samples" class="gc-lockable">Samples…</button>
             <button id="gc-new" class="gc-lockable">New</button>
             <button id="gc-back" class="gc-lockable" hidden>Get back my program</button>
             <button id="gc-open" class="gc-lockable">Open</button>

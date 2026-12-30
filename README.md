@@ -54,7 +54,7 @@ chuck. Choosing a turning tool releases the C axis.
 ## G-code simulator
 
 The **G-code** tab runs lathe programs on the same machine you turn by hand.
-Pick a sample, or type, paste or open a `.nc` file, then tap **Cycle Start**.
+Pick a sample, or type, paste or open a `.nc` file, then tap **Cycle Start**. **Samples…** shows a card for each sample: a picture of its tool path, the material, the run time at 1× and the level. **My programs** keeps named copies of your programs on this phone (Open, Delete). **Save** names the file after the title, such as `O0007-hex-nut-m16.nc`.
 **Check** shows the toolpath as a flat drawing, **Run** has Single Block, Optional
 Stop, Block Skip, Dry Run and the overrides, and **Tools** sets the tool table and
 work offsets. Errors name the line. While a program runs the manual controls are
@@ -62,7 +62,7 @@ locked; **Reset** stops it and gives them back.
 
 X is a diameter, lengths are in mm (or inch with G20). A comment such as
 `(STOCK D40 L80 ALU)` mounts that blank if the current one is untouched. Choosing a
-sample, or Cycle Start after a part was cut off, asks first and then mounts a fresh one. Picking a sample, opening a file or New keeps your own program: **Get back my program** brings it back, even after a reload.
+sample, or Cycle Start after a part was cut off, asks first and then mounts a fresh one. Picking a sample, opening a file or New keeps your own program: **Get back my program** brings it back, even after a reload. When a simple error has a safe fix, such as a cut with no feed (G99, mm/rev), a **Fix it** button writes it into the program; Undo takes it back.
 
 Supported (Fanuc, G-code system A):
 

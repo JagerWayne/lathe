@@ -9,6 +9,7 @@ import { createRunStrip } from './gcode-run.js';
 import { createSettings } from './gcode-settings.js';
 import { addProgramWidgets } from './gcode-widgets.js';
 import { findFix } from '../gcode/fixes.js';
+import { openSamples } from './samples.js';
 import { typing } from '../input/keyboard.js';
 import {
   GCODE, sampleText, loadAutosave, autosave, saveProgramFile, renumber, loadPrevious, keepPrevious, dropPrevious,
@@ -80,23 +81,8 @@ function offerFix() {
   offered = fix ? { ...fix, source: editor.text } : null;
 }
 
-const options = $('gc-sample');
-const groups = new Map();
-for (const sample of GCODE.samples) {
-  let group = groups.get(sample.group);
-  if (!group) {
-    group = Object.assign(document.createElement('optgroup'), { label: sample.group });
-    groups.set(sample.group, group);
-    options.appendChild(group);
-  }
-  group.appendChild(new Option(sample.name, sample.id));
-}
-options.addEventListener('change', () => {
-  const sample = GCODE.samples.find((s) => s.id === options.value);
-  options.value = '';
-  // A sample is a new job: it gets a new blank, whatever was done to the old one
-  if (sample) replaceProgram(sampleText(sample), `${sample.name}: new blank mounted`, { freshBlank: true, sample: true });
-});
+// A sample is a new job: it gets a new blank, whatever was done to the old one
+$('gc-samples').addEventListener('click', () => openSamples((sample) => replaceProgram(sampleText(sample), `${sample.name}: new blank mounted`, { freshBlank: true, sample: true })));
 
 /**
  * Puts another program in the editor. The user's own program is kept first, so a sample does not
