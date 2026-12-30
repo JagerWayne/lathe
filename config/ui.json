@@ -58,9 +58,9 @@
     ]
   },
   "measure": {
-    "_about": "Caliper (Measure button). snapMm: a tap moves to a step or groove corner this close. edgeBendCm: how sharp a bend must be to count as a corner.",
+    "_about": "Caliper (Measure button). snapMm: a tap moves to a step or groove corner this close. edgeSlope: how much the slope must change (tan of the angle) to count as a corner, so a taper of about 3 degrees or more counts.",
     "snapMm": 3,
-    "edgeBendCm": 0.01,
+    "edgeSlope": 0.05,
     "prompt": "Caliper: tap the workpiece. Tap again for a second point.",
     "length": "Length",
     "pointA": "A",
@@ -80,7 +80,7 @@
     "rightEnd": "Right end",
     "to": "to",
     "bore": "Bore Ø",
-    "note": "Sizes in mm, to scale. Turned sizes only: flats from milling are not drawn.",
+    "note": "Sizes in mm, to scale. Turned sizes only: flats (hex, square, milled) are not drawn.",
     "saved": "Saved {file}. It is in your downloads.",
     "sample": 300
   },

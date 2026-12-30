@@ -4,15 +4,16 @@ import { CONFIG } from '../config.js';
 import { stock } from '../state.js';
 import { events } from '../events.js';
 import { profileRadii, innerRadii, getSliceSpacing } from '../workpiece/profile.js';
-import { allCorners } from '../modules/outline.js';
+import { profileCorners, allCorners } from '../modules/outline.js';
 import { download } from '../project/files.js';
 
 const cfg = CONFIG.ui.drawing;
+const caliper = CONFIG.ui.measure;
 const $ = (id) => document.getElementById(id);
 const canvas = $('drawing-canvas');
 const g = canvas.getContext('2d');
 const W = 1000;
-const H = 520;
+const H = 560;
 canvas.width = W;
 canvas.height = H;
 const INK = '#111827';
@@ -26,11 +27,13 @@ const dia = (r) => (r * 20).toFixed(1);
 function draw() {
   const end = stock.end;
   const spacing = getSliceSpacing();
-  const samples = new Set(allCorners(profileRadii, innerRadii, end, CONFIG.ui.measure.edgeBendCm));
+  // Sections run between outer-profile corners. The step's last slice of one section is its corner,
+  // so a section's diameter is read just inside each end.
+  const corners = profileCorners(profileRadii, end, caliper.edgeSlope, spacing);
+  const samples = new Set(allCorners(profileRadii, innerRadii, end, caliper.edgeSlope, spacing));
   const every = Math.max(1, Math.round(end / cfg.sample));
   for (let i = 0; i <= end; i += every) samples.add(i);
   const idx = [...samples].sort((a, b) => a - b);
-  const corners = allCorners(profileRadii, innerRadii, end, CONFIG.ui.measure.edgeBendCm);
 
   let maxR = 0;
   let maxBore = 0;
@@ -39,7 +42,7 @@ function draw() {
     maxBore = Math.max(maxBore, innerRadii[i]);
   }
   const length = mm(stock.len);
-  const left = 90, right = 60, top = 170, bottom = 120;
+  const left = 90, right = 60, top = 170, bottom = 150;
   const s = Math.min((W - left - right) / length, (H - top - bottom) / mm(2 * maxR));   // px per mm
   const cy = top + (H - top - bottom) / 2;
   const x = (i) => left + mm(i * spacing) * s;
@@ -49,31 +52,32 @@ function draw() {
   g.fillRect(0, 0, W, H);
   g.font = '26px system-ui, sans-serif';
   g.textBaseline = 'middle';
-  g.fillStyle = INK;
   g.textAlign = 'left';
+  g.fillStyle = INK;
   g.fillText(cfg.title, 24, 34);
   if (maxBore > 0) {
     g.font = '24px system-ui, sans-serif';
     g.fillText(`${cfg.bore}${dia(maxBore)}`, 24, 72);
   }
 
-  // Outline: the outer profile, top and bottom, filled; the bore is drawn white over it
-  const outline = (profile, sign) => idx.map((i) => [x(i), y(profile[i], sign)]);
-  const shape = (profile) => {
-    const up = outline(profile, -1);
-    const down = outline(profile, 1).reverse();
+  // Outline: the outer profile, filled; the bore is drawn white over it where it exists
+  const shape = (profile, keep) => {
+    const pts = idx.filter(keep);
+    if (!pts.length) return false;
     g.beginPath();
+    const up = pts.map((i) => [x(i), y(profile[i], -1)]);
+    const down = pts.map((i) => [x(i), y(profile[i], 1)]).reverse();
     [...up, ...down].forEach(([px, py], k) => (k ? g.lineTo(px, py) : g.moveTo(px, py)));
     g.closePath();
+    return true;
   };
-  shape(profileRadii);
+  shape(profileRadii, () => true);
   g.fillStyle = FILL;
   g.fill();
   g.strokeStyle = INK;
   g.lineWidth = 3;
   g.stroke();
-  if (maxBore > 0) {
-    shape(innerRadii);
+  if (shape(innerRadii, (i) => innerRadii[i] > 0)) {
     g.fillStyle = '#fff';
     g.fill();
     g.stroke();
@@ -89,42 +93,48 @@ function draw() {
   g.stroke();
   g.setLineDash([]);
 
-  // Diameters: one dimension line per step, taper or groove, staggered above the part
+  // Sections: a diameter dimension above the part (staggered), and a length below it
   g.strokeStyle = INK;
   g.fillStyle = INK;
   g.lineWidth = 2;
   g.font = '24px system-ui, sans-serif';
   g.textAlign = 'center';
   const topY = y(maxR, -1);
-  corners.slice(0, -1).forEach((a, k) => {
+  const low = y(maxR, 1) + 46;
+  const rows = corners.slice(0, -1).map((a, k) => {
     const b = corners[k + 1];
-    const da = profileRadii[a];
+    const da = profileRadii[Math.min(a + 1, b)];
     const db = profileRadii[b];
-    const label = Math.abs(da - db) > 1e-4 ? `Ø ${dia(da)} ${cfg.to} ${dia(db)}` : `Ø ${dia((da + db) / 2)}`;
+    return { a, b, da, db, k };
+  });
+  for (const { a, b, da, db, k } of rows) {
+    const label = dia(da) !== dia(db) ? `Ø ${dia(da)} ${cfg.to} ${dia(db)}` : `Ø ${dia(da)}`;
     const level = topY - 26 - (k % 2) * 40;
     const x0 = x(a), x1 = x(b);
     g.beginPath();
     g.moveTo(x0, level); g.lineTo(x1, level);
     g.moveTo(x0, level - 8); g.lineTo(x0, level + 8);
     g.moveTo(x1, level - 8); g.lineTo(x1, level + 8);
-    g.moveTo(x0, y(da, -1)); g.lineTo(x0, level + 8);
+    g.moveTo(x0, y(profileRadii[a], -1)); g.lineTo(x0, level + 8);
     g.moveTo(x1, y(db, -1)); g.lineTo(x1, level + 8);
     g.stroke();
     g.textBaseline = 'bottom';
     g.fillText(label, (x0 + x1) / 2, level - 4);
-  });
+    g.textBaseline = 'top';   // the section length under the part, in two staggered rows
+    g.fillText(`${mm((b - a) * spacing).toFixed(1)} mm`, (x0 + x1) / 2, low + 2 + (k % 2) * 26);
+  }
 
-  // Length: a dimension line below the part, with the chuck and the right end named on it
-  const low = y(maxR, 1) + 46;
+  // Overall length: a dimension line below the sections, with the chuck and the right end named on it
+  const at = low + 66;
   g.beginPath();
-  g.moveTo(x(0), low); g.lineTo(x(end), low);
-  g.moveTo(x(0), low - 10); g.lineTo(x(0), low + 10);
-  g.moveTo(x(end), low - 10); g.lineTo(x(end), low + 10);
-  g.moveTo(x(0), y(profileRadii[0], 1)); g.lineTo(x(0), low + 10);
-  g.moveTo(x(end), y(profileRadii[end], 1)); g.lineTo(x(end), low + 10);
+  g.moveTo(x(0), at); g.lineTo(x(end), at);
+  g.moveTo(x(0), at - 10); g.lineTo(x(0), at + 10);
+  g.moveTo(x(end), at - 10); g.lineTo(x(end), at + 10);
+  g.moveTo(x(0), y(profileRadii[0], 1)); g.lineTo(x(0), at + 10);
+  g.moveTo(x(end), y(profileRadii[end], 1)); g.lineTo(x(end), at + 10);
   g.stroke();
   g.textBaseline = 'top';
-  g.fillText(`${cfg.chuck}  ·  ${cfg.length} ${mm(stock.len).toFixed(1)} mm  ·  ${cfg.rightEnd}`, (x(0) + x(end)) / 2, low + 14);
+  g.fillText(`${cfg.chuck}  ·  ${cfg.length} ${mm(stock.len).toFixed(1)} mm  ·  ${cfg.rightEnd}`, (x(0) + x(end)) / 2, at + 14);
 
   g.textAlign = 'left';
   g.fillStyle = LINE;

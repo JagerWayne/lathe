@@ -34,18 +34,22 @@ let points = [];   // local X of each point, in cm: one, or two for a length
 
 const mm = (cm) => (cm * 10).toFixed(1);
 
-/** Slice of a tap, moved onto the nearest corner of the profile within snapMm (else unchanged). */
+/**
+ * Slice of a tap. A corner within snapMm takes the tap: a step lies between the corner and the
+ * slice after it, so a tap on the right of the corner takes the slice after it, and a tap on the
+ * left takes the corner. The chuck face and the right end are not moved.
+ */
 function snapSlice(i) {
-  const reach = (cfg.snapMm / 10) / getSliceSpacing();
-  let best = i;
+  const spacing = getSliceSpacing();
+  const reach = (cfg.snapMm / 10) / spacing;
+  let best = null;
   let gap = reach + 1;
-  for (const c of allCorners(profileRadii, innerRadii, stock.end, cfg.edgeBendCm)) {
+  for (const c of allCorners(profileRadii, innerRadii, stock.end, cfg.edgeSlope, spacing)) {
     const d = Math.abs(c - i);
     if (d <= reach && d < gap) { best = c; gap = d; }
   }
-  // A corner is the slice on the far side of a step: keep the side that was tapped (not at the ends)
-  if (best !== i && best > 0 && best < stock.end) best += Math.sign(i - best);
-  return best;
+  if (best === null) return i;
+  return best > 0 && best < stock.end && i > best ? best + 1 : best;
 }
 
 /** Lines of the readout for one point on the part: size, bore, undercuts, position. */
@@ -111,8 +115,10 @@ function nudge(step) {
 
 /** A tap at local X (cm): the first point, or the second point of a length; a third tap starts again. */
 export function measureAt(localX) {
+  if (sliceIndexAt(CHUCK_FACE_X + localX) < 0) return;   // off the part: not a point
   const spacing = getSliceSpacing();
   const at = snapSlice(Math.round(localX / spacing)) * spacing;
+  points = points.filter((x) => sliceIndexAt(CHUCK_FACE_X + x) >= 0);   // part cut off since
   if (points.length === 2) points = [];
   points.push(at);
   updateMeasure();
@@ -156,7 +162,7 @@ canvas.addEventListener('pointerup', (e) => {
   if (hit) measureAt(hit.point.x - CHUCK_FACE_X);
 });
 pipFrame.addEventListener('pointerup', (e) => {
-  if (!tapped(e) || e.target.id === 'btn-pip-cycle') return;
+  if (!tapped(e) || e.target.closest('button')) return;   // the top view's own buttons are not taps
   const rect = pipFrame.getBoundingClientRect();
   const slice = endViewSlice();                       // the end view has one slice only
   if (slice !== null) return measureAt(slice * getSliceSpacing());
