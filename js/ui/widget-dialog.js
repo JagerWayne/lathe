@@ -72,3 +72,8 @@ dialog.addEventListener('pointerdown', (e) => { downOutside = e.target === dialo
 dialog.addEventListener('click', (e) => { if (downOutside && e.target === dialog) dialog.close(); });
 // Machine shortcuts stay quiet behind the dialog, except E-stop
 dialog.addEventListener('keydown', (e) => { if (e.code !== 'Space') e.stopPropagation(); });
+
+// Nor may its late mousedown move the size slider
+dialog.addEventListener('mousedown', (e) => {
+  if (!armed) { e.preventDefault(); e.stopImmediatePropagation(); }
+}, true);
