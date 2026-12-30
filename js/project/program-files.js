@@ -33,10 +33,9 @@ export function setFromSample(on) {
 export const autosave = (source) => write(PROGRAM, source);
 
 export function saveProgramFile(source) {
-  const o = /^\s*O(\d+)/m.exec(source);
   const link = document.createElement('a');
   link.href = URL.createObjectURL(new Blob([source], { type: 'text/plain' }));
-  link.download = `${o ? `O${o[1]}` : 'program'}.nc`;
+  link.download = `${programFileName(source)}.nc`;
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
