@@ -617,6 +617,17 @@ on('btn-pip-cycle', () => {
   setPiPMode(next === 'off' ? 'compact' : next);
 });
 for (const b of document.querySelectorAll('[data-pip]')) b.addEventListener('click', () => setPiPMode(b.dataset.pip));
+
+// Text size (View tab): Normal or Large. The CSS for Large is in styles.css (html[data-text]).
+// (The html element carries the value too, so the buttons are picked by their tag.)
+export function setTextSize(size) {
+  state.textSize = size;
+  document.documentElement.dataset.text = size;
+  keepSetting('textSize', size);
+  for (const b of document.querySelectorAll('button[data-text]')) b.classList.toggle('active', b.dataset.text === size);
+}
+for (const b of document.querySelectorAll('button[data-text]')) b.addEventListener('click', () => setTextSize(b.dataset.text));
+setTextSize(state.textSize);
 for (const b of document.querySelectorAll('[data-cam]')) {
   b.addEventListener('click', () => { applyPreset(b.dataset.cam); rememberView(); });
 }

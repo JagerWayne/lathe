@@ -2,6 +2,7 @@
 // G-code program is one the user wrote. No imports, so node tests can load it.
 export const SETTINGS_KEY = 'lathe-settings';
 const PIP_MODES = ['off', 'compact', 'expanded', 'split'];
+const TEXT_SIZES = ['normal', 'large'];
 
 /** Keeps only saved values of the right type. Anything else falls back to the default. */
 export function checkSettings(raw, materialIds) {
@@ -9,6 +10,7 @@ export function checkSettings(raw, materialIds) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
   if (materialIds.includes(raw.material)) out.material = raw.material;
   if (PIP_MODES.includes(raw.pipMode)) out.pipMode = raw.pipMode;
+  if (TEXT_SIZES.includes(raw.textSize)) out.textSize = raw.textSize;
   for (const key of ['muted', 'workLight', 'droDiameterMode']) {
     if (typeof raw[key] === 'boolean') out[key] = raw[key];
   }

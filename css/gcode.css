@@ -1,7 +1,7 @@
 /* G-code tab, run view and program widgets */
 .tab-bar { grid-template-columns: repeat(5, 1fr); }
 #tab-gcode.active { min-height: 100%; height: 100%; gap: 6px; }
-#tab-gcode button, #gc-strip button { min-height: 40px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-elev); color: var(--text); font-weight: 700; font-size: 12px; cursor: pointer; }
+#tab-gcode button, #gc-strip button { min-height: 44px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-elev); color: var(--text); font-weight: 700; font-size: 12px; cursor: pointer; }
 #tab-gcode .btn.primary, #gc-start { background: #16a34a; border-color: #16a34a; }
 #tab-gcode button[aria-pressed="true"] { border-color: var(--yellow); color: var(--yellow); }
 #tab-gcode button:disabled { opacity: 0.4; }
@@ -14,8 +14,8 @@
 #gc-view-run > *, #gc-view-setup > * { flex-shrink: 0; }
 .gc-tools { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .gc-tools > * { min-width: 0; padding: 0 2px; }
-.gc-tools select { grid-column: span 2; width: 100%; min-height: 40px; }
-.gc-findbar input, .gc-fields input, .gc-toolhead select { min-width: 0; width: 100%; min-height: 40px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-solid); color: var(--text); padding: 0 8px; user-select: text; -webkit-user-select: text; }
+.gc-tools select { grid-column: span 2; width: 100%; min-height: 44px; }
+.gc-findbar input, .gc-fields input, .gc-toolhead select { min-width: 0; width: 100%; min-height: 44px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-solid); color: var(--text); padding: 0 8px; user-select: text; -webkit-user-select: text; }
 #gc-preview { width: 100%; height: 78px; flex-shrink: 0; background: #0f1218; border-radius: 10px; }
 @media (max-height: 759px) { #gc-preview { display: none; } }
 #gc-check { width: 100%; flex: 1; min-height: 180px; background: #0f1218; border-radius: 10px; touch-action: manipulation; }
@@ -45,7 +45,7 @@
 #gc-warn:empty { display: none; }
 .gc-keypad { display: flex; flex-direction: column; gap: 3px; }
 .gc-keypad > div { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 3px; }
-#tab-gcode .gc-keypad button { min-height: 34px; min-width: 0; padding: 0; border-radius: 7px; font: 700 13px ui-monospace, Menlo, monospace; }
+#tab-gcode .gc-keypad button { min-height: 44px; min-width: 0; padding: 0; border-radius: 7px; font: 700 13px ui-monospace, Menlo, monospace; }
 .gc-keypad.off { opacity: 0.4; pointer-events: none; }
 #gc-pad { flex-shrink: 0; }
 

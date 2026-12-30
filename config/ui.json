@@ -14,7 +14,8 @@
     "blankShape": "round",
     "tailstockTool": "live",
     "gear": "high",
-    "muted": false
+    "muted": false,
+    "textSize": "normal"
   },
   "fullscreenOnFirstTap": true,
   "splash": {

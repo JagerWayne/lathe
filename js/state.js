@@ -56,6 +56,7 @@ export const state = {
   workLightOn: d.workLight,
   muted: d.muted,
   pipMode: d.pipMode,                      // 'off' | 'compact' | 'expanded' | 'split'
+  textSize: d.textSize,                    // 'normal' | 'large' (View tab)
   measuring: false,
 
   // Runtime flags

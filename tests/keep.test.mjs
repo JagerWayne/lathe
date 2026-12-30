@@ -10,6 +10,11 @@ test('keeps valid settings and drops the rest', () => {
   assert.deepEqual(kept, { material: 'brass', pipMode: 'split', muted: true, workLight: false });
 });
 
+test('keeps the text size only when it is normal or large', () => {
+  assert.deepEqual(checkSettings({ textSize: 'large' }, MATERIALS), { textSize: 'large' });
+  assert.deepEqual(checkSettings({ textSize: 'huge' }, MATERIALS), {});
+});
+
 test('rejects unknown materials, modes and non-object storage', () => {
   assert.deepEqual(checkSettings({ material: 'gold', pipMode: 'huge' }, MATERIALS), {});
   assert.deepEqual(checkSettings(null, MATERIALS), {});

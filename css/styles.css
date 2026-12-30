@@ -208,10 +208,10 @@ html, body {
 
 .pip-cycle-btn {
   position: absolute;
-  top: 4px;
-  right: 4px;
-  width: 30px;
-  height: 30px;
+  top: 0;
+  right: 0;
+  width: 44px;
+  height: 44px;
   border-radius: 8px;
   border: 1px solid rgba(255,255,255,0.2);
   background: rgba(15, 18, 24, 0.82);
@@ -230,12 +230,14 @@ html, body {
   left: 0;
   bottom: 22px;
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
   z-index: 2;
 }
+/* Each touch target is 44x44 (the row of three is 132px, fits the 172px compact top view) */
 .pip-zoom button {
-  width: 36px;
-  height: 30px;
+  width: 44px;
+  height: 44px;
+  margin-left: -14px;
   padding: 0;
   border: 0;
   background: none;
@@ -254,7 +256,10 @@ html, body {
   font-size: 15px;
   line-height: 24px;
 }
-#pip-frame.expanded .pip-zoom button, #pip-frame.split .pip-zoom button { width: 44px; height: 44px; }
+.pip-zoom button:first-child { margin-left: 0; }
+/* The smaller top view when the menu is full height on a phone: the row is 12px too wide */
+body:has(#bottom-sheet.snap-full):not(.drawer-hidden) #pip-frame .pip-zoom button { margin-left: -6px; }
+body:has(#bottom-sheet.snap-full):not(.drawer-hidden) #pip-frame .pip-zoom button:first-child { margin-left: 0; }
 #pip-frame.expanded .pip-zoom span, #pip-frame.split .pip-zoom span { width: 32px; height: 32px; line-height: 30px; }
 
 /* Mode Badge for Freehand Carving */
@@ -498,7 +503,7 @@ input[type="range"] {
   -webkit-appearance: none;
   appearance: none;
   width: 100%;
-  height: 36px;
+  height: 44px;
   background: transparent;
   margin: 0;
   cursor: pointer;
@@ -665,7 +670,7 @@ input[type="range"]::-moz-range-thumb {
   .pill-label { font-size: 8px; letter-spacing: 0; }
   .pill-val { font-size: 11px; }
   .top-actions { gap: 4px; }
-  .icon-btn { min-width: 40px; padding: 0 6px; }
+  .icon-btn { min-width: 44px; padding: 0 6px; }
   .icon-btn.estop { min-width: 46px; }
 }
 
@@ -770,7 +775,7 @@ select {
 }
 .hint { font-size: 10px; color: var(--text-dim); text-transform: none; letter-spacing: 0; font-weight: 500; }
 #spindle-rec-label { color: var(--yellow); font-weight: 700; }
-.chip.small { min-height: 30px; font-size: 11px; }
+.chip.small { min-height: 44px; font-size: 11px; }
 .chip:disabled, .btn:disabled { opacity: 0.4; cursor: default; }
 .score { font: 700 13px/1.6 ui-monospace, Menlo, monospace; white-space: pre-line; }
 [hidden] { display: none !important; }
@@ -1037,7 +1042,7 @@ body.splash > *:not(#viewport):not(#splash):not(#webgl-fallback):not(#startup-er
 #w-divide { width: var(--s); }
 #mill-card { display: block; }
 #mill-card > * + * { margin-top: 10px; }
-#mill-card summary { min-height: 30px; cursor: pointer; justify-content: flex-start; gap: 6px; }
+#mill-card summary { min-height: 44px; cursor: pointer; justify-content: flex-start; gap: 6px; }
 #mill-card summary::before { content: '▸'; }
 #mill-card[open] summary::before { content: '▾'; }
 .mill-inputs { display: flex; gap: 8px; }
@@ -1081,8 +1086,36 @@ body.splash > *:not(#viewport):not(#splash):not(#webgl-fallback):not(#startup-er
 #lesson[hidden] { display: none; }
 #lesson summary { cursor: pointer; line-height: 1.4; }
 #lesson-next { display: block; margin-top: 2px; color: var(--yellow); font-weight: 700; }
-#lesson-close { margin-top: 6px; min-height: 32px; padding: 0 10px; border: 1px solid var(--border); border-radius: 99px; background: transparent; color: var(--text); font: 600 12px system-ui, sans-serif; }
+#lesson-close { margin-top: 6px; min-height: 44px; padding: 0 10px; border: 1px solid var(--border); border-radius: 99px; background: transparent; color: var(--text); font: 600 12px system-ui, sans-serif; }
 #lesson-steps { margin: 6px 0 0; padding-left: 20px; line-height: 1.5; }
 #lesson-steps li.done { color: var(--text-dim); text-decoration: line-through; }
 #lesson-steps li.done::marker { content: "✓ "; }
 #lesson-steps li.next { color: var(--yellow); font-weight: 700; }
+
+/* Text size, set on the View tab (panels.js sets html[data-text]). Only small text grows;
+   boxes keep their sizes, so a Large label can wrap or scroll but not move a control. */
+html[data-text="large"] .pill-label { font-size: 11px; }
+html[data-text="large"] .pill-val { font-size: 15px; }
+html[data-text="large"] .hint { font-size: 12px; }
+html[data-text="large"] .btn { font-size: 15px; }
+html[data-text="large"] .tab-btn { font-size: 14px; white-space: nowrap; }
+html[data-text="large"] .chip { font-size: 14px; }
+html[data-text="large"] .chip.small { font-size: 13px; }
+html[data-text="large"] .card-title { font-size: 13px; }
+html[data-text="large"] .slider-header { font-size: 14px; }
+html[data-text="large"] .w-label, html[data-text="large"] .w-value { font-size: 12px; }
+html[data-text="large"] #info-toast { font-size: 15px; }
+html[data-text="large"] #widgets .w-label, html[data-text="large"] #widgets .w-value, html[data-text="large"] #widgets .w-step { font-size: 12px; }
+html[data-text="large"] #side-bar button { font-size: 12px; }
+html[data-text="large"] #load-meter, html[data-text="large"] .pip-badge { font-size: 11px; }
+html[data-text="large"] .toast-text { font-size: 14px; }
+html[data-text="large"] .dro-read b, html[data-text="large"] .mill-inputs label { font-size: 13px; }
+html[data-text="large"] #tab-gcode button, html[data-text="large"] #gc-strip button { font-size: 14px; }
+html[data-text="large"] .gc-training, html[data-text="large"] #gc-info, html[data-text="large"] #gc-warn,
+html[data-text="large"] #gc-strip-state, html[data-text="large"] .gc-field, html[data-text="large"] #gc-alarm { font-size: 12px; }
+html[data-text="large"] #gc-strip .gc-note { font-size: 11px; }
+html[data-text="large"] .tool-card span, html[data-text="large"] .tp-text small { font-size: 12px; }
+@media (max-width: 440px) {
+  html[data-text="large"] .pill-val { font-size: 13px; }
+}
+
