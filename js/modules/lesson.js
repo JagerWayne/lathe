@@ -3,7 +3,8 @@
 const TESTS = {
   spindle: (p) => p.powerOn,
   move: (p) => p.moved,
-  cut: (p) => p.cut,
+  cut: (p) => p.cutMm >= p.cutTargetMm,
+  retract: (p) => p.clear,
   stop: (p) => !p.powerOn,
   save: (p) => p.saved
 };

@@ -220,9 +220,12 @@
 
   <div id="measure-panel" hidden></div>
   <div id="info-toast" role="status"></div>
-  <section id="lesson" hidden aria-labelledby="lesson-title">
-    <div class="lesson-head"><b id="lesson-title"></b><button type="button" id="lesson-close"></button></div>
-    <ol id="lesson-steps"></ol>
+  <section id="lesson" hidden>
+    <details>
+      <summary><b id="lesson-title"></b> <span id="lesson-count"></span><span id="lesson-next"></span></summary>
+      <ol id="lesson-steps"></ol>
+      <button type="button" id="lesson-close"></button>
+    </details>
   </section>
 
   <dialog id="cut-part-dialog" class="name-dialog" aria-labelledby="cut-part-title">
@@ -271,7 +274,6 @@
     <button class="icon-btn" id="btn-redo" title="Redo (Ctrl+Y)" aria-label="Redo">↷</button>
     <button class="icon-btn" id="btn-measure" title="Caliper: tap the workpiece">Measure</button>
     <button class="icon-btn" id="btn-mute" title="Sound on / off">🔊</button>
-    <button class="icon-btn" id="btn-help" title="Tips and the first-part steps">Help</button>
   </div>
 
   <!-- Collision Alert Toast -->
@@ -644,6 +646,7 @@
     <button id="btn-drawer" aria-pressed="true" title="Hide or show the menu"><b>▼</b>Menu</button>
     <button id="btn-widgets" title="Choose the widgets"><b>◎</b>Widgets</button>
     <button id="btn-tool-picker" title="Choose a tool and size"><b>🛠</b>Tools</button>
+    <button id="btn-help" title="Tips and the first-part steps"><b>?</b>Help</button>
   </div>
 
   <div id="widgets" hidden></div>

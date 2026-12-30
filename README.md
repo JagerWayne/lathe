@@ -26,8 +26,9 @@ All paths are relative, so it also works on GitHub Pages under `/lathe/`.
 - **Project tab:** blueprint challenges with a score, save/load, STL export.
 - **Floating buttons:** undo, redo, Measure (caliper: tap the workpiece), sound, Help.
 - **First visit:** a few tips open once. **Help** shows them again, and starts
-  **Make your first part**, a checklist that ticks itself as you work (spindle on,
-  move the tool, cut, spindle off, save project).
+  **Make your first part**, a checklist that ticks itself as you work: spindle on,
+  move the tool, cut 2 mm off the diameter over 20 mm, back the tool out, spindle
+  off, save project.
 - **In the 3D view:** drag the handwheels; the headstock buttons, speed knob and
   gear lever work.
 - **Keyboard:** arrows or WASD jog, Shift for micro-steps, Space for E-stop,

@@ -46,7 +46,10 @@ function footer(rect, text) {
   pipCtx.fillStyle = style.footerColor;
   pipCtx.fillRect(0, rect.height - 22, rect.width, 22);
   pipCtx.fillStyle = style.textColor;
+  // A bore adds text: shrink the font so the whole line fits the frame
   pipCtx.font = '700 10px ui-monospace, Menlo, monospace';
+  const size = Math.min(10, (10 * (rect.width - 12)) / pipCtx.measureText(text).width);
+  pipCtx.font = `700 ${size}px ui-monospace, Menlo, monospace`;
   pipCtx.fillText(text, 6, rect.height - 8);
 }
 

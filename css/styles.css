@@ -1033,17 +1033,18 @@ body.splash > *:not(#viewport):not(#splash):not(#webgl-fallback):not(#startup-er
   top: calc(84px + var(--safe-top));
   left: 92px;
   z-index: 22;
-  width: min(240px, calc(100vw - 104px));
-  padding: 8px 10px;
+  width: 128px;
+  padding: 6px 8px;
   border: 1px solid var(--border);
   border-radius: 12px;
   background: var(--surface-elev);
   font-size: 12px;
 }
 #lesson[hidden] { display: none; }
-.lesson-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-#lesson-close { min-height: 32px; padding: 0 10px; border: 1px solid var(--border); border-radius: 99px; background: transparent; color: var(--text); font: 600 12px system-ui, sans-serif; }
-#lesson-steps { margin: 6px 0 0; padding-left: 20px; line-height: 1.6; }
+#lesson summary { cursor: pointer; line-height: 1.4; }
+#lesson-next { display: block; margin-top: 2px; color: var(--yellow); font-weight: 700; }
+#lesson-close { margin-top: 6px; min-height: 32px; padding: 0 10px; border: 1px solid var(--border); border-radius: 99px; background: transparent; color: var(--text); font: 600 12px system-ui, sans-serif; }
+#lesson-steps { margin: 6px 0 0; padding-left: 20px; line-height: 1.5; }
 #lesson-steps li.done { color: var(--text-dim); text-decoration: line-through; }
 #lesson-steps li.done::marker { content: "✓ "; }
 #lesson-steps li.next { color: var(--yellow); font-weight: 700; }
