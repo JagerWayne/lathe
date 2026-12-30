@@ -18,6 +18,7 @@ const ring = new THREE.Mesh(
   new THREE.MeshBasicMaterial({ color: '#22d3ee', depthTest: false, transparent: true })
 );
 ring.visible = false;
+ring.userData.photoHide = true;   // not in a photo
 scene.add(ring);
 let picked = null;   // local X in cm
 

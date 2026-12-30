@@ -79,6 +79,14 @@
     }
   },
   "askAboutCutPart": true,
+  "photo": {
+    "_about": "Photo button in the Project tab: a picture of the 3D view only. Shared when the device can share files, else saved.",
+    "label": "Photo",
+    "name": "lathe-photo.png",
+    "title": "Lathe photo",
+    "saved": "Saved {name}. It is in your downloads.",
+    "failed": "Could not make the photo"
+  },
   "parts": {
     "_about": "Pieces cut off in this visit, listed in the Project tab until the app closes. keep: how many.",
     "keep": 8,

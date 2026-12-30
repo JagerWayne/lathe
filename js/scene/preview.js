@@ -12,6 +12,7 @@ const material = new THREE.LineBasicMaterial({
 const lines = new THREE.LineSegments(new THREE.BufferGeometry(), material);
 lines.position.set(CHUCK_FACE_X, SPINDLE_Y, 0);
 lines.visible = false;
+lines.userData.photoHide = true;   // not in a photo
 scene.add(lines);
 
 export function updateBlankPreview(show) {
