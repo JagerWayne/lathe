@@ -20,16 +20,19 @@ function download(data, name, type) {
 
 const used = (a) => a.subarray(0, stock.end + 1);
 
-export function stlBuffer() {
+/** STL of slices i0..i1; the whole workpiece by default. */
+export function stlBuffer(i0 = 0, i1 = stock.end) {
   const shape = CONFIG.materials.blankShapes[stock.shape];
-  const clip = shape.sides || shape.harmonics ? (x, theta) => blankLimit(theta, x) : null;
+  const clip = shape.sides || shape.harmonics ? (x, theta) => blankLimit(theta, x + i0 * getSliceSpacing()) : null;
   // Square and hex corners need the ring count to be a multiple of the sides
   const segs = shape.sides ? shape.sides * Math.max(2, Math.round(CONFIG.ui.stlRadialSegments / shape.sides))
     : CONFIG.ui.stlRadialSegments;
-  return buildSTL(used(profileRadii), used(innerRadii), stock.end * getSliceSpacing(), segs, clip);
+  return buildSTL(profileRadii.subarray(i0, i1 + 1), innerRadii.subarray(i0, i1 + 1),
+    (i1 - i0) * getSliceSpacing(), segs, clip);
 }
 
-export const exportStl = () => download(stlBuffer(), 'lathe-part.stl', 'model/stl');
+export const downloadStl = (buffer, name) => download(buffer, name, 'model/stl');
+export const exportStl = () => downloadStl(stlBuffer(), 'lathe-part.stl');
 
 export function projectText() {
   return serializeProject({

@@ -52,6 +52,15 @@
   <div id="measure-panel" hidden></div>
   <div id="info-toast" role="status"></div>
 
+  <dialog id="cut-part-dialog" aria-labelledby="cut-part-title">
+    <h2 id="cut-part-title">Part cut off</h2>
+    <p id="cut-part-size"></p>
+    <div class="row">
+      <button class="btn" id="cut-part-save">Save (STL file)</button>
+      <button class="btn" id="cut-part-discard">Discard</button>
+    </div>
+  </dialog>
+
   <!-- Top-Down Precision PiP Container -->
   <div id="pip-frame">
     <canvas id="pip-hud"></canvas>

@@ -70,7 +70,7 @@ function createGeometry(segments, cols) {
   for (let cap = 0; cap < 2; cap++) {             // annuli: inner ring then outer ring
     const base = 2 * sideVerts + cap * 2 * C;
     for (let j = 0; j < C - 1; j++) {
-      quad(base + j, base + C + j, base + C + j + 1, base + j + 1, cap === 0);
+      quad(base + j, base + C + j, base + C + j + 1, base + j + 1, cap === 1);
     }
   }
   geom.setIndex(index);

@@ -302,7 +302,8 @@ html, body {
   box-shadow: 0 -10px 36px rgba(0, 0, 0, 0.55);
   display: flex;
   flex-direction: column;
-  height: 76dvh;
+  --sheet-height: 76dvh;
+  height: var(--sheet-height);
   transform: translateY(calc(100% - 86px - var(--safe-bottom)));
   transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
   padding-bottom: var(--safe-bottom);
@@ -311,6 +312,8 @@ html, body {
 #bottom-sheet.snap-peek { transform: translateY(calc(100% - 86px - var(--safe-bottom))); }
 #bottom-sheet.snap-half { transform: translateY(calc(100% - 43dvh - var(--safe-bottom))); }
 #bottom-sheet.snap-full { transform: translateY(0%); }
+/* At half height the lower part of the sheet is off screen: end the scroll area above it */
+#bottom-sheet.snap-half .sheet-body { margin-bottom: calc(var(--sheet-height) - 43dvh - var(--safe-bottom)); }
 
 #sheet-handle-area {
   padding: 8px 16px 6px;
@@ -584,7 +587,7 @@ input[type="range"]::-moz-range-thumb {
     width: 390px;
     border-radius: 18px;
     border: 1px solid var(--border);
-    height: 74dvh;
+    --sheet-height: 74dvh;
   }
   #pip-frame {
     left: 14px;
@@ -731,3 +734,17 @@ select {
   #pip-frame.expanded ~ #measure-panel { top: calc(364px + var(--safe-top)); }
   #pip-frame.split ~ #measure-panel { top: calc(140px + 36dvh + var(--safe-top)); }
 }
+
+/* Save or discard a parted-off piece */
+#cut-part-dialog {
+  width: min(320px, calc(100vw - 32px));
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface-elev);
+  color: var(--text);
+  text-align: center;
+}
+#cut-part-dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
+#cut-part-dialog h2 { margin: 0 0 6px; font-size: 16px; }
+#cut-part-dialog p { margin: 0 0 14px; color: var(--text-dim); }

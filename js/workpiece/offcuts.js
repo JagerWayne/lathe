@@ -6,6 +6,8 @@ import { state } from '../state.js';
 import { scene } from '../scene/renderer.js';
 import { createPieceMesh } from './mesh.js';
 import { profileRadii, getSliceSpacing } from './profile.js';
+import { stlBuffer } from '../project/files.js';
+import { events } from '../events.js';
 
 const pieces = [];
 const panY = CONFIG.materials.chips.panY;
@@ -22,18 +24,22 @@ export function dropPiece(i0, i1) {
   pivot.add(mesh);
   pivot.position.set(CHUCK_FACE_X + mid, SPINDLE_Y, 0);
   scene.add(pivot);
-  pieces.push({ pivot, radius, vy: 0, vz: 2, spin: (state.currentRPM * Math.PI) / 30, tumble: (Math.random() - 0.5) * 2 });
-  while (pieces.length > CONFIG.machine.parting.maxPieces) removePiece(0);
+  const piece = { pivot, radius, vy: 0, vz: 2, spin: (state.currentRPM * Math.PI) / 30, tumble: (Math.random() - 0.5) * 2 };
+  pieces.push(piece);
+  while (pieces.length > CONFIG.machine.parting.maxPieces) removePiece(pieces[0]);
+  events.pieceCut({ piece, stl: stlBuffer(i0, i1), length: (i1 - i0) * spacing * 10, dia: radius * 20 });
 }
 
-function removePiece(k) {
-  const [p] = pieces.splice(k, 1);
+export function removePiece(p) {
+  const k = pieces.indexOf(p);
+  if (k < 0) return;
+  pieces.splice(k, 1);
   scene.remove(p.pivot);
   p.pivot.children[0].geometry.dispose();
 }
 
 export function clearPieces() {
-  while (pieces.length) removePiece(0);
+  while (pieces.length) removePiece(pieces[0]);
 }
 
 export function updatePieces(dt) {
