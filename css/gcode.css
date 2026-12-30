@@ -66,7 +66,14 @@
 .gc-fields b { width: 34px; align-self: center; }
 .gc-fields.wrap { flex-wrap: wrap; }
 .gc-field { flex: 1 1 80px; display: flex; flex-direction: column; font-size: 10px; color: var(--text-dim); }
-.gc-tool { display: flex; flex-direction: column; gap: 4px; border-top: 1px solid var(--border); padding-top: 8px; }
+/* Tool table: one folded row per station, 44 px high; the fields open under it */
+.gc-stations { display: flex; flex-direction: column; }
+details.gc-tool { border-top: 1px solid var(--border); }
+details.gc-tool > summary { list-style: none; display: flex; align-items: center; min-height: 44px; font-weight: 800; cursor: pointer; }
+details.gc-tool > summary::-webkit-details-marker { display: none; }
+details.gc-tool[open] > summary { color: var(--yellow); }
+details.gc-tool > :not(summary) { margin-top: 6px; }
+.gc-tool { display: flex; flex-direction: column; gap: 4px; }
 .gc-toolhead { display: flex; align-items: center; gap: 8px; font-weight: 800; }
 
 /* Full height for editing; the top bar with STOP stays clear */
@@ -116,7 +123,7 @@ body.splash #gc-strip { display: none; }
 .widget.gc-readout { width: calc(var(--s) * 0.75); height: calc(var(--s) / 2); padding: 2px 6px; overflow: hidden; }
 #w-gc-block { width: calc(var(--s) * 1.25); }
 .gc-readout .w-label { height: 12px; line-height: 12px; font-size: 10px; }
-.gc-readout > div:last-child { font: 700 11px/15px ui-monospace, Menlo, monospace; white-space: pre; overflow: hidden; }
+.gc-readout > div:last-child { font: 700 11px/15px ui-monospace, Menlo, monospace; white-space: pre; overflow: hidden; text-overflow: ellipsis; }
 #gc-strip.alarm #gc-strip-state { max-height: 58px; }
 
 /* Sample cards: the tool path picture, material, run time and level */

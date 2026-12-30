@@ -105,7 +105,14 @@ async function replaceProgram(text, message, { freshBlank = false, sample = fals
   if (isBusy()) return notify('Press Reset first');
   // A sample, even one edited, never replaces a backup of the user's own program
   const backedUp = loadPrevious() !== null;
-  if ((!isFromSample() || !backedUp) && backupable(editor.text) && !keepPrevious(editor.text)) return notify('Could not keep your program, so it was not replaced');
+  if ((!isFromSample() || !backedUp) && backupable(editor.text) && !keepPrevious(editor.text)) {
+    // No storage (blocked, or full): the user decides whether this text is lost
+    const replace = await ask('Could not keep your program', 'Without storage there is no backup. Replace it anyway? Your text is lost.', [
+      { label: 'Keep my program', value: false, primary: true },
+      { label: 'Replace', value: true }
+    ]);
+    if (replace !== true) return notify('Could not keep your program, so it was not replaced');
+  }
   setFromSample(sample);
   showBack();
   open(text, message, freshBlank);

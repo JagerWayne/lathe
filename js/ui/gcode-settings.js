@@ -24,22 +24,32 @@ function field(parent, label, value, set) {
   });
 }
 
+const toolName = (key) => CONFIG.ui.mountedTools.find((t) => t.key === key)?.name ?? CONFIG.tools.liveTools[key]?.name ?? key;
+
 /** get() -> settings, set(partial), zeroZ(), defaults() */
 export function createSettings(host, { get, set, zeroZ, defaults }) {
+  const opened = new Set();      // stations the user opened, kept across redraws
   return function draw() {
     const { tools = {}, workOffsets = {} } = get() ?? {};
+    const scroll = host.scrollTop;
     host.textContent = '';
     const offsets = el(host, 'div', 'card');
     el(offsets, 'div', 'card-title', 'Work offsets (mm)');
     el(offsets, 'div', 'hint', 'Machine position = program position + offset. Machine Z0 is the chuck face.');
+    const offsetList = el(offsets, 'div', 'gc-stations');
     for (const [name, value] of Object.entries(workOffsets)) {
-      const row = el(offsets, 'div', 'gc-fields');
-      el(row, 'b', '', name);
+      // Each offset folds like a station; a change redraws the summary with the new values
+      const box = el(offsetList, 'details', 'gc-tool');
+      box.open = opened.has(name);
+      box.addEventListener('toggle', () => { if (box.open) opened.add(name); else opened.delete(name); });
+      el(box, 'summary', '', `${name}   X ${value?.x ?? 0}   Z ${value?.z ?? 0}`);
+      const row = el(box, 'div', 'gc-fields');
       for (const axis of ['x', 'z']) {
         // Read the offsets now: the other axis may have changed since this form was drawn
-        field(row, axis.toUpperCase(), value[axis], (n) => {
+        field(row, axis.toUpperCase(), value?.[axis], (n) => {
           const now = get().workOffsets;
           set({ workOffsets: { ...now, [name]: { ...now[name], [axis]: n ?? 0 } } });
+          draw();
         });
       }
     }
@@ -48,9 +58,14 @@ export function createSettings(host, { get, set, zeroZ, defaults }) {
 
     const table = el(host, 'div', 'card');
     el(table, 'div', 'card-title', 'Tool table (T0101 = station 1, offset 1)');
+    const stations = el(table, 'div', 'gc-stations');
     for (const [station, entry] of Object.entries(tools)) {
-      const box = el(table, 'div', 'gc-tool');
-      const head = el(box, 'label', 'gc-toolhead', `T${station}`);
+      // One row per station, folded: the open ones stay open when the table is drawn again
+      const box = el(stations, 'details', 'gc-tool');
+      box.open = opened.has(station);
+      box.addEventListener('toggle', () => { if (box.open) opened.add(station); else opened.delete(station); });
+      el(box, 'summary', '', `T${station}  ${toolName(entry.tool)}`);
+      const head = el(box, 'label', 'gc-toolhead', 'Tool');
       const select = el(head, 'select');
       for (const tool of CONFIG.ui.mountedTools) select.appendChild(new Option(tool.name, tool.key));
       for (const key of Object.keys(CONFIG.tools.liveTools).filter(isLiveTool)) {
@@ -80,5 +95,6 @@ export function createSettings(host, { get, set, zeroZ, defaults }) {
       }
     }
     el(host, 'button', 'btn gc-lockable', 'Restore default tools and offsets').addEventListener('click', () => { defaults(); draw(); });
+    host.scrollTop = scroll;
   };
 }
