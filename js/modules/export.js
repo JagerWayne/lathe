@@ -3,17 +3,23 @@
 
 const EXPORT_SOLID_EPS = 1e-3;      // cm; walls/radii thinner than this count as removed
 const PROJECT_APP_ID = 'lathe-simulator';
-const PROJECT_VERSION = 1;
+const PROJECT_VERSION = 1;          // parts without milled slices keep this
+const PROJECT_MILLED_VERSION = 2;
 // Safety limits for untrusted project files (not user preferences).
 // Undercut ring gaps (see workpiece/profile.js); all-zero arrays are left out of files.
 const GAP_SLOTS = 3;
 const GAP_LO = Array.from({ length: GAP_SLOTS }, (_, k) => `gapLo${k}`);
 const GAP_HI = Array.from({ length: GAP_SLOTS }, (_, k) => `gapHi${k}`);
 const PROJECT_EXTRAS = ['rough', 'heat', 'knurl', 'thread', 'threadIn', ...GAP_LO, ...GAP_HI];
-const PROJECT_MAX_CHARS = 2000000;
+export const PROJECT_MAX_CHARS = 12000000;
 const PROJECT_MAX_SLICES = 4096;
 const PROJECT_MAX_RADIUS = 50;      // cm
 const PROJECT_MAX_LENGTH = 200;     // cm
+// Milled slice tables (see workpiece/profile.js)
+const TABLE_SLOTS = 3;
+const TABLE_STEP = 2e-4;            // cm per unit
+const PROJECT_MIN_ANGLES = 90;
+const PROJECT_MAX_ANGLES = 2880;
 
 /* Split the profile into disjoint solid runs. Each run is a list of stations
    {x, xi, ro, ri}: x = outer position, xi = inner-surface position (differs only
@@ -164,9 +170,218 @@ function exportUndercutSurfaces(slices, L, { ring, band }) {
   }
 }
 
+/* ---- Milled parts ----------------------------------------------------------
+   Every slice (run of identical slices) and angle is one column, half a step to
+   each side of its sample. At a corner line shared by four columns, radii closer
+   than STL_SNAP become one vertex, so smooth faces stay smooth; where columns
+   differ more (a step, a flat's end) walls close what is solid on one side only.
+   Each column is a closed prism and shared parts cancel, so the surface is closed. */
+const STL_SNAP = 0.05;              // cm
+const STL_STRIDE = 1 + 2 * (TABLE_SLOTS + 1);          // one ray: count, lo, hi ...
+const STL_MAX_COLUMNS = 700000;     // above this the angle count is halved
+
+function exportMilledSurfaces(outer, inner, L, gaps, milled, maxOuterRadius, emit) {
+  const n = outer.length;
+  const N = milled.angles;
+  const dx = L / (n - 1);
+
+  const readSlice = (i, stride, out) => {
+    const M = N / stride;
+    const t = milled.tables[i];
+    for (let j = 0; j < M; j++) {
+      const at = j * STL_STRIDE;
+      const a = j * stride;
+      let count = 0;
+      const add = (lo, hi) => {
+        if (hi - lo <= EXPORT_SOLID_EPS / 2) return;
+        out[at + 1 + count * 2] = lo;
+        out[at + 2 + count * 2] = hi;
+        count++;
+      };
+      out.fill(0, at, at + STL_STRIDE);
+      if (t) {
+        for (let k = 0; k < t.slots; k++) {
+          const p = (k * N + a) * 2;
+          if (t.v[p + 1]) add(t.v[p] * TABLE_STEP, t.v[p + 1] * TABLE_STEP);
+        }
+      } else {
+        let top = outer[i] > 0 ? outer[i] : 0;
+        if (maxOuterRadius) top = Math.min(top, maxOuterRadius(i * dx, (a / N) * Math.PI * 2));
+        let lo = inner && inner[i] > EXPORT_SOLID_EPS ? inner[i] : 0;
+        if (gaps) {
+          for (let k = 0; k < gaps.hi.length && gaps.hi[k][i] > 0; k++) {
+            add(lo, Math.min(top, gaps.lo[k][i]));
+            lo = Math.max(lo, gaps.hi[k][i]);
+          }
+        }
+        add(lo, top);
+      }
+      out[at] = count;
+    }
+    return out;
+  };
+
+  const collect = (stride) => {
+    const runs = [];
+    let scratch = null;
+    for (let i = 0; i < n; i++) {
+      scratch ??= new Float32Array((N / stride) * STL_STRIDE);
+      readSlice(i, stride, scratch);
+      const last = runs[runs.length - 1];
+      if (last && scratch.every((v, k) => v === last.rays[k])) last.count++;
+      else {
+        runs.push({ first: i, count: 1, rays: scratch });
+        scratch = null;
+      }
+    }
+    return runs;
+  };
+  let stride = 1;
+  let runs = collect(stride);
+  if (runs.length * N > STL_MAX_COLUMNS && N % 2 === 0) runs = collect(stride = 2);
+
+  const M = N / stride;
+  const R = runs.length;
+  const X = runs.map((r, s) => (s ? (r.first - 0.5) * dx : 0));
+  X.push(L);
+  const cos = [], sin = [];
+  for (let c = 0; c < M; c++) {
+    const th = ((c * stride - stride / 2) / N) * Math.PI * 2;
+    cos.push(Math.cos(th));
+    sin.push(Math.sin(th));
+  }
+
+  // Corner line (boundary b, angle corner c): the snapped radius of every lo and hi
+  const corner = (b, c) => {
+    const lists = [[], []];                          // [value, weight, column] of lo and of hi
+    const columns = [(c + M - 1) % M, c];
+    let column = 0;
+    for (const run of [runs[b - 1], runs[b]]) {
+      if (!run) continue;
+      for (const j of columns) {
+        const bit = 1 << column++;
+        const at = j * STL_STRIDE;
+        for (let k = 0; k < run.rays[at]; k++) {
+          lists[0].push([run.rays[at + 1 + k * 2], run.count, bit]);
+          lists[1].push([run.rays[at + 2 + k * 2], run.count, bit]);
+        }
+      }
+    }
+    // One ascending list, cut into clusters where the gap is wide, where lo turns to
+    // hi, or where one column would be in twice: so no two radii ever change order
+    const list = [...lists[0].map((e) => [...e, 0]), ...lists[1].map((e) => [...e, 1])]
+      .sort((u, v) => u[0] - v[0] || v[3] - u[3]);
+    const maps = [new Map(), new Map()];
+    const values = [];
+    for (let from = 0; from < list.length;) {
+      let to = from + 1;
+      let used = list[from][2];
+      for (; to < list.length && list[to][3] === list[from][3] && list[to][0] - list[to - 1][0] <= STL_SNAP; to++) {
+        if (used & list[to][2] && list[to][0] !== list[to - 1][0]) break;
+        used |= list[to][2];
+      }
+      let sum = 0, weight = 0;
+      for (let k = from; k < to; k++) {
+        sum += list[k][0] * list[k][1];
+        weight += list[k][1];
+      }
+      // to 0.0001 mm: nearer values would be one point in the file but two here
+      const snapped = Math.round((list[from][0] === list[to - 1][0] ? list[from][0] : sum / weight) * 1e5) / 1e5;
+      for (let k = from; k < to; k++) maps[list[k][3]].set(list[k][0], snapped);
+      values.push(snapped);
+      from = to;
+    }
+    values.sort((u, v) => u - v);
+    const x = Math.fround(X[b] * 10);
+    const points = new Map();
+    const point = (r) => {
+      let p = points.get(r);
+      if (!p) points.set(r, p = r > 0 ? [x, Math.fround(cos[c] * r * 10), Math.fround(sin[c] * r * 10)] : [x, 0, 0]);
+      return p;
+    };
+    return {
+      lo: (v) => maps[0].get(v),
+      hi: (v) => maps[1].get(v),
+      point,
+      // Vertices from radius p to radius q, with every vertex of this line in between
+      chain(p, q) {
+        const low = Math.min(p, q), high = Math.max(p, q);
+        const out = [];
+        for (let k = 0; k < values.length; k++) {
+          const v = values[k];
+          if (v >= low && v <= high && v !== values[k - 1]) out.push(point(v));
+        }
+        return p > q ? out.reverse() : out;
+      }
+    };
+  };
+
+  // The part of a face (between corner lines u and w) solid on exactly one side
+  const wall = (rayA, atA, rayB, atB, u, w, flipA) => {
+    const events = [];
+    const push = (rays, at, side) => {
+      if (!rays) return;
+      for (let k = 0; k < rays[at]; k++) {
+        events.push([rays[at + 1 + k * 2], 1, side], [rays[at + 2 + k * 2], 0, side]);
+      }
+    };
+    push(rayA, atA, 0);
+    push(rayB, atB, 1);
+    events.sort((p, q) => p[0] - q[0] || p[1] - q[1]);      // at one radius, tops first
+    const inside = [false, false];
+    for (let e = 0; e + 1 < events.length; e++) {
+      const [t0, type0, side] = events[e];
+      inside[side] = !inside[side];
+      if (inside[0] === inside[1]) continue;
+      const [t1, type1] = events[e + 1];
+      const U = u.chain(type0 ? u.lo(t0) : u.hi(t0), type1 ? u.lo(t1) : u.hi(t1));
+      const W = w.chain(type0 ? w.lo(t0) : w.hi(t0), type1 ? w.lo(t1) : w.hi(t1));
+      const flip = inside[0] ? flipA : !flipA;
+      const tri = (a, b, c) => (flip ? emit(a, c, b) : emit(a, b, c));
+      let i = 0, j = 0;
+      while (i + 1 < U.length || j + 1 < W.length) {
+        const nextU = (i + 1) / Math.max(1, U.length - 1);
+        const nextW = (j + 1) / Math.max(1, W.length - 1);
+        if (j + 1 < W.length && (i + 1 >= U.length || nextW <= nextU)) { tri(U[i], W[j], W[j + 1]); j++; }
+        else { tri(U[i], W[j], U[i + 1]); i++; }
+      }
+    }
+  };
+
+  const row = (b) => Array.from({ length: M }, (_, c) => corner(b, c));
+  let left = row(0);
+  for (let s = 0; s <= R; s++) {
+    // Faces across the axis at boundary s: between run s - 1 and run s
+    for (let j = 0; j < M; j++) {
+      const at = j * STL_STRIDE;
+      wall(runs[s - 1]?.rays, at, runs[s]?.rays, at, left[j], left[(j + 1) % M], true);
+    }
+    if (s === R) break;
+    const right = row(s + 1);
+    const rays = runs[s].rays;
+    for (let j = 0; j < M; j++) {
+      const at = j * STL_STRIDE;
+      const k = (j + 1) % M;
+      const before = ((j + M - 1) % M) * STL_STRIDE;
+      wall(rays, before, rays, at, left[j], right[j], false);          // face at angle corner j
+      for (let r = 0; r < rays[at]; r++) {
+        for (let type = 0; type < 2; type++) {                        // 0 bottom, 1 top
+          const t = rays[at + 1 + r * 2 + type];
+          const get = (c) => c.point(type ? c.hi(t) : c.lo(t));
+          const p00 = get(left[j]), p01 = get(left[k]), p10 = get(right[j]), p11 = get(right[k]);
+          if (type) { emit(p00, p01, p10); emit(p01, p11, p10); }
+          else { emit(p00, p10, p01); emit(p01, p10, p11); }
+        }
+      }
+    }
+    left = right;
+  }
+}
+
 /** Binary STL (millimetres), revolved about +X, outward normals.
-    gaps: optional {lo: [array per slot], hi: [...]} undercut radii per slice. */
-export function buildSTL(outer, inner, L, radialSegments = 48, maxOuterRadius = null, gaps = null) {
+    gaps: optional {lo: [array per slot], hi: [...]} undercut radii per slice.
+    milled: optional {angles, tables: [table or null per slice]}. */
+export function buildSTL(outer, inner, L, radialSegments = 48, maxOuterRadius = null, gaps = null, milled = null) {
   if (!outer || outer.length < 2) throw new Error('buildSTL: need at least 2 slices');
   if (inner && inner.length !== outer.length) throw new Error('buildSTL: outer/inner length mismatch');
   if (!(L > 0) || !Number.isFinite(L)) throw new Error('buildSTL: length must be > 0');
@@ -208,7 +423,9 @@ export function buildSTL(outer, inner, L, radialSegments = 48, maxOuterRadius = 
     }
   };
 
-  const undercut = !!gaps && gaps.hi.some((a) => a.some((v) => v > 0));
+  const isMilled = !!milled && milled.tables.some(Boolean);
+  if (isMilled) exportMilledSurfaces(outer, inner, L, gaps, milled, maxOuterRadius, tri);
+  const undercut = !isMilled && !!gaps && gaps.hi.some((a) => a.some((v) => v > 0));
   if (undercut) {
     const top = outer.reduce((m, r) => Math.max(m, r), 0);
     // Every radius is clipped to flats and bark, keeping their order so walls never merge.
@@ -227,7 +444,7 @@ export function buildSTL(outer, inner, L, radialSegments = 48, maxOuterRadius = 
     exportUndercutSurfaces(exportIntervals(outer, inner, gaps), L, { ring: clipped, band });
   }
 
-  for (const run of undercut ? [] : exportSolidRuns(outer, inner, L)) {
+  for (const run of undercut || isMilled ? [] : exportSolidRuns(outer, inner, L)) {
     const outerRings = run.map((s) => ring(s.x, s.ro, true));
     const innerRings = run.map((s, i) => (s.tip ? outerRings[i] : ring(s.xi, s.ri)));
     const last = run.length - 1;
@@ -319,6 +536,126 @@ function projectGaps(out) {
   }
 }
 
+/* A table as base64: slot count, then per slot the lo and the hi values around the
+   part, each as zigzag varint differences; a zero difference is followed by how
+   often it repeats. */
+export function encodeTable(table, angles) {
+  const bytes = [table.slots];
+  const varint = (v) => {
+    for (; v > 127; v >>>= 7) bytes.push((v & 127) | 128);
+    bytes.push(v);
+  };
+  for (let part = 0; part < table.slots * 2; part++) {
+    const base = (part >> 1) * angles * 2 + (part & 1);
+    let prev = 0;
+    for (let a = 0; a < angles;) {
+      const d = table.v[base + a * 2] - prev;
+      prev += d;
+      a++;
+      varint(d < 0 ? -2 * d - 1 : 2 * d);
+      if (d) continue;
+      let run = 0;
+      while (a < angles && table.v[base + a * 2] === prev) { a++; run++; }
+      varint(run);
+    }
+  }
+  let text = '';
+  for (let k = 0; k < bytes.length; k += 8192) text += String.fromCharCode(...bytes.slice(k, k + 8192));
+  return btoa(text);
+}
+
+/** Strict: throws unless the text is exactly one well formed table. */
+export function decodeTable(text, angles) {
+  const bad = () => new Error('Invalid project: bad milled table');
+  if (typeof text !== 'string' || text.length > angles * 48 || !/^[A-Za-z0-9+/]+={0,2}$/.test(text)) throw bad();
+  let bytes;
+  try {
+    bytes = atob(text);
+  } catch {
+    throw bad();
+  }
+  const slots = bytes.charCodeAt(0);
+  if (!(slots >= 1 && slots <= TABLE_SLOTS)) throw bad();
+  let at = 1;
+  const varint = () => {
+    let v = 0;
+    for (let shift = 0; shift < 21; shift += 7) {
+      if (at >= bytes.length) throw bad();
+      const b = bytes.charCodeAt(at++);
+      v |= (b & 127) << shift;
+      if (b < 128) return v;
+    }
+    throw bad();
+  };
+  const v = new Uint16Array(angles * slots * 2);
+  for (let part = 0; part < slots * 2; part++) {
+    const base = (part >> 1) * angles * 2 + (part & 1);
+    let prev = 0;
+    for (let a = 0; a < angles;) {
+      const z = varint();
+      prev += z & 1 ? -(z + 1) / 2 : z / 2;
+      if (prev < 0 || prev > 65535) throw bad();
+      v[base + a++ * 2] = prev;
+      if (z) continue;
+      const run = varint();
+      if (run > angles - a) throw bad();
+      for (let r = 0; r < run; r++) v[base + a++ * 2] = prev;
+    }
+  }
+  if (at !== bytes.length) throw bad();
+  for (let a = 0; a < angles; a++) {                  // ranges ascend, empty slots last
+    let floor = 0, ended = false;
+    for (let k = 0; k < slots; k++) {
+      const lo = v[(k * angles + a) * 2], hi = v[(k * angles + a) * 2 + 1];
+      if (!hi && !lo) { ended = true; continue; }
+      if (ended || hi <= lo || lo < floor) throw bad();
+      floor = hi;
+    }
+  }
+  return { slots, v };
+}
+
+// {tables: [base64], runs: [[first slice, slice count, table]]} -> one table or null per slice
+function projectMilled(src, angles, slices) {
+  if (!Number.isInteger(angles) || angles < PROJECT_MIN_ANGLES || angles > PROJECT_MAX_ANGLES) {
+    throw new Error('Invalid project: angles is out of range');
+  }
+  if (!src || !Array.isArray(src.tables) || !Array.isArray(src.runs) ||
+      src.tables.length > slices || src.runs.length > slices) {
+    throw new Error('Invalid project: milled is malformed');
+  }
+  const tables = src.tables.map((t) => decodeTable(t, angles));
+  const out = new Array(slices).fill(null);
+  let next = 0;
+  for (const run of src.runs) {
+    const [first, count, index] = Array.isArray(run) && run.length === 3 ? run : [];
+    if (!Number.isInteger(first) || !Number.isInteger(count) || !Number.isInteger(index) ||
+        first < next || count < 1 || first + count > slices || !tables[index]) {
+      throw new Error('Invalid project: bad milled run');
+    }
+    out.fill(tables[index], first, first + count);
+    next = first + count;
+  }
+  return out;
+}
+
+// Per slice tables -> the saved form, identical tables stored once
+function packMilled(list, angles) {
+  const tables = [];
+  const index = new Map();
+  const runs = [];
+  list.forEach((t, i) => {
+    if (!t) return;
+    const text = encodeTable(t, angles);
+    if (!index.has(text)) index.set(text, tables.push(text) - 1);
+    const at = index.get(text);
+    const last = runs[runs.length - 1];
+    if (last && last[0] + last[1] === i && last[2] === at) last[1]++;
+    else runs.push([i, 1, at]);
+  });
+  return { tables, runs };
+}
+
 // Whitelisted fields only; anything else in the input is dropped.
 function projectFields(src) {
   if (!src || typeof src !== 'object' || Array.isArray(src)) {
@@ -352,13 +689,24 @@ function projectFields(src) {
   return out;
 }
 
-/** obj: {outer, inner, length, stockDia?, stockLen?, material?, chuckType?, blankShape?, blueprint?} */
+/** obj: {outer, inner, length, stockDia?, stockLen?, material?, chuckType?, blankShape?, blueprint?,
+    milled?: [table or null per slice], angles?} */
 export function serializeProject(obj) {
   const p = projectFields(obj);
   p.outer = Array.from(p.outer);
   p.inner = Array.from(p.inner);
   for (const key of PROJECT_EXTRAS) if (p[key]) p[key] = Array.from(p[key]);
-  return JSON.stringify({ app: PROJECT_APP_ID, version: PROJECT_VERSION, ...p });
+  let version = PROJECT_VERSION;
+  const extra = {};
+  if (obj.milled?.some(Boolean)) {
+    if (obj.milled.length !== p.outer.length) throw new Error('Invalid project: milled length mismatch');
+    version = PROJECT_MILLED_VERSION;
+    extra.angles = obj.angles;
+    extra.milled = packMilled(obj.milled, obj.angles);
+  }
+  const text = JSON.stringify({ app: PROJECT_APP_ID, version, ...p, ...extra });
+  if (text.length > PROJECT_MAX_CHARS) throw new Error('This part is too detailed to save');
+  return text;
 }
 
 /** Returns a sanitised project with Float32Array profiles; throws Error on bad input. */
@@ -372,12 +720,23 @@ export function parseProject(text) {
     throw new Error('Invalid project: not valid JSON');
   }
   if (!data || data.app !== PROJECT_APP_ID) throw new Error('Invalid project: not a lathe project file');
-  if (data.version !== PROJECT_VERSION) throw new Error('Invalid project: unsupported version');
-  return projectFields(data);
+  if (data.version !== PROJECT_VERSION && data.version !== PROJECT_MILLED_VERSION) {
+    throw new Error('Invalid project: unsupported version');
+  }
+  const out = projectFields(data);
+  if (data.version === PROJECT_MILLED_VERSION) {
+    out.angles = data.angles;
+    out.milled = projectMilled(data.milled, data.angles, out.outer.length);
+  }
+  return out;
 }
 
-/** Snapshots are {outer, inner, length}; they are copied on the way in and out. */
-export function createUndoStack(limit = 50) {
+/**
+ * Snapshots are {outer, inner, length, ... , milled?}. Arrays are copied on the way in;
+ * milled slice tables are shared and marked `frozen`, so the next cut copies them.
+ * The history is capped by entries and by bytes.
+ */
+export function createUndoStack(limit = 50, maxBytes = 40e6) {
   const max = Math.max(1, Math.floor(limit) || 50);
   let past = [];
   let future = [];
@@ -389,32 +748,56 @@ export function createUndoStack(limit = 50) {
     };
     for (const key of PROJECT_EXTRAS) if (s[key]) out[key] = Float32Array.from(s[key]);
     if (s.end !== undefined) out.end = s.end;
+    if (s.cAngle !== undefined) out.cAngle = s.cAngle;
+    if (s.milled) {
+      out.angles = s.angles;
+      out.milled = s.milled.slice();
+      for (const t of out.milled) if (t) t.frozen = true;
+    }
     return out;
+  };
+  /** Bytes held, a table shared between entries counted once. */
+  const bytes = () => {
+    const seen = new Set();
+    let sum = 0;
+    for (const s of [...past, ...future]) {
+      sum += s.outer.byteLength * (2 + PROJECT_EXTRAS.length);
+      for (const t of s.milled ?? []) {
+        if (!t || seen.has(t)) continue;
+        seen.add(t);
+        sum += t.v.byteLength;
+      }
+    }
+    return sum;
   };
   const keep = (list, s) => {
     list.push(copy(s));
     if (list.length > max) list.shift();
+    while (list.length > 1 && bytes() > maxBytes) list.shift();
   };
   return {
     /** Call with the state *before* a change. Clears the redo history. */
     push(snapshot) {
-      keep(past, snapshot);
       future = [];
+      keep(past, snapshot);
     },
     undo(current) {
       if (!past.length) return null;
+      const s = past.pop();
       keep(future, current);
-      return past.pop();
+      return s;
     },
     redo(current) {
       if (!future.length) return null;
+      const s = future.pop();
       keep(past, current);
-      return future.pop();
+      return s;
     },
     clear() {
       past = [];
       future = [];
     },
+    get bytes() { return bytes(); },
     get canUndo() { return past.length > 0; },
     get canRedo() { return future.length > 0; }
   };

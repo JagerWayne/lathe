@@ -1,4 +1,5 @@
 // Per-frame simulation step: spindle, feed, collisions, part positions, cutting, load.
+import * as THREE from 'three';
 import { CONFIG } from '../config.js';
 import { CHUCK_FACE_X, SPINDLE_Y, MIN_CUT_RPM } from '../constants.js';
 import { state, stock, getToolWorldX } from '../state.js';
@@ -6,7 +7,7 @@ import { matAnodized } from '../scene/surfaces.js';
 import { bedLeadscrew } from '../machine/frame.js';
 import { spindleGroup } from '../machine/spindle.js';
 import {
-  carriageGroup, crossSlideGroup, crossLeadscrew, crossWheel, crossCollar, apron, coolantHose, applySwivel
+  carriageGroup, crossSlideGroup, crossLeadscrew, crossWheel, crossCollar, apron, coolantHose, applySwivel, spinLiveCutter
 } from '../machine/carriage.js';
 import { liveCenter, getDrill, getTailTipWorldX, updateTailstock } from '../machine/tailstock.js';
 import { manualToolGroup, getChiselModel } from '../machine/chisel.js';
@@ -37,7 +38,7 @@ export function stepSpindle(dt) {
   } else if (state.currentRPM > desired) {
     state.currentRPM = Math.max(desired, state.currentRPM - accel * dt);
   }
-  if (getSpindleDemandRPM() === 0) stopFeed();
+  if (getSpindleDemandRPM() === 0 && state.spindleMode !== 'mill') stopFeed();
 
   // Spindle coasting to a halt with the tool still touching
   const halted = wasTurning && isSpindleStopped();
@@ -52,6 +53,12 @@ export function stepSpindle(dt) {
   }
 }
 
+/** Sets spindle and workpiece to the held C angle. */
+export function applySpindleAngle() {
+  if (state.spindleMode !== 'mill') return;
+  spindleGroup.rotation.x = workpieceMesh.rotation.x = THREE.MathUtils.degToRad(state.cAngle);
+}
+
 /** `program`: a G-code run has already done this frame's motion, cutting and load. */
 export function updateMachineTransforms(dt, program = false) {
   if (!program) {
@@ -63,6 +70,9 @@ export function updateMachineTransforms(dt, program = false) {
   const radPerSec = (state.currentRPM * Math.PI * 2) / 60;
   spindleGroup.rotation.x += radPerSec * dt;
   workpieceMesh.rotation.x += radPerSec * dt;
+  applySpindleAngle();
+  if (state.estop) state.live.on = false;
+  spinLiveCutter(dt);
 
   updateTailstock();
   // Spin live center if touching stock end

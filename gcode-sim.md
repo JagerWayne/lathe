@@ -1,6 +1,6 @@
 # Lathe G-code simulator: plan
 
-Status: first release built in version 0.6 (G-code tab). The rest of this file is the plan and reference; where the two differ, the app is what counts.
+Status: first release built in version 0.6 (G-code tab). Version 0.7 added C axis and live tool codes (see gears.md). The rest of this file is the plan and reference; where the two differ, the app is what counts.
 
 **Built**
 

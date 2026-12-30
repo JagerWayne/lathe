@@ -3,6 +3,16 @@
   "dialect": "fanuc-a",
   "rapidMmMin": 3000,
   "maxRpm": 3000,
+  "maxLiveRpm": 4000,
+  "mCodes": {
+    "cOn": 154,
+    "cOff": 155,
+    "liveForward": 133,
+    "liveReverse": 134,
+    "liveStop": 135
+  },
+  "interpStepMm": 0.25,
+  "drillClearanceMm": 0.5,
   "maxFeedMmMin": 24000,
   "maxSteps": 100000,
   "maxSourceBytes": 200000,
@@ -12,7 +22,7 @@
   "dryRunMmMin": 2000,
   "home": {
     "x": 200,
-    "z": 280
+    "z": 240
   },
   "limits": {
     "xMin": -4,
@@ -88,6 +98,46 @@
       "offsetZ": 0,
       "noseRadius": 0.8,
       "tip": 3
+    },
+    "9": {
+      "tool": "endRadial",
+      "size": 16,
+      "offsetX": 0,
+      "offsetZ": 0,
+      "noseRadius": 0,
+      "tip": 0
+    },
+    "10": {
+      "tool": "gear",
+      "size": {"module": 1, "number": 3},
+      "offsetX": 0,
+      "offsetZ": 0,
+      "noseRadius": 0,
+      "tip": 0
+    },
+    "11": {
+      "tool": "endAxial",
+      "size": 8,
+      "offsetX": 0,
+      "offsetZ": 0,
+      "noseRadius": 0,
+      "tip": 0
+    },
+    "12": {
+      "tool": "drillRadial",
+      "size": 5,
+      "offsetX": 0,
+      "offsetZ": 0,
+      "noseRadius": 0,
+      "tip": 0
+    },
+    "13": {
+      "tool": "drillAxial",
+      "size": 5,
+      "offsetX": 0,
+      "offsetZ": 0,
+      "noseRadius": 0,
+      "tip": 0
     }
   },
   "workOffsets": {
@@ -325,6 +375,112 @@
         "G00 X150.0 Z50.0",
         "M09",
         "M05",
+        "M30",
+        "%"
+      ]
+    },
+    {
+      "id": "hex",
+      "name": "Hexagon 17 AF (live tool)",
+      "lines": [
+        "%",
+        "O0004 (HEX 17 AF, 16 MM END MILL)",
+        "(STOCK D20 L60 BRASS)",
+        "G21 G40 G80 G99",
+        "G18 G97 G54",
+        "T0909",
+        "M154",
+        "G28 H0",
+        "M133 P1500",
+        "G98",
+        "G00 X24.0 Z10.0 C0",
+        "M98 P60010",
+        "M135",
+        "M155",
+        "G28 U0 W0",
+        "M30",
+        "O0010 (ONE FLAT)",
+        "G01 X17.0 F60",
+        "Z-4.0 F120",
+        "G00 X24.0",
+        "Z10.0",
+        "H60.0",
+        "M99",
+        "%"
+      ]
+    },
+    {
+      "id": "gear",
+      "name": "Spur gear M1 Z20 (subprogram)",
+      "lines": [
+        "%",
+        "O0005 (GEAR M1 Z20)",
+        "(STOCK D25 L80 BRASS)",
+        "G21 G40 G80 G99",
+        "G18 G97 G54",
+        "T0707",
+        "G97 S1200 M03",
+        "G00 X29.0 Z0.0",
+        "G01 X-1.6 F0.12",
+        "G00 Z2.0",
+        "G00 X29.0",
+        "T0101",
+        "G00 X27.0 Z2.0",
+        "G90 X23.0 Z-25.0 F0.2",
+        "X22.0",
+        "G00 X150.0 Z50.0",
+        "M05",
+        "T1010 (GEAR CUTTER M1 NO.3)",
+        "M154",
+        "G28 H0",
+        "M133 P300",
+        "G98",
+        "G00 X32.0 Z12.0 C0",
+        "M98 P200010",
+        "M135",
+        "M155",
+        "G28 U0 W0",
+        "M30",
+        "O0010 (ONE TOOTH SPACE)",
+        "G00 X17.5",
+        "G01 Z-21.0 F60",
+        "G00 X32.0",
+        "Z12.0",
+        "H18.0",
+        "M99",
+        "%"
+      ]
+    },
+    {
+      "id": "square-face",
+      "name": "Square 14 AF on the end (G12.1)",
+      "lines": [
+        "%",
+        "O0006 (SQUARE 14 AF, 8 MM END MILL)",
+        "(STOCK D20 L60 BRASS)",
+        "G21 G40 G80 G99",
+        "G18 G97 G54",
+        "T1111",
+        "M154",
+        "M133 P2000",
+        "G17",
+        "G98",
+        "G00 X40.0 C0 Z2.0",
+        "G12.1",
+        "G01 Z-10.0 F50",
+        "X22.0 F100",
+        "C11.0",
+        "X-22.0",
+        "C-11.0",
+        "X22.0",
+        "C0",
+        "X40.0",
+        "G13.1",
+        "G00 Z2.0",
+        "M135",
+        "M155",
+        "G18",
+        "G28 U0 W0",
         "M30",
         "%"
       ]

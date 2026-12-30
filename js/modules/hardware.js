@@ -416,6 +416,72 @@ export function createHardware(config, { materials = {} } = {}) {
     return { boxes, extension };
   }
 
+  /* ---------------------------------------------------------------- live tools */
+
+  /**
+   * Powered cutter with its motor, for the mountedToolGroup: tip = origin. `spec` from
+   * sim/tools.js getLiveSpec(). userData.spin = {object, axis} is what the motor turns.
+   */
+  function createLiveTool(spec) {
+    const { live: shape, motorBoxes, reach, postOffset } = spec;
+    const g = new THREE.Group();
+    g.name = `live-${spec.key}`;
+    const rotor = new THREE.Group();
+    g.add(rotor);
+    const [x0, z0] = motorBoxes[0][0];
+    const [x1, z1] = motorBoxes[0][2];
+    const { rc, flute: L, Rc } = shape;
+    if (shape.kind === 'gear') {
+      rotor.position.set(0, 0, Rc);
+      const hw = shape.maxHalfWidth;
+      const teeth = 18;
+      const core = Rc - shape.depth;
+      hwCyl(rotor, mat('hss'), 'y', core, core, hw * 2, 0, 0, 0, 32);
+      for (let i = 0; i < teeth; i++) {
+        const a = (i / teeth) * Math.PI * 2;
+        // each tooth has the cutter's cross-section: the shape of the space it cuts
+        const pts = [];
+        for (let k = 0; k <= 8; k++) pts.push([shape.halfWidth((shape.depth * k) / 8), Rc - (shape.depth * k) / 8]);
+        const s = new THREE.Shape([...pts, ...pts.slice().reverse().map(([w, r]) => [-w, r])].map(([w, r]) => new THREE.Vector2(r, w)));
+        const geo = new THREE.ExtrudeGeometry(s, { depth: (Math.PI * 2 * Rc) / teeth * 0.55, bevelEnabled: false });
+        geo.translate(0, 0, -(Math.PI * Rc * 0.55) / teeth);
+        geo.rotateX(Math.PI / 2);                       // outline in (radius, height), extruded round the rim
+        const tooth = hwMesh(rotor, geo, mat('carbide'), 0, 0, 0);
+        tooth.rotation.y = a;
+      }
+      hwCyl(rotor, mat('steel'), 'y', 0.4, 0.4, 2.6, 0, 1.0, 0, 16);                 // arbor
+      hwCyl(g, mat('anodized'), 'y', 0.95, 0.95, 2.0, 0, 3.2, Rc, 24);               // motor
+      hwCyl(g, mat('brass'), 'y', 0.5, 0.5, 0.25, 0, 2.1, Rc, 16);
+      hwBox(g, mat('darkSteel'), 1.4, 0.7, reach - Rc, 0, 2.6, (reach + Rc) / 2);    // arm to the post
+      hwBox(g, mat('darkSteel'), 1.4, 2.6, 0.5, 0, 1.3, reach - 0.25);
+    } else {
+      const axis = shape.kind === 'radial' ? 'z' : 'x';
+      const at = (t) => (axis === 'z' ? [0, 0, t] : [t, 0, 0]);
+      const tip = shape.drill ? rc / shape.k : 0;
+      hwCyl(rotor, mat('hss'), axis, rc * 0.8, rc * 0.8, L - tip, ...at(tip + (L - tip) / 2), 20);
+      if (shape.drill) {
+        const cone = hwMesh(rotor, new THREE.ConeGeometry(rc * 0.8, tip, 20), mat('hss'), ...at(tip / 2));
+        if (axis === 'z') cone.rotation.x = -Math.PI / 2;
+        else cone.rotation.z = Math.PI / 2;
+      }
+      for (let f = 0; f < 4; f++) {                     // flutes: ribs that show the rotation
+        const a = (f / 4) * Math.PI * 2;
+        const rib = axis === 'z'
+          ? hwBox(rotor, mat('carbide'), rc * 0.5, rc * 0.18, L - tip, Math.cos(a) * rc * 0.74, Math.sin(a) * rc * 0.74, tip + (L - tip) / 2)
+          : hwBox(rotor, mat('carbide'), L - tip, rc * 0.5, rc * 0.18, tip + (L - tip) / 2, Math.cos(a) * rc * 0.74, Math.sin(a) * rc * 0.74);
+        rib.rotation[axis] = a;
+      }
+      const r = 0.85;
+      hwCyl(rotor, mat('brass'), axis, Math.max(rc, 0.45), Math.max(rc, 0.45), 0.4, ...at(L + 0.2), 6);   // collet nut
+      hwCyl(g, mat('anodized'), axis, r, r, 1.8, ...at(L + 1.3), 24);                                  // motor
+      hwCyl(g, mat('red'), axis, r + 0.03, r + 0.03, 0.25, ...at(L + 1.6), 24);
+      if (axis === 'x') hwBox(g, mat('darkSteel'), x1 - x0, 1.0, z1 - 0.6, (x0 + x1) / 2, -0.2, (z1 + 0.6) / 2);
+      else hwBox(g, mat('darkSteel'), 1.2, 0.7, z1 - z0, 0, -0.75, (z0 + z1) / 2);
+    }
+    g.userData.spin = { object: rotor, axis: shape.kind === 'gear' ? 'y' : shape.kind === 'radial' ? 'z' : 'x' };
+    return g;
+  }
+
   /* ---------------------------------------------------------------- manual woodturning tools */
 
   function addHandle(parent, x = 0) {
@@ -1127,7 +1193,7 @@ export function createHardware(config, { materials = {} } = {}) {
     manualToolKeys: Object.keys(config.manualTools),
     drillKeys: Object.keys(config.tailstockTools),
     getMountedToolShape, getMountedToolBody, getManualToolShape, getDrillShape,
-    createMountedTool, createManualTool, createDrillChuck,
+    createMountedTool, createLiveTool, createManualTool, createDrillChuck,
     createToolRest, createChuckGuard, createControlPanel,
     createMicrometerCollar, createApronHandwheel, createCompoundRest, createCoolantHose,
     createFourJawChuck, createThreeJawChuck, createColletChuck, createSpurDrive,

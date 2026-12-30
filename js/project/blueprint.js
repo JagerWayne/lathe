@@ -5,7 +5,7 @@ import { CHUCK_FACE_X, SPINDLE_Y, roundSegments } from '../constants.js';
 import { state, stock } from '../state.js';
 import { createBlueprints, score } from '../modules/blueprints.js';
 import { scene } from '../scene/renderer.js';
-import { profileRadii, innerRadii, solidIntervals, hasGaps, getSliceSpacing } from '../workpiece/profile.js';
+import { profileRadii, innerRadii, solidIntervals, hasGaps, getSliceSpacing, anyMilled } from '../workpiece/profile.js';
 
 const config = CONFIG.blueprints;
 export const blueprints = createBlueprints(config);
@@ -63,6 +63,7 @@ export function stopBlueprint() {
 /** { percentWithin, maxErrorMm } for the part beyond the holding stub. */
 export function currentScore() {
   if (!activeBlueprint) return null;
+  if (anyMilled()) return { notScored: true };
   const sp = getSliceSpacing();
   const i0 = Math.min(stock.end - 1, Math.round(allowance / sp));
   const outer = profileRadii.slice(i0, stock.end + 1);

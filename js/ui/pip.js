@@ -1,22 +1,140 @@
 // Top-down picture-in-picture render and its 2D overlay.
 import { CONFIG } from '../config.js';
-import { SPINDLE_Y } from '../constants.js';
-import { state, getToolWorldX } from '../state.js';
+import { SPINDLE_Y, CHUCK_FACE_X } from '../constants.js';
+import { state, stock, getToolWorldX } from '../state.js';
 import { renderer, scene, pipCam } from '../scene/renderer.js';
 import { pipFrame } from '../input/carve.js';
-import { profileRadii, innerRadii, sliceIndexAt } from '../workpiece/profile.js';
+import {
+  profileRadii, innerRadii, sliceIndexAt, solidIntervals, angleIndex, getSliceSpacing
+} from '../workpiece/profile.js';
+import { workpieceMesh } from '../workpiece/mesh.js';
 import { getDrill, getTailTipWorldX } from '../machine/tailstock.js';
 import { getMountedToolSpec, getChiselSpec } from '../sim/tools.js';
+import { cDisplayAngle } from '../sim/live.js';
 import { drawBlueprintOverlay } from '../project/blueprint.js';
 
 const style = CONFIG.view.pip;
 const pipHudCanvas = document.getElementById('pip-hud');
 const pipCtx = pipHudCanvas.getContext('2d');
+const badge = pipFrame.querySelector('.pip-badge');
+
+/** The slice the end view shows: the one under the live cutter, or null without one. */
+export function endViewSlice() {
+  if (!state.live.cutter) return null;
+  const i = Math.round((getToolWorldX() - CHUCK_FACE_X) / getSliceSpacing());
+  return Math.min(stock.end, Math.max(0, i));
+}
+
+/** Sizes the overlay canvas to the frame and leaves the context scaled to CSS pixels. */
+function beginOverlay(rect) {
+  const dpr = Math.min(window.devicePixelRatio || 1, CONFIG.appearance.scene.maxPixelRatio);
+  const cw = Math.round(rect.width * dpr);
+  const ch = Math.round(rect.height * dpr);
+  if (pipHudCanvas.width !== cw || pipHudCanvas.height !== ch) {
+    pipHudCanvas.width = cw;
+    pipHudCanvas.height = ch;
+  }
+  pipCtx.save();
+  pipCtx.scale(dpr, dpr);
+  pipCtx.clearRect(0, 0, rect.width, rect.height);
+}
+
+function footer(rect, text) {
+  pipCtx.fillStyle = style.footerColor;
+  pipCtx.fillRect(0, rect.height - 22, rect.width, 22);
+  pipCtx.fillStyle = style.textColor;
+  pipCtx.font = '700 10px ui-monospace, Menlo, monospace';
+  pipCtx.fillText(text, 6, rect.height - 8);
+}
+
+// The live cutter seen from the chuck end, in cm: h is the tip's distance from the axis
+function drawCutter(X, Y, s, h) {
+  const { type, size } = state.live.cutter;
+  const poly = (points) => {
+    pipCtx.beginPath();
+    points.forEach(([z, y], k) => pipCtx[k ? 'lineTo' : 'moveTo'](X(z), Y(y)));
+    pipCtx.closePath();
+    pipCtx.fill();
+    pipCtx.stroke();
+  };
+  pipCtx.fillStyle = style.toolColor;
+  pipCtx.strokeStyle = style.textColor;
+  pipCtx.lineWidth = 1;
+  pipCtx.globalAlpha = 0.65;
+  if (type === 'gear') {
+    const m = size.module / 10;
+    const tip = 0.5 * m;                                 // half widths of the tooth form
+    const root = 1.05 * m;
+    const depth = 2.25 * m;
+    poly([[h, -tip], [h + depth, -root], [h + depth, -2 * m], [h + 5, -2 * m],
+      [h + 5, 2 * m], [h + depth, 2 * m], [h + depth, root], [h, tip]]);
+  } else if (type.endsWith('Axial')) {
+    pipCtx.beginPath();
+    pipCtx.arc(X(h), Y(0), (size / 20) * s, 0, Math.PI * 2);
+    pipCtx.fill();
+    pipCtx.stroke();
+  } else {
+    const r = size / 20;
+    const point = type.startsWith('drill') ? r * 0.6 : 0;
+    poly([[h, 0], [h + point, -r], [h + 6, -r], [h + 6, r], [h + point, r]]);
+  }
+  pipCtx.globalAlpha = 1;
+}
+
+function drawEndView(rect) {
+  const i = endViewSlice();
+  const x = CHUCK_FACE_X + i * getSliceSpacing();
+  const off = Math.abs(getToolWorldX() - x) > getSliceSpacing();
+  beginOverlay(rect);
+  pipCtx.fillStyle = '#10141c';
+  pipCtx.fillRect(0, 0, rect.width, rect.height);
+  const R = Math.max(0.2, stock.dia / 2);
+  const s = Math.min((rect.height - 34) / (2.3 * R), rect.width / (3.2 * R));
+  const cx = rect.width * 0.4;
+  const cy = (rect.height - 22) / 2 + 4;
+  const X = (z) => cx + z * s;
+  const Y = (y) => cy - y * s;
+  const turn = workpieceMesh.rotation.x;
+
+  pipCtx.beginPath();
+  const step = Math.PI / 180;
+  for (let d = 0; d < 360; d++) {
+    // Part angle d sits at d + spindle angle, measured from up towards the tool
+    const from = d * step + turn - Math.PI / 2;
+    const to = from + step * 1.15;                 // a little overlap hides the seams
+    for (const [lo, hi] of solidIntervals(i, angleIndex(d + 0.5))) {
+      pipCtx.moveTo(cx + Math.cos(from) * hi * s, cy + Math.sin(from) * hi * s);
+      pipCtx.arc(cx, cy, hi * s, from, to);
+      pipCtx.lineTo(cx + Math.cos(to) * lo * s, cy + Math.sin(to) * lo * s);
+      pipCtx.arc(cx, cy, lo * s, to, from, true);
+      pipCtx.closePath();
+    }
+  }
+  pipCtx.fillStyle = off ? '#475569' : '#9fb3c8';
+  pipCtx.fill();
+
+  pipCtx.strokeStyle = style.centerlineColor;
+  pipCtx.setLineDash([5, 4]);
+  pipCtx.beginPath();
+  pipCtx.moveTo(0, cy); pipCtx.lineTo(rect.width, cy);
+  pipCtx.moveTo(cx, 0); pipCtx.lineTo(cx, rect.height);
+  pipCtx.stroke();
+  pipCtx.setLineDash([]);
+  drawCutter(X, Y, s, state.carriageZ);
+  footer(rect, `${off ? 'Off the part ' : ''}X Ø${(state.carriageZ * 20).toFixed(2)}  C ${cDisplayAngle().toFixed(1)}°`);
+  pipCtx.restore();
+}
+
 
 export function renderPiP() {
   if (state.pipMode === 'off') return;
   const rect = pipFrame.getBoundingClientRect();
   if (rect.width < 10 || rect.height < 10) return;
+
+  const end = !!state.live.cutter;
+  const name = end ? 'END VIEW' : 'TOP-DOWN 2D';
+  if (badge.textContent !== name) badge.textContent = name;
+  if (end) return drawEndView(rect);
 
   const manual = state.carvingMode === 'manual';
   const focusX = manual ? state.manualWorldX : getToolWorldX();
@@ -46,16 +164,7 @@ export function renderPiP() {
   renderer.setScissorTest(false);
 
   // 2D overlay: ruler, centerline, blueprint, tool outline and readout
-  const dpr = Math.min(window.devicePixelRatio || 1, CONFIG.appearance.scene.maxPixelRatio);
-  const cw = Math.round(rect.width * dpr);
-  const ch = Math.round(rect.height * dpr);
-  if (pipHudCanvas.width !== cw || pipHudCanvas.height !== ch) {
-    pipHudCanvas.width = cw;
-    pipHudCanvas.height = ch;
-  }
-  pipCtx.save();
-  pipCtx.scale(dpr, dpr);
-  pipCtx.clearRect(0, 0, rect.width, rect.height);
+  beginOverlay(rect);
 
   const toX = (wx) => (wx - (focusX - halfW)) * (rect.width / (halfW * 2));
   const toY = (wz) => (wz - (focusZ - halfH)) * (rect.height / (halfH * 2));
@@ -113,11 +222,7 @@ export function renderPiP() {
   let text = `Ø${(i >= 0 ? profileRadii[i] * 20 : 0).toFixed(1)}`;
   if (i >= 0 && innerRadii[i] > 0) text += ` ID${(innerRadii[i] * 20).toFixed(1)}`;
   text += `  W${(tool.profile.widthMm).toFixed(tool.profile.widthMm < 10 ? 1 : 0)}  DOC ${state.cutDepth.toFixed(2)}`;
-  pipCtx.fillStyle = style.footerColor;
-  pipCtx.fillRect(0, rect.height - 22, rect.width, 22);
-  pipCtx.fillStyle = style.textColor;
-  pipCtx.font = '700 10px ui-monospace, Menlo, monospace';
-  pipCtx.fillText(text, 6, rect.height - 8);
+  footer(rect, text);
   pipCtx.restore();
 }
 

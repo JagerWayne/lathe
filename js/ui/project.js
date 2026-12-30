@@ -1,7 +1,7 @@
 // Project tab: blueprint challenge, save, load and STL export.
 import { state, stock } from '../state.js';
 import { blueprints, activeBlueprint, startBlueprint, stopBlueprint, currentScore } from '../project/blueprint.js';
-import { exportStl, saveProject, readProject } from '../project/files.js';
+import { exportStl, saveProject, readProject, PROJECT_MAX_CHARS } from '../project/files.js';
 import { rebuildWorkpieceMesh } from '../workpiece/mesh.js';
 import { clearPieces } from '../workpiece/offcuts.js';
 import { clearHistory } from '../sim/history.js';
@@ -37,13 +37,19 @@ $('btn-bp-stop').addEventListener('click', () => {
 
 export function updateScore() {
   const s = currentScore();
-  const text = s
+  const text = s?.notScored ? `${activeBlueprint.name}\nNot scored: the part is milled.` : s
     ? `${activeBlueprint.name}\nWithin ±${activeBlueprint.toleranceMm} mm: ${s.percentWithin.toFixed(1)}%\nWorst error: ${s.maxErrorMm.toFixed(2)} mm`
     : 'No challenge running.';
   if ($('bp-score').textContent !== text) $('bp-score').textContent = text;
 }
 
-$('btn-save').addEventListener('click', () => saveProject());
+$('btn-save').addEventListener('click', () => {
+  try {
+    saveProject();
+  } catch (err) {
+    notify(err.message);
+  }
+});
 $('btn-stl').addEventListener('click', () => {
   try {
     exportStl();
@@ -84,7 +90,7 @@ $('file-input').addEventListener('change', async (e) => {
   const file = e.target.files[0];
   e.target.value = '';
   if (!file) return;
-  if (file.size > 2e6) return notify('That file is too large');
+  if (file.size > PROJECT_MAX_CHARS) return notify('That file is too large');
   loadProjectText(await file.text());
 });
 

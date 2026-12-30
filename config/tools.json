@@ -28,6 +28,16 @@
       "depthWrite": false
     }
   },
+  "liveTools": {
+    "_about": "Powered cutters on the tool post. sizes and discDia in mm; flute length = clamp(dia * fluteDias, fluteMinMm, fluteMaxMm); motor boxes in cm.",
+    "fluteDias": 3, "fluteMinMm": 16, "fluteMaxMm": 30, "drillPointDeg": 118, "teeth": 4,
+    "motor": {"radius": 0.9, "length": 2.2},
+    "endRadial": {"name": "Radial End Mill", "kind": "radial", "sizes": [3, 4, 6, 8, 10, 16, 20], "defaultSize": 6},
+    "endAxial": {"name": "Axial End Mill", "kind": "axial", "sizes": [3, 4, 6, 8, 10], "defaultSize": 6},
+    "drillRadial": {"name": "Radial Drill", "kind": "radial", "drill": true, "sizes": [2, 3, 4, 5, 6, 8], "defaultSize": 4},
+    "drillAxial": {"name": "Axial Drill", "kind": "axial", "drill": true, "sizes": [2, 3, 4, 5, 6, 8], "defaultSize": 4},
+    "gear": {"name": "Gear Cutter", "kind": "gear", "modules": [0.5, 1, 1.5, 2], "defaultSize": {"module": 1, "number": 3}}
+  },
   "mountedTools": {
     "turnRH": {
       "name": "RH Turning",

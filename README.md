@@ -33,6 +33,16 @@ All paths are relative, so it also works on GitHub Pages under `/lathe/`.
 Drill a hole before using the boring bar. The thread tools cut a thread only
 while the half-nut is engaged.
 
+## Flats and gears
+
+Open **Controls > Milling and gears**. Enter the sizes, then follow the steps
+shown. Pick a live cutter, lock the C axis, start the cutter, feed past the work
+and tap Divide for the next side or tooth. In mill mode the feed is in mm/min.
+
+Limits: flats have 1 to 8 sides; gears are straight spur gears, 12 to 120 teeth,
+cut one gap at a time. The bar is held at one end, so a cutter cannot pass the
+chuck. Choosing a turning tool releases the C axis.
+
 ## G-code simulator
 
 The **G-code** tab runs lathe programs on the same machine you turn by hand.

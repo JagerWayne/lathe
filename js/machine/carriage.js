@@ -65,6 +65,12 @@ swivelGroup.add(mountedToolGroup);
 // Offset of the slide from the post: its chuck side ends flush with the post
 const crossShift = (size.crossSlideWidth - size.toolpostWidth) / 2;
 
+/** Turns the live cutter while its motor runs (slowed, so the flutes can be seen). */
+export function spinLiveCutter(dt) {
+  const spin = toolModel?.userData.spin;
+  if (spin && state.live.on) spin.object.rotation[spin.axis] += state.live.direction * Math.min(25, state.live.rpm / 60) * dt;
+}
+
 /** Places the post, compound and tool for the current swivel angle. */
 export function applySwivel() {
   const spec = getMountedToolSpec();
@@ -90,7 +96,7 @@ export function rebuildMountedToolVisual() {
     extension.removeFromParent();
     extension.geometry.dispose();
   }
-  toolModel = hardware.createMountedTool(spec.key, { size: spec.size });
+  toolModel = spec.live ? hardware.createLiveTool(spec) : hardware.createMountedTool(spec.key, { size: spec.size });
   mountedToolGroup.add(toolModel);
   extension = null;
   if (spec.extension) {

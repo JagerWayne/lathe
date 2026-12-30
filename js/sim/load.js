@@ -10,6 +10,7 @@ import { profileRadii } from '../workpiece/profile.js';
 import { events } from '../events.js';
 import { raiseCollision } from './collision.js';
 import { feedPerRev } from './cutting.js';
+import { cut } from './milling.js';
 
 const cfg = CONFIG.physics.load;
 let held = 0;
@@ -36,6 +37,7 @@ export function updateLoad(dt, contact) {
 
   const cutting = held > 0;
   state.cutDepth = held;
+  if (state.spindleMode === 'mill') return updateLiveLoad(dt, cutting);
   if (!cutting) state.sparking = false;
   const spinning = Math.abs(state.currentRPM) >= MIN_CUT_RPM;
   const target = kit.spindleLoad({
@@ -61,8 +63,7 @@ export function updateLoad(dt, contact) {
     supported
   }) : 0;
 
-  overTimer = state.load >= cfg.stallPercent ? overTimer + dt : Math.max(0, overTimer - dt);
-  if (overTimer >= cfg.stallSeconds) {
+  if (stalled(dt)) {
     overTimer = 0;
     state.powerOn = false;
     state.currentRPM = 0;
@@ -73,6 +74,36 @@ export function updateLoad(dt, contact) {
     raiseCollision({
       kind: 'stall', part: 'motor', title: 'MOTOR STALL',
       msg: 'Overload. Take a lighter cut, lower the speed or use LO gear.'
+    });
+    events.machineChanged();
+  }
+}
+
+function stalled(dt) {
+  overTimer = state.load >= cfg.stallPercent ? overTimer + dt : Math.max(0, overTimer - dt);
+  if (overTimer < cfg.stallSeconds) return false;
+  overTimer = 0;
+  return true;
+}
+
+/** Mill mode: the load is that of the cutter motor. */
+function updateLiveLoad(dt, cutting) {
+  const running = state.live.on && !!state.live.cutter;
+  if (!cutting) cut.watts = 0;
+  const { idleLoad, watts } = CONFIG.physics.milling;
+  const target = running ? idleLoad + (100 * cut.watts) / watts : 0;
+  smoothed += (target - smoothed) * Math.min(1, dt / cfg.smoothingSeconds);
+  state.load = running ? Math.min(200, smoothed) : 0;
+  state.chatter = 0;
+  if (stalled(dt)) {
+    state.live.on = false;
+    state.feed.dir = 0;
+    smoothed = 0;
+    held = 0;
+    cut.watts = 0;
+    raiseCollision({
+      kind: 'stall', part: 'motor', title: 'MOTOR STALL',
+      msg: 'The cutter motor stalled. Feed slower or take a lighter cut.'
     });
     events.machineChanged();
   }

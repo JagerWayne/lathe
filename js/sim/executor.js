@@ -26,7 +26,7 @@ import { events } from '../events.js';
 import { kit } from '../kit.js';
 import { compile } from '../gcode/interpreter.js';
 import { showToolpath } from '../scene/toolpath.js';
-import { profileRadii, innerRadii, knurl, thread, threadIn, hasGaps } from '../workpiece/profile.js';
+import { profileRadii, innerRadii, knurl, thread, threadIn, hasGaps, isMilled } from '../workpiece/profile.js';
 import {
   setPower, setGear, setRpm, setCarvingMode, selectTool, squareCompound, mountBlank
 } from '../ui/panels.js';
@@ -39,7 +39,9 @@ import { updateLoad } from './load.js';
 import { stepSpindle } from './update.js';
 import { stopFeed } from './feed.js';
 import { groupEdits } from './history.js';
-import { toolDefinition, selectedSize } from './tools.js';
+import { toolDefinition, selectedSize, getMountedToolSpec, isLiveTool, liveSize } from './tools.js';
+import { applyCLock, mountLive, emit as emitMill } from './live.js';
+import { applySpindleAngle } from './update.js';
 import { lock } from './machine-control.js';
 
 const cfg = CONFIG.gcode;
@@ -146,7 +148,7 @@ function blankUntouched() {
   const bore = kit.blankInnerRadius(stock.shape, stock.dia * 0.5);
   for (let i = 0; i <= stock.end; i++) {
     if (Math.abs(profileRadii[i] - stock.dia * 0.5) > 1e-5 || Math.abs(innerRadii[i] - bore) > 1e-5 ||
-      knurl[i] || thread[i] || threadIn[i] || hasGaps(i)) return false;
+      knurl[i] || thread[i] || threadIn[i] || hasGaps(i) || isMilled(i)) return false;
   }
   return true;
 }
@@ -206,6 +208,9 @@ export function getPath() {
   }));
 }
 
+/** Radius (mm) a C move is measured at, for its feed: that of the tip, never tiny. */
+const cArm = (dia, type) => Math.max(type === 'rapid' ? 10 : 1, dia / 2);
+
 /** Cycle time at 100 %, without spindle run-up. */
 function estimate(steps) {
   let t = 0;
@@ -214,10 +219,13 @@ function estimate(steps) {
     if (s.type === 'spindle') spin = s;
     else if (s.type === 'dwell') t += s.seconds;
     else if (s.to) {
-      const d = Math.hypot((s.to.x - s.from.x) / 2, s.to.z - s.from.z);
+      const turn = s.to.c === undefined ? 0 : ((s.to.c - (s.from.c ?? s.to.c)) * Math.PI) / 180;
+      const d = Math.hypot((s.to.x - s.from.x) / 2, s.to.z - s.from.z,
+        turn * cArm(Math.abs((s.from.x + s.to.x) / 2 + s.offset.x), s.type));
       const dia = Math.abs((s.from.x + s.to.x) / 2 + s.offset.x);
       const rpm = spin.mode === 'css' ? Math.min(spin.max, (1000 * spin.value) / (Math.PI * Math.max(1, dia))) : spin.value;
-      const f = s.type === 'thread' ? s.pitch * rpm : s.type === 'feed' && s.feedMode === 'rev' ? s.feed * rpm : s.feed;
+      const f = s.type === 'rapid' ? cfg.rapidMmMin : s.type === 'thread' ? s.pitch * rpm
+        : s.type === 'feed' && s.feedMode === 'rev' ? s.feed * rpm : s.feed;
       if (f > 0) t += (d / f) * 60;
     }
   }
@@ -242,6 +250,9 @@ function release() {
   groupEdits(false);
   state.collisionEnabled = run.saved.collision;
   state.coolant = false;
+  state.live.on = false;
+  state.cAngle = ((state.cAngle % 360) + 360) % 360;
+  emitMill();
   state.direction = run.saved.direction;
   spindleOff();
   setRpm(run.saved.rpm);
@@ -301,6 +312,10 @@ export function start() {
 
   clearCollisionToast();
   stopFeed();
+  // Every program starts in turn mode with a turning tool in the post
+  state.live.on = false;
+  if (state.live.cutter) selectTool(state.mountedTool);
+  applyCLock(false);
   if (state.carvingMode !== 'mounted') {
     setCarvingMode('mounted');
     events.notify('Switched to the toolpost for the program');
@@ -395,6 +410,7 @@ export function status() {
 
 /** Writes what the program wants into the spindle controls. */
 function driveSpindle() {
+  if (state.spindleMode === 'mill') return;
   const s = run.spindle;
   const dia = Math.max(1, Math.abs(state.carriageZ * 20));
   const wanted = s.mode === 'css' ? (1000 * s.value) / (Math.PI * dia) : s.value;
@@ -424,7 +440,8 @@ function feedOf(s) {
     return { rate: (cfg.rapidMmMin * Math.max(5, overrides.rapid)) / 100, perRev: CONFIG.physics.feed.defaultRate };
   }
   if (s.type === 'thread') return { rate: s.pitch * rpm, perRev: s.pitch };
-  const perRev = s.feedMode === 'rev' ? s.feed : s.feed / Math.max(1, rpm);
+  const turning = state.spindleMode === 'mill' ? state.live.rpm : rpm;
+  const perRev = s.feedMode === 'rev' ? s.feed : s.feed / Math.max(1, turning);
   if (options.dryRun) return { rate: cfg.dryRunMmMin, perRev };
   const rate = (s.feedMode === 'rev' ? s.feed * rpm : s.feed) * (overrides.feed / 100);
   return { rate, perRev: (perRev * overrides.feed) / 100 };
@@ -440,7 +457,10 @@ function move(s, time) {
   let moved = false;
   while (time > 1e-9) {
     const at = tip();
-    const distance = Math.hypot((target.x - at.x) / 2, target.z - at.z);   // travel, not diameter
+    const c = state.cAngle;
+    const turn = (s.to.c ?? c) - c;                                       // degrees
+    // travel, not diameter; a C move counts as the arc at the tip
+    const distance = Math.hypot((target.x - at.x) / 2, target.z - at.z, (turn * Math.PI * cArm(at.x, s.type)) / 180);
     if (distance < 1e-6) return { done: true, left: time, contact, moved };
     const { rate, perRev } = feedOf(s);
     if (!(rate > 0)) break;                                               // waiting for spindle or override
@@ -448,13 +468,20 @@ function move(s, time) {
     const t = length / (rate / 60);
     const k = length / distance;
     const before = readPose();
+    if (turn) {
+      state.cAngle = k >= 1 - 1e-9 ? s.to.c : c + turn * k;
+      applySpindleAngle();
+    }
     Object.assign(state, k >= 1 - 1e-9 ? poseAt(target.x, target.z)
       : poseAt(at.x + (target.x - at.x) * k, at.z + (target.z - at.z) * k));
     if (enforceCollisions()) {
+      state.cAngle = c;
       return { crash: [912, document.getElementById('toast-msg').textContent] };
     }
     if (s.type === 'rapid' && toolOverlapsStock(readPose(), RAPID_TOLERANCE)) {
       teleportTo(before);
+      state.cAngle = c;
+      applySpindleAngle();
       return { crash: [911, 'Rapid move (G00) into the stock.'] };
     }
     setProgramCut({ feed: perRev, thread: s.type === 'thread' ? s.pitch / 10 : 0 });
@@ -471,7 +498,8 @@ function toolClearMove() {
   const safe = Math.min(travel.crossSlideRadius.max * 20, stock.dia * 10 + 40);
   const moves = [];
   let z = at.z;
-  if (toolDefinition(state.mountedTool).internal) {
+  const spec = getMountedToolSpec();
+  if (spec.internal || spec.live?.kind === 'axial') {
     z = Math.max(at.z, stock.len * 10 + 5);
     moves.push({ x: at.x, z });
   }
@@ -480,12 +508,18 @@ function toolClearMove() {
 }
 
 function needsSwap(s) {
+  const cutter = state.live.cutter;
+  if (isLiveTool(s.tool)) {
+    return cutter?.type !== s.tool || JSON.stringify(cutter.size) !== JSON.stringify(liveSize(s.tool, s.size));
+  }
+  if (cutter) return true;
   const size = s.size ?? toolDefinition(s.tool).defaultSize ?? undefined;
   return state.mountedTool !== s.tool || (size !== undefined && selectedSize(s.tool) !== size);
 }
 
 function swapTool(s) {
-  selectTool(s.tool, s.size);
+  if (isLiveTool(s.tool)) mountLive(s.tool, s.size);
+  else selectTool(s.tool, s.size);
   resetCutSweep();
   if (getCollision(readPose())) teleportTo(resolvePose(readPose()));
   else teleportTo(readPose());
@@ -576,7 +610,22 @@ function substep() {
     }
     run.index++;
     run.current = null;
-    if (s.type === 'spindle') {
+    if (s.type === 'cmode') {
+      run.spindle = { ...run.spindle, direction: 0 };
+      run.powered = false;
+      applyCLock(s.on);
+    } else if (s.type === 'live') {
+      state.live.on = !!s.on;
+      if (s.rpm > 0) {
+        const { min, max } = CONFIG.physics.milling.rpm;
+        state.live.rpm = Math.min(max, Math.max(min, s.rpm));
+      }
+      if (s.direction) state.live.direction = s.direction;
+      emitMill();
+    } else if (s.type === 'spindle') {
+      if (state.spindleMode === 'mill' && s.direction && s.value > 0) {
+        return fail(912, 'The spindle cannot run while the C axis is engaged.');
+      }
       run.spindle = s;
       driveSpindle();
       run.waiting = true;
@@ -593,6 +642,7 @@ function substep() {
   }
   if (!run || !isBusy()) return;
   if (!moved) contact = updateCutting(H);
+  applySpindleAngle();
   updateLoad(H, contact);
   if (state.collisionActive) {
     const stall = document.getElementById('toast-title').textContent === 'MOTOR STALL';

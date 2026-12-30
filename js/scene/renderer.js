@@ -11,7 +11,12 @@ const lights = look.lights;
 export const canvas = document.getElementById('gl-canvas');
 export let renderer;
 try {
-  renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+  try {
+    renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+  } catch {
+    // Firefox has no software fallback: a plain context can work where this one is refused
+    renderer = new THREE.WebGLRenderer({ canvas, antialias: false });
+  }
 } catch (err) {
   document.getElementById('webgl-fallback').style.display = 'flex';
   throw err;

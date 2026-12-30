@@ -4,14 +4,25 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>3D Benchtop Mini-Lathe Simulator</title>
-  <link rel="stylesheet" href="css/styles.css" />
-  <link rel="stylesheet" href="css/picker.css" />
-  <link rel="stylesheet" href="css/gcode.css" />
   <link rel="manifest" href="manifest.webmanifest" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Lathe" />
+
+  <style>
+    html { background: #1b1e24; }
+    #loader { visibility: visible !important; position: fixed; inset: 0; z-index: 300; display: flex; flex-direction: column; align-items: center; justify-content: center;
+      gap: 14px; padding: 24px; box-sizing: border-box; background: #1b1e24; color: #f8fafc; font: 16px system-ui, sans-serif;
+      text-align: center; transition: opacity 0.15s; }
+    #loader.done { opacity: 0; pointer-events: none; }
+    #loader-title { font-size: 28px; font-weight: 700; color: #facc15; }
+    #loader-bar { width: min(280px, 80vw); height: 10px; border-radius: 9px; background: #2c313c; overflow: hidden; }
+    #loader-fill { width: 0; height: 100%; background: #facc15; }
+    #loader-msg { max-width: 340px; max-height: 40vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+    #loader-retry { min-height: 48px; padding: 0 26px; border: 0; border-radius: 99px; background: #facc15; color: #111318; font: 700 16px system-ui, sans-serif; }
+    #loader [hidden] { display: none; }
+  </style>
 
   <script type="importmap">
   {
@@ -23,10 +34,133 @@
   </script>
 </head>
 <body class="splash">
+  <div id="loader">
+    <div id="loader-title">Lathe Sim</div>
+    <div id="loader-bar" role="progressbar" aria-label="Loading" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="loader-fill"></div></div>
+    <div id="loader-pct">0%</div>
+    <div id="loader-msg" role="alert" hidden></div>
+    <button id="loader-retry" type="button" hidden>Try again</button>
+    <noscript>This simulator needs JavaScript.</noscript>
+  </div>
+  <script>
+// Loading screen: progress = app files fetched (90%), scene built (95%), first frame drawn (100%).
+// It only watches the browser's own requests, so nothing is downloaded twice.
+// tests/loader.test.mjs checks FILES against the folders.
+(function () {
+  var FILES = [
+      'css/gcode.css', 'css/picker.css', 'css/styles.css', 'config/appearance.json',
+      'config/audio.json', 'config/blueprints.json', 'config/gcode.json', 'config/machine.json',
+      'config/materials.json', 'config/physics.json', 'config/tools.json', 'config/ui.json',
+      'config/version.json', 'config/view.json', 'js/config.js', 'js/constants.js', 'js/events.js',
+      'js/gcode/alarms.js', 'js/gcode/arcs.js', 'js/gcode/cycles.js', 'js/gcode/interpreter.js',
+      'js/gcode/lexer.js', 'js/gcode/milling.js', 'js/gcode/parser.js', 'js/input/carve.js', 'js/input/handwheels.js',
+      'js/input/keyboard.js', 'js/input/measure.js', 'js/kit.js', 'js/machine/carriage.js',
+      'js/machine/chisel.js', 'js/machine/extras.js', 'js/machine/frame.js', 'js/machine/lamp.js',
+      'js/machine/parts.js', 'js/machine/spindle.js', 'js/machine/tailstock.js', 'js/main.js',
+      'js/modules/audio.js', 'js/modules/blueprints.js', 'js/modules/export.js',
+      'js/modules/hardware.js', 'js/modules/materials.js', 'js/project/blueprint.js',
+      'js/project/files.js', 'js/project/program-files.js', 'js/scene/fit.js',
+      'js/scene/preview.js', 'js/scene/renderer.js', 'js/scene/surfaces.js', 'js/scene/toolpath.js',
+      'js/sim/chips.js', 'js/sim/collision.js', 'js/sim/cutting.js', 'js/sim/executor.js',
+      'js/sim/feed.js', 'js/sim/gearmath.js', 'js/sim/history.js', 'js/sim/live.js', 'js/sim/load.js',
+      'js/sim/machine-control.js', 'js/sim/milling.js',
+      'js/sim/tools.js', 'js/sim/update.js', 'js/sound.js', 'js/state.js', 'js/ui/cut-part.js',
+      'js/ui/dro.js', 'js/ui/fullscreen.js', 'js/ui/gcode-editor.js', 'js/ui/gcode-settings.js',
+      'js/ui/gcode-tab.js', 'js/ui/gcode-view.js', 'js/ui/gcode-widgets.js', 'js/ui/gcode-words.js',
+      'js/ui/hud.js', 'js/ui/milling.js', 'js/ui/panels.js', 'js/ui/pip.js', 'js/ui/project.js', 'js/ui/sheet.js',
+      'js/ui/sidebar.js', 'js/ui/splash.js', 'js/ui/toast.js', 'js/ui/tool-picker.js',
+      'js/ui/widget-dialog.js', 'js/ui/widgets.js', 'js/workpiece/mesh.js',
+      'js/workpiece/milled.js', 'js/workpiece/offcuts.js', 'js/workpiece/profile.js',
+      'three@0.188.0/build/three.module.js', 'three@0.188.0/build/three.core.js',
+      'three@0.188.0/examples/jsm/controls/OrbitControls.js',
+      'three@0.188.0/examples/jsm/environments/RoomEnvironment.js',
+      'three@0.188.0/examples/jsm/utils/BufferGeometryUtils.js'
+  ];
+  var loader = document.getElementById('loader');
+  var msg = document.getElementById('loader-msg');
+  var retry = document.getElementById('loader-retry');
+  var left = FILES.slice();
+  var shown = 0, frames = 0, failed = false, done = false, stall;
+
+  function show(pct) {
+    if (pct <= shown) return;
+    shown = pct;
+    document.getElementById('loader-pct').textContent = pct + '%';
+    document.getElementById('loader-fill').style.width = pct + '%';
+    document.getElementById('loader-bar').setAttribute('aria-valuenow', pct);
+    wait();
+  }
+  function tell(text) {
+    msg.textContent = text;
+    msg.hidden = retry.hidden = !text;
+  }
+  // No progress for a while: offer a retry, but keep loading
+  function wait() {
+    clearTimeout(stall);
+    if (failed) return;
+    tell('');
+    stall = setTimeout(function () { tell('This is taking a long time. Check your connection.'); }, 30000);
+  }
+  function fail(what) {
+    if (failed || done) return;
+    failed = true;
+    clearTimeout(stall);
+    tell('The simulator could not start.\n' + what);
+  }
+  function close() {
+    done = true;
+    clearTimeout(stall);
+    window.removeEventListener('error', onError, true);
+    loader.className = 'done';
+    setTimeout(function () { loader.remove(); }, 200);
+  }
+  function onError(e) {
+    var t = e.target;
+    if (t && (t.tagName === 'SCRIPT' || t.tagName === 'LINK')) {
+      fail('A file failed to load. Check your connection.\n' + (t.src || t.href));
+    } else if (e.message && e.message.indexOf('ResizeObserver') < 0) {
+      fail(e.message);
+    }
+  }
+  retry.onclick = function () { location.reload(); };
+  window.addEventListener('error', onError, true);
+
+  if (window.PerformanceObserver) {
+    new PerformanceObserver(function (list) {
+      list.getEntries().forEach(function (entry) {
+        var url = entry.name.split('?')[0];
+        if (entry.responseStatus >= 400) return;
+        left = left.filter(function (f) { return url.slice(-f.length - 1) !== '/' + f; });
+      });
+      show(Math.floor(90 * (FILES.length - left.length) / FILES.length));
+    }).observe({ type: 'resource', buffered: true });
+  }
+
+  function poll() {
+    if (done) return;
+    var error = document.getElementById('startup-error');   // settings file problem (js/config.js)
+    var noGl = document.getElementById('webgl-fallback');
+    if (error) fail(error.innerText);
+    if (noGl && noGl.style.display === 'flex') return close();
+    if (!failed && window.latheSim) {
+      // The frame loop is registered before this one, so a frame has been drawn by the third pass
+      show(frames < 2 ? 95 : 100);
+      if (++frames > 3) return close();
+    }
+    requestAnimationFrame(poll);
+  }
+  wait();
+  requestAnimationFrame(poll);
+})();
+  </script>
+  <link rel="stylesheet" href="css/styles.css" />
+  <link rel="stylesheet" href="css/picker.css" />
+  <link rel="stylesheet" href="css/gcode.css" />
   <div id="splash">
     <div>
       <p id="splash-welcome">Welcome to</p>
       <h1 id="splash-title">Lathe Sim</h1>
+      <p id="splash-version"></p>
       <p id="splash-author">by Wayne Scicluna</p>
     </div>
     <button id="splash-start" disabled>Loading…</button>
@@ -57,6 +191,7 @@
     <em id="load-flag"></em>
   </div>
 
+  <div id="mill-line" hidden></div>
   <div id="carve-banner">FREEHAND CARVE: Drag across workpiece (3D or PiP)</div>
 
   <div id="measure-panel" hidden></div>
@@ -150,6 +285,36 @@
       </div>
 
       <div class="tab-panel" id="tab-controls">
+        <details class="card" id="mill-card">
+          <summary class="card-title">Milling and gears</summary>
+
+          <div class="card-title"><span>Flat or polygon</span></div>
+          <div class="mill-inputs">
+            <label>Sides<input type="number" id="flat-sides" inputmode="numeric" min="1" max="8" step="1" value="6" /></label>
+            <label>Across mm<input type="number" id="flat-across" inputmode="decimal" min="0.5" step="0.5" value="17" /></label>
+            <label>Bar Ø mm<input type="number" id="flat-stock" inputmode="decimal" min="1" step="0.5" value="20" /></label>
+          </div>
+          <div class="mill-result" id="flat-result"></div>
+          <ol class="mill-steps" id="flat-steps"></ol>
+          <div class="row">
+            <button class="btn primary" id="flat-cutter">Use end mill</button>
+            <button class="btn" id="flat-divide">Set divide</button>
+          </div>
+
+          <div class="card-title"><span>Spur gear</span></div>
+          <div class="mill-inputs">
+            <label>Module<select id="gear-module"></select></label>
+            <label>Teeth<input type="number" id="gear-teeth" inputmode="numeric" min="12" max="120" step="1" value="20" /></label>
+          </div>
+          <div class="mill-result" id="gear-result"></div>
+          <ol class="mill-steps" id="gear-steps"></ol>
+          <div class="row">
+            <button class="btn primary" id="gear-cutter">Use gear cutter</button>
+            <button class="btn" id="gear-divide">Set divide</button>
+          </div>
+          <div class="hint" id="gear-hand"></div>
+        </details>
+
         <div class="card">
           <div class="card-title"><span>Digital Readout (mm)</span></div>
           <div class="dro-grid">
@@ -433,17 +598,6 @@
     </div>
   </div>
 
-  <script>
-    // Anything that stops the app from starting (e.g. the three.js CDN) is shown on screen.
-    window.addEventListener('error', (e) => {
-      if (window.latheSim || document.getElementById('startup-error')) return;
-      const what = e.message || `Failed to load ${e.target?.src || 'a script'}`;
-      const box = document.createElement('div');
-      box.id = 'startup-error';
-      box.textContent = `The simulator could not start: ${what}`;
-      document.body.appendChild(box);
-    }, true);
-  </script>
   <script type="module" src="js/main.js"></script>
   <script type="module" src="js/ui/gcode-tab.js"></script>
 </body>

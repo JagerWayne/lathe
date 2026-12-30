@@ -1,10 +1,10 @@
 // Save / load projects and export the workpiece as STL.
 import { CONFIG } from '../config.js';
 import { state, stock } from '../state.js';
-import { buildSTL, serializeProject, parseProject } from '../modules/export.js';
+import { buildSTL, serializeProject, parseProject, PROJECT_MAX_CHARS } from '../modules/export.js';
 import {
   profileRadii, innerRadii, roughness, heat, knurl, thread, threadIn,
-  gapLo, gapHi, normalizeSlice, blankLimit, getSliceSpacing, loadProfile
+  gapLo, gapHi, normalizeSlice, blankLimit, getSliceSpacing, loadProfile, milled, commitSlices, ANGLES
 } from '../workpiece/profile.js';
 
 function download(data, name, type) {
@@ -22,6 +22,7 @@ const used = (a) => a.subarray(0, stock.end + 1);
 
 /** STL of slices i0..i1; the whole workpiece by default. */
 export function stlBuffer(i0 = 0, i1 = stock.end) {
+  commitSlices();
   const shape = CONFIG.materials.blankShapes[stock.shape];
   const clip = shape.sides || shape.harmonics ? (x, theta) => blankLimit(theta, x + i0 * getSliceSpacing()) : null;
   // Square and hex corners need the ring count to be a multiple of the sides
@@ -29,18 +30,21 @@ export function stlBuffer(i0 = 0, i1 = stock.end) {
     : CONFIG.ui.stlRadialSegments;
   return buildSTL(profileRadii.subarray(i0, i1 + 1), innerRadii.subarray(i0, i1 + 1),
     (i1 - i0) * getSliceSpacing(), segs, clip,
-    { lo: gapLo.map((a) => a.subarray(i0, i1 + 1)), hi: gapHi.map((a) => a.subarray(i0, i1 + 1)) });
+    { lo: gapLo.map((a) => a.subarray(i0, i1 + 1)), hi: gapHi.map((a) => a.subarray(i0, i1 + 1)) },
+    { angles: ANGLES, tables: milled.slice(i0, i1 + 1) });
 }
 
 export const downloadStl = (buffer, name) => download(buffer, name, 'model/stl');
 export const exportStl = () => downloadStl(stlBuffer(), 'lathe-part.stl');
 
 export function projectText() {
+  commitSlices();
   const gaps = {};
   gapLo.forEach((a, k) => { gaps[`gapLo${k}`] = used(a); });
   gapHi.forEach((a, k) => { gaps[`gapHi${k}`] = used(a); });
   return serializeProject({
     ...gaps,
+    milled: milled.slice(0, stock.end + 1), angles: ANGLES,
     outer: used(profileRadii), inner: used(innerRadii),
     rough: used(roughness), heat: used(heat), knurl: used(knurl), thread: used(thread), threadIn: used(threadIn),
     length: stock.len, stockDia: stock.dia, stockLen: stock.len,
@@ -49,6 +53,7 @@ export function projectText() {
 }
 
 export const saveProject = () => download(projectText(), 'lathe-project.json', 'application/json');
+export { PROJECT_MAX_CHARS };
 
 /** Validates the file and fills the profile. Returns the parsed project. */
 export function readProject(text) {

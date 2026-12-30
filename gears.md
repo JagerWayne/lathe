@@ -1,6 +1,6 @@
 # Plan: gear cutting and milled flats
 
-Status: plan only. Nothing here is built yet. It is written against version 0.6, plus uncommitted mesh changes seen on 30 December 2026. Those changes set 800 slices, 96 display segments and 128 STL segments, and rebuild only changed slices. Check these numbers again when you start.
+Status: built in version 0.7 (C axis, live cutters, flats and spur gears, C axis G-codes). The rest of this file is the plan it was built from; where the two differ, the app is what counts.
 
 Marks used:
 

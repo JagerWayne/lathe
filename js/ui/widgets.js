@@ -7,11 +7,15 @@ import { CONFIG } from '../config.js';
 import { state, dro } from '../state.js';
 import { nudge, setRpm, moveAlong, toolAxis } from './panels.js';
 import { stopFeed } from '../sim/feed.js';
+import {
+  setCLock, indexBy, zeroC, cDisplayAngle, setLiveMotor, setLiveRpm, setDivide, indexNext, millingStatus, millFeedMmPerMin
+} from '../sim/live.js';
 import { notify } from './toast.js';
 import { openDialog } from './widget-dialog.js';
 
 const cfg = CONFIG.ui.widgets;
 const { minRpm, maxRpm } = CONFIG.physics.spindle;
+const LIVE_RPM = CONFIG.physics.milling.rpm;
 const root = document.getElementById('widgets');
 const loadMeter = document.getElementById('load-meter');   // lowest part of the top bar
 const GAP = 4;
@@ -28,7 +32,7 @@ const save = (key, value) => {
 };
 const POSITIONS = 'lathe-widget-positions';
 const SWITCHES = 'lathe-widgets-on';
-const ENVS = { mounted: 'Mounted', handheld: 'Handheld', tailstock: 'Tailstock', program: 'Program' };
+const ENVS = { mounted: 'Mounted', handheld: 'Handheld', tailstock: 'Tailstock', milling: 'Milling', program: 'Program' };
 const moved = load(POSITIONS);    // env -> id -> { x, rise }: left edge, height above the drawer
 const switches = load(SWITCHES);  // env -> id -> true/false, only where the user chose
 for (const env in ENVS) {
@@ -63,9 +67,17 @@ const isOn = (id, env) => offered(id, env) && (switches[env][id] ?? items.get(id
 let drilling = state.tailTool !== 'live';
 let programMode = () => false;     // true while a G-code program is in use
 export function setProgramMode(test) { programMode = test; }
+let lastCutter = null;
 const environment = () => {
+  // Mounting a live cutter counts as picking a tool
+  const cutter = state.live.cutter;
+  if (cutter !== lastCutter) {
+    lastCutter = cutter;
+    if (cutter) drilling = false;
+  }
   if (programMode()) return 'program';
   if (drilling && state.tailTool !== 'live') return 'tailstock';
+  if (cutter) return 'milling';
   return state.carvingMode === 'manual' ? 'handheld' : 'mounted';
 };
 for (const [id, value] of [['tail-chips', true], ['bit-chips', true], ['mounted-tool-grid', false],
@@ -457,7 +469,7 @@ const feed = createLever('w-feed', {
   moving: true,
   settings: () => [
     { title: 'Axis', items: [{ label: $('btn-feed-axis').textContent, press: press('btn-feed-axis') }] },
-    { title: 'Feed rate (mm per turn)', items: chipItems('feed-chips') }
+    { title: state.spindleMode === 'mill' ? 'Feed rate (mm/min)' : 'Feed rate (mm per turn)', items: chipItems('feed-chips') }
   ]
 });
 // Three positions: it stays where it is put, like the lever on a real lathe
@@ -476,7 +488,8 @@ feed.refresh = () => {
 
 // Snaps to the rates the drawer offers
 const rate = createLever('w-feedrate', {
-  settings: () => [{ title: 'Feed rate (mm per turn)', items: chipItems('feed-chips', true) }]
+  settings: () => [{ title: state.spindleMode === 'mill' ? 'Feed rate (mm/min)' : 'Feed rate (mm per turn)',
+    items: chipItems('feed-chips', true) }]
 });
 rate.drag = rate.tap = (e) => {
   const chips = document.querySelectorAll('#feed-chips .chip');
@@ -485,8 +498,10 @@ rate.drag = rate.tap = (e) => {
 };
 rate.refresh = () => {
   const rates = CONFIG.physics.feed.ratesMmPerRev;
-  setText(rate.label, 'mm/rev');
-  rate.show(Math.max(0, rates.indexOf(state.feed.rate)) / Math.max(1, rates.length - 1), String(state.feed.rate));
+  const mill = state.spindleMode === 'mill';
+  setText(rate.label, mill ? 'mm/min' : 'mm/rev');
+  rate.show(Math.max(0, rates.indexOf(state.feed.rate)) / Math.max(1, rates.length - 1),
+    String(mill ? millFeedMmPerMin() : state.feed.rate));
 };
 
 /** A lever that drives one of the drawer sliders. */
@@ -580,6 +595,63 @@ for (const [id, axis] of [['w-zero-x', 'X'], ['w-zero-z', 'Z']]) {
     view: () => ({ label: 'Zero', text: axis, lit: dro[`zero${axis}`] !== 0 })
   });
 }
+
+// ---- Milling (C axis and live tools) ----------------------------------------
+
+createDial('w-c-angle', {
+  vertical: false, steps: cfg.cStepsDeg, start: cfg.cStepsDeg[1],
+  stepTitle: 'Step per click (degrees)', unit: '°',
+  name: () => 'C', read: () => cDisplayAngle(), format: (n) => `${n.toFixed(1)}°`,
+  turn: (clicks, deg) => indexBy(clicks * deg),
+  more: () => [{ title: 'Angle', items: [{ label: 'Zero C here', press: () => zeroC(), close: true }] }]
+});
+
+/** A button that calls the milling functions directly. view() -> { label, text, lit }. */
+function actionButton(id, view, tap, opts = {}) {
+  const widget = createButton(id, { view, ...opts });
+  widget.tap = () => { if (!(widget.moving && state.estop)) tap(); };
+  return widget;
+}
+actionButton('w-c-lock',
+  () => ({ label: 'C axis', text: millingStatus().locked ? 'LOCKED' : 'FREE', lit: millingStatus().locked }),
+  () => setCLock(!millingStatus().locked));
+actionButton('w-live-motor',
+  () => ({ label: 'Cutter', text: state.live.on ? 'ON' : 'OFF', lit: state.live.on }),
+  () => setLiveMotor(!state.live.on), { moving: true });
+
+const liveRpm = createLever('w-live-rpm', {
+  moving: true,
+  settings: () => [{ title: 'Cutter speed (RPM)', items: cfg.liveRpm.presets.map((rpm) => ({
+    label: String(rpm), on: state.live.rpm === rpm, press: () => setLiveRpm(rpm), close: true
+  })) }]
+});
+liveRpm.drag = liveRpm.tap = (e) => {
+  const { min, max } = LIVE_RPM;
+  setLiveRpm(Math.round((min + liveRpm.at(e) * (max - min)) / cfg.liveRpm.step) * cfg.liveRpm.step);
+};
+liveRpm.refresh = () => {
+  const { min, max } = LIVE_RPM;
+  setText(liveRpm.label, 'Cutter');
+  liveRpm.show(Math.min(1, Math.max(0, (state.live.rpm - min) / (max - min))), String(state.live.rpm));
+};
+
+const divideSettings = () => {
+  const now = millingStatus().divide || 0;
+  const change = (by) => () => setDivide(Math.min(cfg.divide.max, Math.max(cfg.divide.min, (now || cfg.divide.min) + by)));
+  return [
+    { title: `Divisions: ${now || 'not set'}`, items: cfg.divide.presets.map((n) => ({
+      label: String(n), on: now === n, press: () => setDivide(n), close: true
+    })) },
+    { items: [{ label: '− 1', press: change(-1) }, { label: '+ 1', press: change(1) }] }
+  ];
+};
+const divide = actionButton('w-divide', () => {
+  const { divide: n, tooth } = millingStatus();
+  return n ? { label: `Tooth ${tooth} of ${n}`, text: 'DIVIDE ▸' } : { label: 'Divide', text: 'SET' };
+}, () => {
+  if (millingStatus().divide) indexNext();
+  else openDialog('Divide', divideSettings);
+}, { cols: 1, moving: true, settings: divideSettings });
 
 // ---- Switching and the menu -------------------------------------------------
 
@@ -751,7 +823,7 @@ export function updateWidgets() {
   };
   const roomH = baseline - ceiling;
   // Keep clear of the other floating controls
-  const blocked = ['float-bar', 'pip-frame', 'carve-banner']
+  const blocked = ['float-bar', 'pip-frame', 'carve-banner', 'mill-line']
     .map((id) => $(id).getBoundingClientRect())
     .filter((r) => r.width && r.height)
     .map((r) => ({ x: Math.round(r.left), y: Math.round(baseline - r.bottom), w: Math.round(r.width), h: Math.round(r.height) }));

@@ -6,6 +6,7 @@ import { renderer, scene, camera, controls } from './scene/renderer.js';
 import './machine/frame.js';
 import { buildWorkpieceMesh, workpieceMesh, markWorkpieceDirty, flushWorkpieceGeometry } from './workpiece/mesh.js';
 import { profileRadii, innerRadii, roughness, knurl, thread, gapLo, gapHi } from './workpiece/profile.js';
+import * as profile from './workpiece/profile.js';
 import { getCollision, readPose, backOff } from './sim/collision.js';
 import { updateMachineTransforms } from './sim/update.js';
 import { history } from './sim/history.js';
@@ -16,6 +17,7 @@ import { splashActive, updateSplash } from './ui/splash.js';
 import './ui/cut-part.js';
 import './ui/sidebar.js';
 import './ui/tool-picker.js';
+import { updateMilling } from './ui/milling.js';
 import { applyPreset, refitOnResize } from './scene/fit.js';
 import { initPanels } from './ui/panels.js';
 import { updateScore, loadProjectText } from './ui/project.js';
@@ -26,6 +28,8 @@ import { updateMeasure, measureAt } from './input/measure.js';
 import './input/handwheels.js';
 import './input/keyboard.js';
 import * as executor from './sim/executor.js';
+import * as live from './sim/live.js';
+import * as gearmath from './sim/gearmath.js';
 import { updateSound, audio } from './sound.js';
 import { events } from './events.js';
 
@@ -45,10 +49,10 @@ events.halted = () => {
 // Handle for tests, debugging and add-ons
 window.latheSim = {
   config: CONFIG, state, stock, dro, camera, controls, scene, renderer, history,
-  profileRadii, innerRadii, roughness, knurl, thread, gapLo, gapHi,
+  profile, profileRadii, innerRadii, roughness, knurl, thread, gapLo, gapHi,
   get workpieceMesh() { return workpieceMesh; },
   markWorkpieceDirty, flushWorkpieceGeometry,
-  getCollision, readPose, backOff, currentScore, stlBuffer, projectText, loadProjectText, measureAt, executor
+  getCollision, readPose, backOff, currentScore, stlBuffer, projectText, loadProjectText, measureAt, executor, live, gearmath
 };
 
 const timer = typeof THREE.Timer === 'function' ? new THREE.Timer() : null;
@@ -91,6 +95,7 @@ function animate(now) {
 
   updateHud();
   updateWidgets();
+  updateMilling();
   updateSound();
   if (frame++ % 20 === 0) {
     updateScore();

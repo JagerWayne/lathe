@@ -99,7 +99,13 @@ export function createLatheAudio(config) {
     vibDepth.connect(squealB.frequency);
     osc('sine', c.vibratoHz, vibDepth);
 
+    // Live cutter motor: a higher whine of its own
+    const liveGain = gain(0, master);
+    const liveOsc = osc('triangle', 200, liveGain);
+    const liveOsc2 = osc('sawtooth', 401, gain(0.25, liveGain));
+
     nodes = {
+      liveGain, liveOsc, liveOsc2,
       master, noise, motor, motorGain, motorLp, beltGain, beltBp, cutGain, cutBp,
       chop, chopDepth, chopLfo, grainDepth, grainLfo, ringGain, ringOsc,
       squealGain, squealBp, squealA, squealB
@@ -124,7 +130,15 @@ export function createLatheAudio(config) {
     glide(n.beltBp.frequency, belt.filterHz + rpm * belt.filterHzPerRpm);
     glide(n.beltGain.gain, spin * (belt.level + belt.levelPerSpeed * fast), 0.08);
 
-    const cutting = rpm > cut.minRpm && doc > 0.001;
+    const liveRpm = num(p.liveRpm, 0, 6000);
+    const lf = (80 + liveRpm * 0.12) * (1 - 0.1 * Math.min(1, load));
+    glide(n.liveOsc.frequency, lf);
+    glide(n.liveOsc2.frequency, lf * 2.01);
+    glide(n.liveGain.gain, liveRpm > 0 ? (config.liveMotorLevel ?? 0.07) : 0, 0.08);
+    // a running cutter cuts while the spindle stands still
+    const tool = Math.max(rpm, liveRpm);
+
+    const cutting = tool > cut.minRpm && doc > 0.001;
     const amount = cut.baseAmount + Math.sqrt(doc / cut.fullDocMm) + load * cut.amountPerLoad;
     glide(n.cutGain.gain, cutting ? mat.level * Math.min(1, amount) : 0, cutting ? 0.015 : 0.04);
     glide(n.cutBp.frequency, mat.freq * (0.75 + 0.5 * fast) * (1 - 0.15 * Math.min(1, doc / 3)));

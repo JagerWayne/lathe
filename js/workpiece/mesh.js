@@ -3,7 +3,8 @@
 // can have split (crease) normals without rebuilding indices. Square and hex
 // blanks duplicate the ring vertex at each corner so their flats stay flat.
 // Segments touching a slice with undercut gaps are collapsed here and drawn from
-// the solid intervals into a child mesh of strips instead.
+// the solid intervals into a child mesh of strips instead. Segments touching a
+// milled slice are collapsed too and drawn by milled.js, a child per slice block.
 import * as THREE from 'three';
 import { CONFIG } from '../config.js';
 import { SEGMENTS, RADIAL_SEGS, CREASE_COS, CHUCK_FACE_X, SPINDLE_Y } from '../constants.js';
@@ -13,8 +14,9 @@ import { stockMaterial } from '../kit.js';
 import { updateChuckJaws } from '../machine/spindle.js';
 import {
   profileRadii, innerRadii, roughness, heat, knurl, thread, threadIn,
-  getSliceSpacing, blankLimit, newBlank, hasGaps, solidIntervals
+  getSliceSpacing, blankLimit, newBlank, hasGaps, solidIntervals, isMilled, commitSlices
 } from './profile.js';
+import { writeMilled } from './milled.js';
 
 export let workpieceMesh = null;
 let dirty = null;                   // [first, last] slice changed since the last sync
@@ -125,7 +127,7 @@ function writeGeometry(mesh, i0, i1, from = i0, to = i1) {
       const s = i0 + n;
       for (let e = 0; e < 2; e++) {
         const row = side * sideVerts + (n * 2 + e) * C;
-        if (s >= i1 || hasGaps(s) || hasGaps(s + 1)) {  // beyond the end or undercut: degenerate
+        if (s >= i1 || hasGaps(s) || hasGaps(s + 1) || isMilled(s) || isMilled(s + 1)) { // drawn elsewhere: degenerate
           const at = Math.min(s, i1);
           for (let j = 0; j < C; j++) put(row + j, at * spacing, 0, 0, 1, 0, 0, at, 2);
           continue;
@@ -175,7 +177,7 @@ function writeGeometry(mesh, i0, i1, from = i0, to = i1) {
     const base = 2 * sideVerts + cap * 2 * C;
     for (let j = 0; j < C; j++) {
       const c = cols[j];
-      const ro = hasGaps(i) ? 0 : colRadius(i, c);   // gaps: capped per interval
+      const ro = hasGaps(i) || isMilled(i) ? 0 : colRadius(i, c);   // capped per interval
       const ri = Math.min(innerRadii[i], ro);
       put(base + j, x, c.cos * ri, c.sin * ri, nx, 0, 0, i, 2);
       put(base + C + j, x, c.cos * ro, c.sin * ro, nx, 0, 0, i, 2);
@@ -184,6 +186,7 @@ function writeGeometry(mesh, i0, i1, from = i0, to = i1) {
 
   upload(mesh, first, last);
   writeGaps(mesh, i0, i1, atLimit, round);
+  writeMilled(mesh, i0, i1, from, to, makeMesh);
 }
 
 /** Sends the GPU only the segments written since the mesh was last drawn. */
@@ -257,7 +260,7 @@ function gapStrips(i0, i1) {
   };
 
   for (let s = i0; s < i1; s++) {
-    if (!hasGaps(s) && !hasGaps(s + 1)) continue;
+    if ((!hasGaps(s) && !hasGaps(s + 1)) || isMilled(s) || isMilled(s + 1)) continue;
     let parts = solids(s).map((p) => [[p], []]);    // [at s, at s + 1], joined by radial overlap
     for (const q of solids(s + 1)) {
       const hit = parts.filter((c) => c[0].some((p) => overlap(p, q)));
@@ -280,7 +283,7 @@ function gapStrips(i0, i1) {
   }
 
   for (const [i, nx] of [[i0, -1], [i1, 1]]) {      // end faces
-    if (hasGaps(i)) for (const [lo, hi] of solids(i)) flat(i, lo, hi, nx);
+    if (hasGaps(i) && !isMilled(i)) for (const [lo, hi] of solids(i)) flat(i, lo, hi, nx);
   }
   return strips;
 }
@@ -369,7 +372,7 @@ function makeMesh(geom) {
   return m;
 }
 
-/** Frees a workpiece or piece mesh, including its undercut child. */
+/** Frees a workpiece or piece mesh, including its undercut and milled children. */
 export function disposeMeshGeometry(mesh) {
   mesh.traverse((o) => o.geometry?.dispose());
 }
@@ -395,6 +398,7 @@ export function buildWorkpieceMesh() {
 }
 
 export function syncWorkpieceGeometry(from = 0, to = stock.end) {
+  commitSlices();
   writeGeometry(workpieceMesh, 0, stock.end, from, to);
   setStockMaterial(state.material);
   updateChuckJaws();

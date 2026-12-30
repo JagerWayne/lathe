@@ -25,6 +25,7 @@ for (const type of ['pointerdown', 'keydown']) window.addEventListener(type, () 
 export function updateSound() {
   audio.update({
     rpm: state.currentRPM,
+    liveRpm: state.live.on ? state.live.rpm : 0,
     loadPct: state.load,
     doc_mm: state.cutDepth,
     materialClass: materialDef(state.material).materialClass,

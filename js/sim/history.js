@@ -3,8 +3,12 @@ import { CONFIG } from '../config.js';
 import { createUndoStack } from '../modules/export.js';
 import { snapshot, restore } from '../workpiece/profile.js';
 import { events } from '../events.js';
+import { state } from '../state.js';
+import { applySpindleAngle } from './update.js';
 
-export const history = createUndoStack(CONFIG.ui.undoLimit);
+export const history = createUndoStack(CONFIG.ui.undoLimit, CONFIG.machine.mesh.undoMaxMB * 1e6);
+/** The stock, plus the C angle once the machine has one (state.cAngle). */
+const current = () => ({ ...snapshot(), cAngle: state.cAngle });
 let lastEdit = -Infinity;
 let group = null;                              // null, 'open' (no edit yet) or 'done'
 
@@ -19,7 +23,7 @@ export function beginEdit() {
   const now = performance.now();
   if (group ? group === 'open' : now - lastEdit > CONFIG.ui.undoStrokeGapMs) {
     if (group) group = 'done';
-    history.push(snapshot());
+    history.push(current());
     events.machineChanged();
   }
   lastEdit = now;
@@ -30,9 +34,13 @@ export function endStroke() {
 }
 
 function step(direction) {
-  const s = history[direction](snapshot());
+  const s = history[direction](current());
   if (!s) return false;
   restore(s);
+  if (s.cAngle !== undefined) {
+    state.cAngle = s.cAngle;
+    applySpindleAngle();
+  }
   endStroke();
   events.stockChanged();
   return true;

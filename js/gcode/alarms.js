@@ -17,7 +17,15 @@ export const ALARMS = {
   '902': 'Keep the move inside the machine travel; check the work offset.',
   '903': 'Make the program shorter or use larger depth, peck or radius values.',
   '905': 'Use G97 (fixed rpm) for threading.',
-  '906': 'Lower the spindle speed or the thread lead.'
+  '906': 'Lower the spindle speed or the thread lead.',
+  '920': 'Engage the C axis (M154) before a live tool cuts.',
+  '921': 'Release the C axis (M155) for turning, or select a live tool (T0909 ...).',
+  '922': 'The main spindle cannot run while the C axis is engaged: program M155 first.',
+  '923': 'Start the cutter with M133 P(rpm) before it cuts.',
+  '924': 'C and H need the C axis: program M154 first.',
+  '925': 'Program G98 (mm/min) and an F value for milling.',
+  '926': 'Check the G12.1 / G07.1 block and the position before it.',
+  '927': 'Check M98 P, the O number of the subprogram and its M99.'
 };
 
 export class Alarm extends Error {

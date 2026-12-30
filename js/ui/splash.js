@@ -69,7 +69,8 @@ function holdKeys(e) {
 
 if (splashActive) {
   document.getElementById('splash-welcome').textContent = cfg.welcome;
-  document.getElementById('splash-title').textContent = `${cfg.title} ${CONFIG.version.version}`;
+  document.getElementById('splash-title').textContent = cfg.title;
+  document.getElementById('splash-version').textContent = `${cfg.versionLabel} ${CONFIG.version.version}`;
   document.getElementById('splash-author').textContent = cfg.author;
   start.textContent = cfg.start;
   start.disabled = false;

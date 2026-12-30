@@ -32,13 +32,13 @@ test('syntax alarms with line and column', () => {
   assert.equal(code('G00 X'), '005');
   assert.equal(code('G00 X1.0 #'), '004');
   assert.equal(code('(open'), '004');
-  assert.equal(code('G83 Z-1.0'), '010');
+  assert.equal(code('G84 Z-1.0'), '010');
   assert.equal(code('G41'), '010');
-  assert.equal(code('M98 P1'), '010');
+  assert.equal(code('M97 P1'), '010');
   assert.equal(code('G00 Y1.0'), '010');
   assert.equal(code('G00 G01 X1.0'), '004');
   assert.equal(code('G00 X1.0 X2.0'), '004');
-  const a = run('G00 X50.0\n  G17').alarms[0];
+  const a = run('G00 X50.0\n  G41').alarms[0];
   assert.deepEqual([a.line, a.col], [1, 2]);
   assert.ok(a.message && a.hint);
 });
@@ -67,7 +67,7 @@ test('absolute, incremental, units, offsets', () => {
   near(second.from.x + second.offset.x, 40);      // the machine did not move on the tool change
   near(second.from.z + second.offset.z, 82);
   assert.equal(code('G55'), '029');
-  assert.equal(code('T0909'), '030');
+  assert.equal(code('T1414'), '030');
   assert.equal(code('T1'), '030');
 });
 

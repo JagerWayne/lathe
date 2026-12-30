@@ -17,19 +17,23 @@ export function stopFeed(reason) {
   }
 }
 
+/** Power feed speed in mill mode (mm/min): the chips' mm/rev at a nominal speed. */
+export const millFeedMmPerMin = () => Math.round(state.feed.rate * CONFIG.physics.milling.feedMmMinPerRev);
+
 /** Advances the requested pose; collision checks run afterwards. */
 export function updateFeed(dt) {
   const threading = state.threading.engaged;
   if (!threading && !state.feed.dir) return;
   if (state.carvingMode !== 'mounted' || state.collisionActive) return stopFeed();
   const rpm = Math.abs(state.currentRPM);
-  if (rpm < MIN_CUT_RPM) return;
+  const mill = state.spindleMode === 'mill';
+  if (mill ? threading : rpm < MIN_CUT_RPM) return;
 
   // The half-nut is geared to the spindle, so reversing reverses the carriage
   const axis = threading ? 'z' : state.feed.axis;
   const dir = threading ? -state.direction : state.feed.dir;
   const perRev = threading ? state.threading.pitch : state.feed.rate;
-  const speed = Math.min(CONFIG.physics.feed.maxCmPerSec, (perRev * rpm) / 600);
+  const speed = mill ? millFeedMmPerMin() / 600 : Math.min(CONFIG.physics.feed.maxCmPerSec, (perRev * rpm) / 600);
   const key = axis === 'z' ? 'carriageX' : 'carriageZ';
   const range = axis === 'z' ? travel.carriageZ : travel.crossSlideRadius;
   const limit = axis === 'z' ? state.feed.limitZ : state.feed.limitX;

@@ -3,6 +3,7 @@ import { CONFIG } from '../config.js';
 import { state } from '../state.js';
 import { hardware } from '../kit.js';
 import { makeProfile } from '../modules/hardware.js';
+import { cutterProfile, discDia } from './gearmath.js';
 
 const { tools } = CONFIG;
 const cache = new Map();
@@ -30,8 +31,87 @@ export function selectedSize(key = state.mountedTool) {
   return def.sizes.includes(chosen) ? chosen : def.defaultSize ?? def.sizes[0];
 }
 
+// ---- Live (powered) cutters ----------------------------------------------------
+export const isLiveTool = (key) => !!tools.liveTools[key]?.kind;
+
+/** A valid size for a live cutter: mm, or {module, number} for the gear cutter. */
+export function liveSize(type, size) {
+  const def = tools.liveTools[type];
+  if (def.kind !== 'gear') return def.sizes.includes(size) ? size : def.defaultSize;
+  const m = typeof size === 'number' ? size : size?.module;
+  const number = Math.round(size?.number ?? def.defaultSize.number);
+  return { module: def.modules.includes(m) ? m : def.defaultSize.module, number: Math.min(8, Math.max(1, number)) };
+}
+
+/** Cutting geometry of a live cutter (cm). The reference point is the tip on the axis. */
+function liveShape(type, size) {
+  const def = tools.liveTools[type];
+  const live = tools.liveTools;
+  if (def.kind === 'gear') {
+    const p = cutterProfile(size.module, size.number);
+    const Rc = discDia(size.module) / 20;
+    return {
+      kind: 'gear', Rc, rc: Rc, flute: p.depth / 10, module: size.module, number: size.number,
+      halfWidth: (d) => p.halfWidth(d * 10) / 10, maxHalfWidth: p.maxHalfWidth / 10, depth: p.depth / 10
+    };
+  }
+  const flute = Math.min(live.fluteMaxMm, Math.max(live.fluteMinMm, size * live.fluteDias)) / 10;
+  return { kind: def.kind, drill: !!def.drill, dia: size, rc: size / 20, flute, k: Math.tan((live.drillPointDeg * Math.PI) / 360) };
+}
+
+/** Holder, motor and post position of a live cutter; same fields as a turning tool. */
+function liveSpec(type, size) {
+  const def = tools.liveTools[type];
+  const shape = liveShape(type, size);
+  const { rc, flute: L, Rc } = shape;
+  const { radius: mr, length: ml } = tools.liveTools.motor;
+  const setback = CONFIG.machine.carriage.toolpostSetback;
+  const box = (x0, x1, z0, z1) => [[x0, z0], [x1, z0], [x1, z1], [x0, z1]];
+  let outline;                                     // cm, turned into mm below
+  let motor;
+  let reach;
+  let postOffset = 0;
+  if (def.kind === 'gear') {
+    reach = 2 * Rc + 0.2;
+    outline = Array.from({ length: 48 }, (_, i) => {
+      const a = (i / 48) * Math.PI * 2;
+      return [Rc * Math.sin(a), Rc - Rc * Math.cos(a)];
+    });
+    motor = box(-mr, mr, Rc - mr, reach);
+  } else if (def.kind === 'radial') {
+    reach = L + ml;
+    outline = box(-rc, rc, 0, L);
+    motor = box(-mr, mr, L, reach);
+  } else {
+    reach = setback;
+    postOffset = L + ml / 2;
+    outline = box(0, L, -rc, rc);
+    motor = box(L, L + ml, -mr, setback);
+  }
+  const x = outline.map((p) => p[0] * 10);
+  const xMin = Math.min(...x);
+  const xMax = Math.max(...x);
+  return {
+    key: type, size, live: shape, internal: false, angle: 0, shift: 0,
+    postCentre: { x: postOffset, z: CONFIG.tools.compound.position[2] + reach - setback },
+    knurl: false, threading: false, boxes: [], motorBoxes: [motor], extension: null,
+    name: def.name,
+    outline: outline.map(([a, b]) => [a * 10, b * 10]),
+    profile: { xMin, xMax, widthMm: xMax - xMin, edgeOffset: () => Infinity },
+    finish: 0.3, reach, postOffset, bodyLow: 0, maxStep: 0
+  };
+}
+
+export function getLiveSpec(type, size) {
+  const id = `live:${type}:${JSON.stringify(size)}`;
+  if (!cache.has(id)) cache.set(id, liveSpec(type, size));
+  return cache.get(id);
+}
+
 /** Active mounted tool: outline, cutting profile and mounting data. */
 export function getMountedToolSpec() {
+  const cutter = state.live.cutter;
+  if (cutter) return getLiveSpec(cutter.type, cutter.size);
   const key = state.mountedTool;
   const size = selectedSize(key);
   const angle = toolDefinition(key).internal ? 0 : state.compoundAngle;   // bars stay parallel to the bed

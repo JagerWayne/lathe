@@ -13,6 +13,9 @@ import { getDrill, getTailTipWorldX } from '../machine/tailstock.js';
 import { profileRadii, innerRadii, getSliceSpacing, solidIntervals } from '../workpiece/profile.js';
 import { getMountedToolSpec, forEachToolSlice } from './tools.js';
 import { resetCutSweep, drillAllowed } from './cutting.js';
+import { cutterTouches, liveCutting } from './milling.js';
+import { partAngleFacingTool, anyMilled, ANGLES, ANGLE_STEP_DEG } from '../workpiece/profile.js';
+import { workpieceMesh } from '../workpiece/mesh.js';
 
 const { safety, tailstock: tail, travel, boring, steadyRest: rest } = CONFIG.machine;
 const setback = CONFIG.machine.carriage.toolpostSetback;
@@ -30,7 +33,7 @@ const writePose = (p) => Object.assign(state, p);
 let safePose = readPose();                     // last accepted pose
 
 export function getSpindleDemandRPM() {
-  const locked = state.interlock && state.guardOpen;
+  const locked = (state.interlock && state.guardOpen) || state.spindleMode === 'mill';
   if (!state.powerOn || state.estop || locked) return 0;
   return Math.min(state.targetRPM, CONFIG.machine.gears[state.gear].maxRpm) * state.direction;
 }
@@ -67,13 +70,26 @@ function hitsChuck(leftX, innerR) {
          (c.reach > 0 && leftX < CHUCK_FACE_X + c.reach + 0.05 && innerR < c.radius + 0.05);
 }
 
-/** True if the mounted tool's cutting edge is inside the material by more than `tolerance`. */
-export function toolOverlapsStock(pose, tolerance) {
+/** Part angle facing the tool, or null while the spindle turns (then every angle counts). */
+function facingAngle() {
+  if (state.spindleMode === 'mill') return partAngleFacingTool(state.cAngle);
+  return isSpindleStopped() ? partAngleFacingTool(THREE.MathUtils.radToDeg(workpieceMesh.rotation.x)) : null;
+}
+
+/**
+ * True if the mounted tool's cutting edge is inside the material by more than `tolerance`.
+ * `anyAngle`: against the material at every angle, as when the spindle turns.
+ */
+export function toolOverlapsStock(pose, tolerance, anyAngle = false) {
   const tool = getMountedToolSpec();
+  const theta = anyAngle ? null : facingAngle();
+  if (tool.live) return cutterTouches(tool.live, pose.carriageX, pose.carriageZ, theta, Math.max(tolerance, 0.002));
   let hit = false;
   forEachToolSlice(tool.profile, pose.carriageX, pose.carriageZ, getSliceSpacing(), 0, stock.end, (i, r, upper) => {
     // Against the solid ranges, so a tool inside an undercut is not "in" the lip above it
-    for (const [a, b] of solidIntervals(i)) {
+    // A held milled part is tested at the angle that faces the tool
+    const a0 = theta !== null && anyMilled(i, i) ? Math.round(theta / ANGLE_STEP_DEG) % ANGLES : undefined;
+    for (const [a, b] of solidIntervals(i, a0)) {
       const over = tool.internal ? Math.min(r, b) - a : Math.min(upper, b) - Math.max(r, a);
       if (over > tolerance) hit = true;
     }
@@ -224,7 +240,7 @@ export function getCollision(pose) {
 
   // With the post swivelled, the tool and post are tested along their turned outlines
   const turned = tool.angle !== 0;
-  if (!tool.internal && !turned && hitsChuck(toolX + tool.profile.xMin / 10, tipR)) {
+  if (!tool.internal && !turned && !tool.live && hitsChuck(toolX + tool.profile.xMin / 10, tipR)) {
     return hit('chuck', 'tool', 'TOOL ↔ CHUCK CRASH', 'Tool tip entered the chuck envelope.', matSteel);
   }
   if (tool.internal && hitsChuck(toolX, tipR)) {
@@ -245,6 +261,7 @@ export function getCollision(pose) {
     assemblies.unshift(['tool', perimeter(tool.outline.map(([x, z]) => [x / 10, z / 10]))
       .concat(...tool.boxes.map(perimeter))]);
   }
+  if (tool.live) assemblies.push(['motor', [].concat(...tool.motorBoxes.map(perimeter))]);
   for (const [part, points] of assemblies) {
     const what = pointsHit(points, pose, part === 'tool');
     if (what === 'headstock') return hit('headstock', part, 'TOOL ↔ HEADSTOCK', `The ${part} hit the headstock.`, matRed);
@@ -302,6 +319,16 @@ export function getCollision(pose) {
       if (profileRadii[i] - r > maxPressCm + 0.005) deep = true;
     });
     if (deep) return hit('contact', 'tool', 'KNURL TOO DEEP', 'A knurl is pressed in lightly, not plunged.', matSteel);
+  }
+  // A live cutter may only be in the work while it runs and the C axis holds the part
+  if (tool.live) {
+    if (!liveCutting() && toolOverlapsStock(pose, safety.stoppedFeedTolerance)) {
+      const why = !isSpindleStopped() ? ['SPINDLE TURNING', 'Stop the spindle and lock the C axis before milling.']
+        : state.spindleMode !== 'mill' ? ['C AXIS NOT LOCKED', 'Lock the C axis before the cutter touches the work.']
+          : ['CUTTER NOT RUNNING', 'Start the cutter motor before feeding into the work.'];
+      return hit('contact', 'tool', why[0], why[1], matAnodized);
+    }
+    return null;
   }
   // Feeding into a stopped workpiece
   if (isSpindleStopped() && toolOverlapsStock(pose, safety.stoppedFeedTolerance)) {
@@ -470,8 +497,9 @@ export function teleportTo(pose) {
 export function backOff() {
   const p = readPose();
   const tool = getMountedToolSpec();
-  if (tool.internal) p.carriageX = Math.min(travel.carriageZ.max, Math.max(p.carriageX, stock.len + 0.5));
-  else p.carriageZ = Math.min(travel.crossSlideRadius.max, p.carriageZ + safety.backOffRetract);
+  if (tool.internal || tool.live?.kind === 'axial') {
+    p.carriageX = Math.min(travel.carriageZ.max, Math.max(p.carriageX, stock.len + 0.5));
+  } else p.carriageZ = Math.min(travel.crossSlideRadius.max, p.carriageZ + safety.backOffRetract);
   if (getDrill()) p.quillExt = travel.quill.min;
   teleportTo(resolvePose(p));
 }
@@ -481,7 +509,7 @@ export function retractClear() {
   const p = readPose();
   const tool = getMountedToolSpec();
   if (state.carvingMode === 'mounted' && toolOverlapsStock(p, 0.001)) {
-    if (tool.internal) p.carriageX = Math.min(travel.carriageZ.max, stock.len + 0.5);
+    if (tool.internal || tool.live?.kind === 'axial') p.carriageX = Math.min(travel.carriageZ.max, stock.len + 0.5);
     else p.carriageZ = Math.min(travel.crossSlideRadius.max, stock.dia * 0.5 + CONFIG.machine.reset.crossSlideClearance);
   }
   if (getDrill() && getTailTipWorldX(p.tailstockSlide, p.quillExt) < CHUCK_FACE_X + stock.len) p.quillExt = travel.quill.min;

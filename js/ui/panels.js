@@ -26,6 +26,7 @@ import { setChiselTarget, pipFrame } from '../input/carve.js';
 import { getDroPosition, syncSlidersToState, refreshDroLabels } from './dro.js';
 import { notify } from './toast.js';
 import { lock } from '../sim/machine-control.js';
+import { setDivide, applyCLock } from '../sim/live.js';
 
 const { machine, physics, ui, view, tools, materials } = CONFIG;
 const { travel } = machine;
@@ -93,6 +94,10 @@ export function updatePowerUI() {
 }
 
 export function setPower(wanted) {
+  if (wanted && state.spindleMode === 'mill') {
+    notify('C axis locked: unlock it to run the spindle');
+    return;
+  }
   if (wanted && state.interlock && state.guardOpen) {
     notify('Close the chuck guard to start the spindle');
     return;
@@ -214,6 +219,7 @@ export function resetStock() {
   clearPieces();
   buildWorkpieceMesh();
   clearHistory();
+  setDivide(0);   // divisions belonged to the old part
   updateChuckJaws();
   buildChuckChips();
   pendingChanged();
@@ -259,7 +265,7 @@ export function mountBlank(dia, len, material) {
   buildShapeChips();
   for (const [id, key, range, value] of [['dia', 'stockDia', machine.stock.diameter, dia],
     ['len', 'stockLen', machine.stock.length, len]]) {
-    state[key] = THREE.MathUtils.clamp(Math.round(value / range.step) * range.step, range.min, range.max);
+    state[key] = THREE.MathUtils.clamp(value, range.min, range.max);   // a program may ask for any size
     $(`rng-stock-${id}`).value = state[key];
     $(`val-stock-${id}`).textContent = `${state[key].toFixed(1)} cm`;
   }
@@ -376,6 +382,12 @@ function updateFeedUI() {
   for (const b of document.querySelectorAll('[data-feed]')) b.classList.toggle('active', Number(b.dataset.feed) === state.feed.dir);
   const mm = (v, k) => (v === null ? '—' : ((v - (k === 'z' ? dro.zeroZ : dro.zeroX)) * (k === 'x' && dro.diameterMode ? 20 : 10)).toFixed(2));
   $('feed-status').textContent = `Stops  Z ${mm(state.feed.limitZ, 'z')}  X ${mm(state.feed.limitX, 'x')}`;
+  // With the C axis locked the same chips feed at a fixed speed, not per turn
+  for (const b of $('feed-chips').children) {
+    const v = Number(b.dataset.value);
+    b.textContent = state.spindleMode === 'mill'
+      ? `${Math.round(v * physics.milling.feedMmMinPerRev)} mm/min` : `${v} mm/rev`;
+  }
   toggle('btn-halfnut', state.threading.engaged, state.threading.engaged ? 'Disengage Half-Nut' : 'Engage Half-Nut');
   $('btn-undo').disabled = !history.canUndo;
   $('btn-redo').disabled = !history.canRedo;
@@ -391,8 +403,10 @@ for (const b of document.querySelectorAll('[data-feed]')) {
     if (lock.blocked()) return;
     stopFeed();
     if (dir && state.carvingMode !== 'mounted') return notify('Power feed needs the toolpost');
-    if (dir && !(state.powerOn && !state.estop)) notify('Feed starts when the spindle runs');
-    if (dir && !state.powerOn) return updateFeedUI();
+    if (state.spindleMode !== 'mill') {
+      if (dir && !(state.powerOn && !state.estop)) notify('Feed starts when the spindle runs');
+      if (dir && !state.powerOn) return updateFeedUI();
+    }
     state.feed.dir = dir;
     updateFeedUI();
   });
@@ -467,6 +481,7 @@ function buildTailChips() {
 export function setCarvingMode(mode) {
   if (lock.blocked()) return;
   stopFeed();
+  if (mode !== 'mounted') state.live.on = false;
   state.carvingMode = mode;
   $('btn-mode-mounted').classList.toggle('active', mode === 'mounted');
   $('btn-mode-manual').classList.toggle('active', mode === 'manual');
@@ -495,6 +510,8 @@ export function renderToolSizeChips() {
 /** Puts an app tool (and size) in the post without moving anything; for programs. */
 export function selectTool(key, size) {
   if (size !== null && size !== undefined) state.mountedSize[key] = size;
+  state.live.cutter = null;
+  state.live.on = false;
   state.mountedTool = key;
   for (const c of $('mounted-tool-grid').children) c.classList.toggle('active', c.dataset.tool === key);
   renderToolSizeChips();
@@ -513,9 +530,13 @@ function pickMounted(key) {
     return;
   }
   stopFeed();
+  const wasLive = !!state.live.cutter;
+  state.live.cutter = null;
+  state.live.on = false;
   state.mountedTool = key;
   renderToolSizeChips();
   rebuildMountedToolVisual();
+  if (wasLive) applyCLock(false);   // the turning screens have no C lock button
   // A different shape may not fit where the last one was
   retractClear();
 }

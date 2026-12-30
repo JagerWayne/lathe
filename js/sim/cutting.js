@@ -5,7 +5,7 @@ import { SLICES, MIN_CUT_RPM, CHUCK_FACE_X, SPINDLE_Y } from '../constants.js';
 import { state, stock, getToolWorldX } from '../state.js';
 import {
   profileRadii, innerRadii, roughness, heat, knurl, thread, threadIn, getSliceSpacing, truncateAt, blankLimit,
-  solidIntervals, removeRange, normalizeSlice, dropLooseRings
+  removeRange, normalizeSlice, dropLooseRings, topBelow, isMilled, minOuter, maxWall, commitSlices
 } from '../workpiece/profile.js';
 import { markWorkpieceDirty } from '../workpiece/mesh.js';
 import { dropPiece } from '../workpiece/offcuts.js';
@@ -16,6 +16,7 @@ import { chips } from './chips.js';
 import { events } from '../events.js';
 import { beginEdit } from './history.js';
 import { getMountedToolSpec, getChiselSpec, forEachToolSlice } from './tools.js';
+import { millStep, resetMill } from './milling.js';
 
 const rates = CONFIG.physics.cutting;
 const { finish, sanding, heat: heatCfg, chatter: chatterCfg, knurl: knurlCfg, feed: feedCfg } = CONFIG.physics;
@@ -36,14 +37,7 @@ export function resetCutSweep() {
   prevMounted = null;
   prevManual = null;
   pendingUpper.fill(0);
-}
-
-/** Outside of the highest material below `upper` (-1 if there is none). */
-function topBelow(i, upper) {
-  if (upper >= profileRadii[i] - 0.002) return profileRadii[i];
-  let top = -1;
-  for (const [a, b] of solidIntervals(i)) if (a < upper) top = Math.min(b, upper);
-  return top;
+  resetMill();
 }
 
 /** Slices under the workholding cannot be reached. */
@@ -85,17 +79,17 @@ function addHeat(i, radius, depthMm, dt) {
   heat[i] = Math.min(1, heat[i] + excess * heatCfg.gainPerSecond * cool * Math.max(dt, 0.016) * 4);
 }
 
+const isCutThrough = (i) => profileRadii[i] <= parting.severRadius ||
+  (innerRadii[i] > 0 && maxWall(i) <= parting.severWall);       // thickest wall over all angles
+
 /** Cut off everything right of the first slice with no wall left. */
-function severIfThrough(lo, hi) {
+export function severIfThrough(lo, hi) {
   const spacing = getSliceSpacing();
   for (let i = Math.max(1, firstFree(), lo); i <= Math.min(stock.end, hi); i++) {
-    const thinSolid = profileRadii[i] <= parting.severRadius;
-    const thinWall = innerRadii[i] > 0 && profileRadii[i] - innerRadii[i] <= parting.severWall;
-    if (!thinSolid && !thinWall) continue;
+    if (!isCutThrough(i)) continue;
     const end = i - 1;
     let start = i;
-    while (start < stock.end && (profileRadii[start] <= parting.severRadius ||
-      (innerRadii[start] > 0 && profileRadii[start] - innerRadii[start] <= parting.severWall))) start++;
+    while (start < stock.end && isCutThrough(start)) start++;
     const length = (stock.end - start) * spacing;
     if (length >= parting.minPieceLength) {
       dropPiece(start, stock.end);
@@ -106,6 +100,18 @@ function severIfThrough(lo, hi) {
     events.stockChanged();
     return;
   }
+}
+
+/**
+ * Call after a batch of removeAt() on slices lo..hi: refreshes them, redraws, lets
+ * loose parts fall and parts off where nothing holds.
+ */
+export function finishRemoval(lo, hi) {
+  commitSlices();
+  markWorkpieceDirty(lo, hi);
+  const fell = dropLooseRings();
+  if (fell) markWorkpieceDirty();
+  severIfThrough(fell ? 0 : lo, fell ? stock.end : hi);
 }
 
 /**
@@ -165,7 +171,13 @@ function applyCutting(x0, z0, x1, z1, opts) {
     const amount = Math.min(depth, Math.max(stepLimit, EPS));
     if (amount < depth && Number.isFinite(upper)) pendingUpper[i] = upper;
     const radius = internal ? from + amount : from - amount;
-    if (under) {
+    const ring = isMilled(i);
+    if (ring) {
+      // Turning a milled slice: the same radial range goes at every angle
+      const through = !internal && want <= parting.severRadius && radius <= parting.severRadius;
+      if (internal) removeRange(i, 0, radius);
+      else removeRange(i, through ? 0 : radius, under ? upper : Infinity);
+    } else if (under) {
       removeRange(i, radius, upper);
       // Nothing left at the centre: the slice is cut through, lip or not
       if (innerRadii[i] <= 0 && want <= parting.severRadius && radius <= parting.severRadius) profileRadii[i] = 0;
@@ -175,11 +187,11 @@ function applyCutting(x0, z0, x1, z1, opts) {
     }
     normalizeSlice(i);
     const depthMm = depth * 10;
-    const cutR = under ? radius : arr[i];
+    const cutR = under || ring ? radius : arr[i];
     state.engagement = Math.max(state.engagement, depthMm);
     roughness[i] = finishFor(opts.finish, cutR, depthMm, feed);
     addHeat(i, cutR, depthMm, dt);
-    if (!under) {                               // the skin above an undercut keeps its marks
+    if (!under && !ring) {                      // the skin above an undercut keeps its marks
       knurl[i] = 0;
       (internal ? threadIn : thread)[i] = opts.thread || 0;
     }
@@ -195,7 +207,7 @@ function applyCutting(x0, z0, x1, z1, opts) {
   if (opts.thread) {
     for (let i = lo; i <= hi; i++) {
       const r = internal ? innerRadii[i] : profileRadii[i];
-      if (Math.abs(sweepTarget[i] - r) < 0.02) (internal ? threadIn : thread)[i] = opts.thread;
+      if (!isMilled(i) && Math.abs(sweepTarget[i] - r) < 0.02) (internal ? threadIn : thread)[i] = opts.thread;
     }
     if (hi >= lo) markWorkpieceDirty(lo, hi);
   }
@@ -217,8 +229,9 @@ function applySurface(x, z, profile, dt, kind, code = 2) {
     if (kind === 'sand') {
       if (z > r + rates.sandpaperReach) return;
       beginEdit();
-      if (i > 0 && i < stock.end && grit.removal > 0) {
-        const avg = (profileRadii[i - 1] + r + profileRadii[i + 1]) / 3;
+      if (i > 0 && i < stock.end && grit.removal > 0 && !isMilled(i)) {   // milled: finish only
+        const near = (j) => (isMilled(j) ? r : profileRadii[j]);
+        const avg = (near(i - 1) + r + near(i + 1)) / 3;
         profileRadii[i] = Math.max(0, r + (avg - r) * 0.5 - grit.removal * rpmFactor * dt * 6);
         normalizeSlice(i);
       }
@@ -226,7 +239,7 @@ function applySurface(x, z, profile, dt, kind, code = 2) {
       roughness[i] += (grit.finish - roughness[i]) * Math.min(1, dt * 3 * rpmFactor);
       knurl[i] = 0;
     } else {
-      if (z > r + 0.02 || r - z > knurlCfg.maxPressCm) return;
+      if (isMilled(i) || z > r + 0.02 || r - z > knurlCfg.maxPressCm) return;
       beginEdit();
       knurl[i] = code;
     }
@@ -268,7 +281,8 @@ function updateDrilling() {
     if (r <= innerRadii[i] + EPS) continue;
     beginEdit();
     cut = Math.max(cut, r - innerRadii[i]);
-    innerRadii[i] = r;
+    if (isMilled(i)) removeRange(i, 0, r);
+    else innerRadii[i] = r;
     normalizeSlice(i);
     roughness[i] = Math.max(roughness[i], finish.boreRoughness);
     threadIn[i] = 0;
@@ -291,7 +305,7 @@ function emitChips(dt, dust) {
     materialId: state.material, diaMm: r * 20, rpm: state.currentRPM, doc_mm: state.engagement
   }) && !state.coolant;
   chips.spawn(CHUCK_FACE_X + i * getSliceSpacing(), SPINDLE_Y, Math.max(0.2, r), rates.chipsPerFrame,
-    state.material, state.currentRPM, state.direction,
+    state.material, state.spindleMode === 'mill' ? state.live.rpm : state.currentRPM, state.direction,
     { dust, sparks: state.sparking, heat: heat[i] });
 }
 
@@ -302,9 +316,12 @@ export function updateCutting(dt) {
   let dust = false;
   if (state.carvingMode === 'mounted') {
     const tool = getMountedToolSpec();
-    const now = { x: getToolWorldX(), z: state.carriageZ };
+    const now = { x: getToolWorldX(), z: state.carriageZ, c: state.cAngle };
     const from = prevMounted || now;
-    if (spinning) {
+    if (tool.live) {
+      const at = (p) => ({ x: p.x - CHUCK_FACE_X, h: p.z, c: p.c });
+      lastContact = millStep(at(from), at(now), dt);
+    } else if (spinning) {
       if (tool.knurl) {
         applySurface(now.x, now.z, tool.profile, dt, 'knurl', tool.size ?? 1);
       } else {
@@ -344,11 +361,12 @@ export function updateCutting(dt) {
   if (spinning) updateDrilling();
 
   // Turning a flat or bark blank: the tool only touches part of each revolution
-  if (lastContact) {
+  if (lastContact && state.spindleMode !== 'mill') {
     const { i, r } = lastContact;
     let min = Infinity;
     for (let k = 0; k < 8; k++) min = Math.min(min, blankLimit((k * Math.PI) / 4 + 0.1, i * getSliceSpacing()));
-    state.interrupted = r > min + 0.01;
+    // ...and so it does on a milled slice where some angles lie below the cut
+    state.interrupted = isMilled(i) ? minOuter(i) < r - 0.005 : r > min + 0.01;
   }
   emitChips(dt, dust);
   return lastContact;

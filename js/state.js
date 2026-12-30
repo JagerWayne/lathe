@@ -37,6 +37,11 @@ export const state = {
   grit: physics.sanding.defaultGrit,
   compoundAngle: 0,
 
+  // C axis and live tools (change through sim/live.js)
+  spindleMode: 'turn',                     // 'turn' | 'mill' (main spindle held at cAngle)
+  cAngle: 0,                               // deg, rotation of the held spindle
+  live: { cutter: null, on: false, rpm: physics.milling.rpm.default, direction: 1 },   // cutter: {type, size}
+
   feed: { axis: 'z', dir: 0, rate: physics.feed.defaultRate, limitZ: null, limitX: null },
   threading: { engaged: false, pitch: physics.threading.defaultPitch },
 

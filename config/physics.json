@@ -59,5 +59,11 @@
     "maxSag": 0.3
   },
   "chatter": {"threshold": 0.25, "rippleCm": 0.012, "wavelengthCm": 0.35},
-  "knurl": {"maxPressCm": 0.15}
+  "knurl": {"maxPressCm": 0.15},
+  "milling": {
+    "_about": "Live tools. Power feed in mm/min = feed chip (mm/rev) x feedMmMinPerRev. watts = cutter motor.",
+    "feedMmMinPerRev": 600,
+    "rpm": {"min": 100, "max": 4000, "default": 1500},
+    "watts": 250, "idleLoad": 8, "maxLoadFeedMmMin": 300
+  }
 }

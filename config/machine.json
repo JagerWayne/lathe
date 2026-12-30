@@ -4,7 +4,11 @@
     "diameter": {"min": 2, "max": 15, "step": 0.5, "default": 8},
     "length": {"min": 5, "max": 25, "step": 0.5, "default": 20}
   },
-  "mesh": {"slices": 800, "radialSegments": 96, "creaseAngleDeg": 45},
+  "mesh": {
+    "_about": "angles: angle samples of a milled slice (display uses displayAngles; angles / displayAngles should be a whole number). undoMaxMB caps the undo history.",
+    "slices": 800, "radialSegments": 96, "creaseAngleDeg": 45,
+    "angles": 1440, "displayAngles": 720, "undoMaxMB": 40
+  },
   "travel": {
     "carriageZ": {"min": 0, "max": 28, "step": 0.005, "default": 6},
     "crossSlideRadius": {"min": 0, "max": 10, "step": 0.005, "default": 5.5},

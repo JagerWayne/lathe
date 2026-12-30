@@ -5,6 +5,7 @@
 import { CONFIG } from '../config.js';
 import { state } from '../state.js';
 import { toolDefinition, selectedSize } from '../sim/tools.js';
+import { selectLiveCutter, removeLiveCutter } from '../sim/live.js';
 import { notify } from './toast.js';
 
 const DEFAULT_WIDTHS_MM = [3, 6, 8, 10, 12, 15];
@@ -27,6 +28,7 @@ function press(root, attr, value) {
 }
 
 function setMode(mode) {
+  if (state.live.cutter) removeLiveCutter();   // a turning tool takes its place
   if (state.carvingMode !== mode) $(`btn-mode-${mode}`).click();
 }
 
@@ -44,7 +46,7 @@ function chiselWidths(toolWidth) {
 function mountedTools() {
   return CONFIG.ui.mountedTools.map(({ key, name, subtitle }) => {
     const def = toolDefinition(key);
-    const current = state.carvingMode === 'mounted' && state.mountedTool === key;
+    const current = !state.live.cutter && state.carvingMode === 'mounted' && state.mountedTool === key;
     const pick = () => {
       setMode('mounted');
       return press('mounted-tool-grid', 'tool', key);
@@ -123,8 +125,46 @@ function tailstockTools() {
   })];
 }
 
+function liveTools() {
+  const cutter = state.live.cutter;
+  const mount = (type, size) => () => {
+    if (state.carvingMode !== 'mounted') $('btn-mode-mounted').click();
+    selectLiveCutter(type, size);
+    return state.live.cutter?.type === type;
+  };
+  const types = Object.entries(CONFIG.tools.liveTools).filter(([, def]) => def.modules || Array.isArray(def.sizes)).map(([type, def]) => {
+    const current = cutter?.type === type;
+    const node = { id: type, name: def.name, current };
+    if (type === 'gear') {
+      node.children = () => def.modules.map((module) => ({
+        id: String(module),
+        name: `Module ${module}`,
+        current: current && cutter.size.module === module,
+        children: () => [1, 2, 3, 4, 5, 6, 7, 8].map((number) => ({
+          id: String(number),
+          name: `No. ${number}`,
+          current: current && cutter.size.module === module && cutter.size.number === number,
+          apply: mount(type, { module, number })
+        }))
+      }));
+    } else {
+      node.children = () => def.sizes.map((size) => ({
+        id: String(size),
+        name: `Ø${size} mm`,
+        current: current && cutter.size === size,
+        apply: mount(type, size)
+      }));
+    }
+    return node;
+  });
+  const none = { id: 'none', name: 'No live cutter', note: 'Back to turning', current: !cutter,
+    apply: () => { removeLiveCutter(); return true; } };
+  return [...types, none];
+}
+
 const categories = () => [
-  { id: 'mounted', name: 'Mounted', note: 'Toolpost tools', current: state.carvingMode === 'mounted', children: mountedTools },
+  { id: 'mounted', name: 'Mounted', note: 'Toolpost tools', current: !state.live.cutter && state.carvingMode === 'mounted', children: mountedTools },
+  { id: 'live', name: 'Live tools', note: 'Mills, drills, gear cutter', current: !!state.live.cutter, children: liveTools },
   { id: 'manual', name: 'Handheld', note: 'Chisels and sandpaper', current: state.carvingMode === 'manual', children: handheldTools },
   // The tailstock holds its own tool alongside either of the others
   { id: 'tailstock', name: 'Tailstock', note: 'Centre and drill bits', current: state.tailTool !== 'live', children: tailstockTools }
@@ -184,10 +224,10 @@ function render(focusId) {
     crumbs.append(crumb);
   });
 
-  const hand = selection(state.carvingMode);
+  const hand = selection(state.live.cutter ? 'live' : state.carvingMode);
   using.textContent = `In use: ${hand}${state.tailTool === 'live' ? '' : ` · ${selection('tailstock')}`}`;
 
-  const sizes = path.length === 2;
+  const sizes = path.length >= 2;
   list.className = sizes ? 'tp-list tp-sizes' : 'tp-list';
   list.replaceChildren(...items.map((node) => {
     const card = el('button', 'tp-item' + (node.current ? ' active' : ''));

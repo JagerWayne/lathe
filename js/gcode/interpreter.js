@@ -10,7 +10,9 @@
  *   start: { x, z },                         // program coordinates, x = diameter
  *   rapidMmMin, maxRpm, blockDelete,
  *   // optional: home {x,z} (machine, G28), limits {xMin,xMax,zMin,zMax} (machine),
- *   //           maxSteps, maxFeedMmMin, arcTolerance, threadPulloutLeads (G92)
+ *   //           maxSteps, maxFeedMmMin, arcTolerance, threadPulloutLeads (G92),
+ *   //           mCodes {cOn,cOff,liveForward,liveReverse,liveStop}, maxLiveRpm,
+ *   //           interpStepMm (G12.1 / G07.1), drillClearanceMm
  * }
  *
  * steps: flat list in execution order. Every step has `line` (0-based source line) and `block`
@@ -23,19 +25,38 @@
  *   {type:'tool', station, offset, tool, size}        offset = offset number
  *   {type:'coolant', on} {type:'dwell', seconds} {type:'stop', kind:'M00'|'M01'|'M02'|'M30'}
  *   {type:'gear', gear:'low'|'high'}
+ *   {type:'cmode', on}                                C axis engaged (M154) / released (M155)
+ *   {type:'live', on, rpm, direction: 1|-1|0}         cutter motor (M133 / M134 / M135)
+ * Live tools: tool 'endRadial'|'endAxial'|'drillRadial'|'drillAxial'|'gear'; size in mm, or
+ * {module, number} for 'gear'.
+ *
+ * While the C axis is engaged every motion step has from:{x,z,c} and to:{x,z,c}, c in degrees
+ * (C absolute, H incremental, G28 H0; not wrapped to 360). x stays the diameter of the tool tip
+ * position (cutter centre for an axial tool). G12.1 and G07.1 arrive as many short 'feed' steps
+ * with interp:'polar'|'cylinder'; feed is mm/min along the programmed path.
+ *   G12.1: X is a diameter, the C word (and H) a length in mm as a radius value. A point maps to
+ *          x = 2 * hypot(X/2, C), c = atan2(C, X/2). G02/G03 take R, or I (X) and J (C).
+ *   G07.1 C(radius): C stays in degrees; G02/G03 take R (mm on the unrolled surface), or J (C)
+ *          and K (Z). G07.1 C0 ends it.
+ * G83 (face, along Z) / G87 (side, along X): R = signed distance from the start level to the R
+ * point (radius value for G87), Q = peck in microns, P = dwell in ms. Returns to the start level.
  * alarms: [{code, line, col, message, hint}] - if any, the program must not run past it
  *         (steps end before the first runtime alarm; syntax alarms of all lines are listed).
  * warnings: [{line, col, message}].
  * blocks: [{line, n}] executed blocks.
  */
 import { Alarm } from './alarms.js';
-import { parse } from './parser.js';
+import { parse, MILL_M_CODES } from './parser.js';
+import { LIVE_TOOLS, drillMoves, polarPoints, cylinderPoints } from './milling.js';
 import { arcPoints } from './arcs.js';
 import { turningCycle, facingCycle, threadCycle, multiThreadCycle, roughCycle, grooveCycle } from './cycles.js';
 
 const INCH = 25.4;
 const MOVES = { 0: 'rapid', 1: 'feed', 2: 'feed', 3: 'feed', 32: 'thread' };
 const AXES = ['X', 'Z', 'U', 'W'];
+const C_AXES = [...AXES, 'C', 'H'];
+const TURNING = [32, 70, 71, 72, 75, 76, 90, 92, 94];
+const MAX_DEPTH = 4;
 
 class Machine {
   constructor(settings, blocks) {
@@ -67,8 +88,19 @@ class Machine {
     this.line = 0;
     this.index = -1;
     this.done = false;
+    this.mCodes = { ...MILL_M_CODES, ...settings.mCodes };
+    this.cmode = false;
+    this.c = 0;
+    this.live = { on: false, rpm: 0, direction: 0 };
+    this.toolName = '';
+    this.plane = 18;
+    this.interp = null;                          // {type:'polar', v} | {type:'cylinder', radius}
+    this.drill = {};                             // modal G83 / G87 values
+    this.calls = [];                             // M98 stack: {start, back, left}
+    this.programs = new Map();
     this.numbers = new Map();
     blocks.forEach((b, i) => {
+      if (b.o !== null && !this.programs.has(b.o)) this.programs.set(b.o, i);
       if (b.n !== null && !this.numbers.has(b.n)) this.numbers.set(b.n, i);
     });
     this.warned = new Set();
@@ -107,13 +139,20 @@ class Machine {
   move(type, to, extra) {
     const from = this.at;
     const o = this.offset;
-    if (Math.abs(to.x - from.x) < 1e-9 && Math.abs(to.z - from.z) < 1e-9) return;
+    const c = to.c ?? this.c;
+    if (Math.abs(to.x - from.x) < 1e-9 && Math.abs(to.z - from.z) < 1e-9 && Math.abs(c - this.c) < 1e-9) return;
+    if (type !== 'rapid') this.checkCutter();
     const machine = { x: to.x + o.x, z: to.z + o.z };
     const l = this.s.limits;
     if (l && (machine.x < l.xMin - 1e-6 || machine.x > l.xMax + 1e-6 || machine.z < l.zMin - 1e-6 || machine.z > l.zMax + 1e-6)) {
       throw new Alarm('902', `The move to X${+to.x.toFixed(3)} Z${+to.z.toFixed(3)} leaves the machine travel.`);
     }
-    const step = { type, from, to: { x: to.x, z: to.z }, feed: this.feed, feedMode: this.feedMode, offset: o, ...extra };
+    const end = { x: to.x, z: to.z };
+    if (this.cmode) {
+      from.c = this.c;
+      end.c = c;
+    }
+    const step = { type, from, to: end, feed: this.feed, feedMode: this.feedMode, offset: o, ...extra };
     if (type === 'rapid') {
       step.feed = this.s.rapidMmMin ?? 3000;
       step.feedMode = 'min';
@@ -127,7 +166,17 @@ class Machine {
     }
     this.emit(step);
     this.pos = machine;
+    this.c = c;
     this.moved = true;
+  }
+
+  /** A cutting move must suit the tool and the spindle mode. */
+  checkCutter() {
+    if (LIVE_TOOLS.includes(this.toolName)) {
+      if (!this.cmode) throw new Alarm('920', 'A live tool cuts without the C axis engaged.');
+      if (!this.live.on) throw new Alarm('923', 'A live tool cuts with the cutter stopped.');
+      if (this.feedMode !== 'min') throw new Alarm('925', 'Milling needs feed per minute, but G99 is active.');
+    } else if (this.cmode) throw new Alarm('921', 'A turning cut while the C axis is engaged.');
   }
 
   run(moves, extra) {
@@ -168,6 +217,7 @@ class Machine {
     if (number && !offsets) throw new Alarm('030', `Offset ${number} is not in the tool table.`, word.col);
     this.toolOffset = { x: offsets?.offsetX ?? 0, z: offsets?.offsetZ ?? 0 };
     this.station = station;
+    this.toolName = entry.tool;
     this.emit({ type: 'tool', station, offset: number, tool: entry.tool, size: entry.size });
   }
 
@@ -203,6 +253,8 @@ class Machine {
     const g = {};
     let once = null;
     let group1 = null;
+    let drill = null;
+    let interp = null;
     for (const { code } of block.g) {
       if (code === 20 || code === 21) {
         const scale = code === 20 ? INCH : 1;
@@ -214,6 +266,11 @@ class Machine {
         this.feedMode = mode;
       } else if (code === 96 || code === 97) g.speed = code;
       else if (code >= 54 && code <= 59) g.offset = code;
+      else if (code >= 17 && code <= 19) this.plane = code;
+      else if (code === 80 || code === 83 || code === 87) drill = code;
+      else if (code === 12.1 || code === 112) interp = 'polar';
+      else if (code === 13.1 || code === 113) interp = 'polarOff';
+      else if (code === 7.1) interp = 'cylinder';
       else if ([4, 28, 50, 70, 71, 72, 75, 76].includes(code)) once = code;
       else if ([0, 1, 2, 3, 32, 90, 92, 94].includes(code)) group1 = code;
     }
@@ -223,6 +280,19 @@ class Machine {
       this.motion = group1;
     }
     const col = block.g[0]?.col ?? 0;
+    if (drill === 80) {
+      if (this.motion === 83 || this.motion === 87) this.motion = group1 ?? 0;
+      this.drill = {};
+    } else if (drill) {
+      if (group1 !== null) throw new Alarm('004', `G${group1} and G${drill} cannot be in the same block.`, col);
+      if (!this.cmode) throw new Alarm('920', `G${drill} drills with a live tool, but the C axis is not engaged.`, col);
+      if (this.motion !== drill) this.drill = {};
+      this.motion = drill;
+      this.cycle = null;
+    }
+    if (this.interp && (once !== null && once !== 4 || drill && drill !== 80 || group1 === 0)) {
+      throw new Alarm('926', 'G00, G28 and cycles are not allowed inside G12.1 or G07.1.', col);
+    }
 
     // Spindle, tool and coolant come before any movement of the same block.
     if (once === 50) this.g50(words);
@@ -236,6 +306,7 @@ class Machine {
       this.mode = mode;
       if (mode === 'css' && this.clamp === Infinity) this.warn('G96 without a G50 S speed limit.', col, 'g50');
     }
+    if (this.cmode && g.speed === 96) throw new Alarm('921', 'G96 is for turning, but the C axis is engaged.', col);
     let spindleChanged = !!g.speed || once === 50;
     if (words.S) {
       const s = words.S.value;
@@ -251,13 +322,30 @@ class Machine {
     let after = null;
     let coolant = null;
     let gear = null;
-    for (const { code } of block.m) {
-      if (code === 3 || code === 4) {
+    let engage = false;
+    let release = false;
+    let live = null;
+    let stopLive = false;
+    let call = false;
+    let back = false;
+    const mill = this.mCodes;
+    for (const { code, col: at } of block.m) {
+      if (code === mill.cOn) engage = true;
+      else if (code === mill.cOff) release = true;
+      else if (code === mill.liveForward || code === mill.liveReverse) live = { direction: code === mill.liveForward ? 1 : -1, col: at };
+      else if (code === mill.liveStop) stopLive = true;
+      else if (code === 98) call = true;
+      else if (code === 99) back = true;
+      else if (code === 3 || code === 4) {
+        if (this.cmode || engage) throw new Alarm('922', `M0${code} while the C axis is engaged.`, at);
         this.direction = code === 3 ? 1 : -1;
         spindleChanged = true;
       } else if (code === 8) coolant = true;
       else if (code === 41 || code === 42) gear = code === 41 ? 'low' : 'high';
       else after = [...(after ?? []), code];
+    }
+    if (this.interp && (words.T || engage || release)) {
+      throw new Alarm('926', 'End G12.1 / G07.1 before a tool change or M154 / M155.', col);
     }
     if (words.T) {
       this.tool(words.T);
@@ -266,6 +354,21 @@ class Machine {
     if (gear) this.emit({ type: 'gear', gear });
     if (spindleChanged) this.spindle();
     if (coolant) this.emit({ type: 'coolant', on: true });
+    if (engage && !this.cmode) {
+      if (this.direction && !(after ?? []).includes(5)) {
+        throw new Alarm('922', 'M154 while the main spindle is running: program M05 first.', col);
+      }
+      if (this.mode === 'css') throw new Alarm('921', 'M154 while G96 is active: program G97 first.', col);
+      if ((after ?? []).includes(5)) {
+        this.direction = 0;
+        this.spindle();
+      }
+      this.cmode = true;
+      this.emit({ type: 'cmode', on: true });
+    }
+    if (live) this.startCutter(live, words);
+    let program = null;
+    if (call) program = this.callWords(words);
 
     // F is modal in every block except where the cycle reads it itself.
     if (words.F) {
@@ -276,7 +379,11 @@ class Machine {
     this.decimalCheck(words);
 
     let next = i + 1;
-    if (once === 4) this.dwell(words);
+    if (this.cmode && (TURNING.includes(once) || TURNING.includes(this.motion) && AXES.some((a) => words[a]))) {
+      throw new Alarm('921', `G${TURNING.includes(once) ? once : this.motion} is a turning code, but the C axis is engaged.`, col);
+    }
+    if (interp) this.interpolation(interp, words, col);
+    else if (once === 4) this.dwell(words);
     else if (once === 28) this.g28(words);
     else if (once === 70) this.g70(words, i);
     else if (once === 71 || once === 72) next = this.rough(once, words, i) ?? next;
@@ -284,8 +391,181 @@ class Machine {
     else if (once === 76) this.g76(words);
     else if (once !== 50) this.motionBlock(words);
 
+    if (stopLive) this.stopCutter();
+    if (release && this.cmode) {
+      this.cmode = false;
+      this.emit({ type: 'cmode', on: false });
+    }
     for (const code of after ?? []) this.after(code);
+    if (program) {
+      this.calls.push({ start: program.start, left: program.times, back: next });
+      return program.start;
+    }
+    if (back) return this.subReturn(next);
     return next;
+  }
+
+  startCutter({ direction, col }, words) {
+    const P = words.P;
+    delete words.P;
+    let rpm = P ? P.value : this.live.rpm;
+    if (!(rpm > 0)) throw new Alarm('923', 'Give the cutter speed in P, for example M133 P1500.', P?.col ?? col);
+    const max = this.s.maxLiveRpm ?? 4000;
+    if (rpm > max) {
+      this.warn(`P${rpm} is limited to ${max} rpm.`, P.col);
+      rpm = max;
+    }
+    this.live = { on: true, rpm, direction };
+    this.emit({ type: 'live', ...this.live });
+  }
+
+  stopCutter() {
+    this.live = { on: false, rpm: this.live.rpm, direction: 0 };
+    this.emit({ type: 'live', on: false, rpm: 0, direction: 0 });
+  }
+
+  /** M98 P200010 (20 times O0010) or M98 P10 L20. */
+  callWords(words) {
+    const { P, L } = words;
+    delete words.P;
+    delete words.L;
+    if (!P || !/^\d{1,8}$/.test(P.raw)) throw new Alarm('927', 'M98 needs P with a program number, without a decimal point.', P?.col);
+    let number = P.value;
+    let times = 1;
+    if (L) times = L.value;
+    else if (P.raw.length > 4) {
+      number = Number(P.raw.slice(-4));
+      times = Number(P.raw.slice(0, -4));
+    }
+    if (!Number.isInteger(times) || times < 1 || times > 9999) throw new Alarm('927', 'M98: the repeat count must be 1 to 9999.', (L ?? P).col);
+    const start = this.programs.get(number);
+    if (start === undefined) throw new Alarm('927', `Subprogram O${number} is not in the program.`, P.col);
+    if (this.calls.length >= MAX_DEPTH) throw new Alarm('927', `Subprograms are nested more than ${MAX_DEPTH} deep.`, P.col);
+    return { start, times };
+  }
+
+  /** M99: repeat the subprogram, or go back to the block after the call. */
+  subReturn(next) {
+    const top = this.calls[this.calls.length - 1];
+    if (!top) {
+      this.warn('M99 in the main program ends it here; it is not repeated.');
+      this.done = true;
+      return next;
+    }
+    if (--top.left > 0) return top.start;
+    this.calls.pop();
+    return top.back;
+  }
+
+  // ---- live tools -------------------------------------------------------------------------------
+
+  /** C word (absolute) or H (incremental) from angle `base`. */
+  angle(words, base, scale = 1) {
+    if (words.C && words.H) throw new Alarm('004', 'C and H cannot both be in one block.', words.H.col);
+    if (!this.cmode && (words.C || words.H)) throw new Alarm('924', 'C or H without the C axis engaged.', (words.C ?? words.H).col);
+    if (words.C) return words.C.value * scale;
+    return words.H ? base + words.H.value * scale : base;
+  }
+
+  interpolation(kind, words, col) {
+    if (kind === 'polarOff') {
+      this.allow(words, [], 'G13.1');
+      if (this.interp?.type !== 'polar') return this.warn('G13.1 without G12.1.', col);
+      this.interp = null;
+      return;
+    }
+    if (!this.cmode) throw new Alarm('920', 'G12.1 / G07.1 need the C axis engaged.', col);
+    if (kind === 'polar') {
+      this.allow(words, [], 'G12.1');
+      if (this.interp) throw new Alarm('926', 'Interpolation is already on.', col);
+      if (Math.abs(this.c - 360 * Math.round(this.c / 360)) > 1e-6) throw new Alarm('926', 'G12.1 must start at C0.', col);
+      if (!(this.at.x > 0.02)) throw new Alarm('926', 'G12.1 must start away from the centre line, on the X+ side.', col);
+      this.interp = { type: 'polar', u: this.at.x / 2, v: 0 };    // the position in the flat plane
+      return;
+    }
+    this.allow(words, ['C'], 'G07.1');
+    if (!words.C) throw new Alarm('926', 'G07.1 needs C: the cylinder radius, or C0 to end.', col);
+    const radius = words.C.value * this.scale;
+    if (radius === 0) {
+      if (this.interp?.type !== 'cylinder') return this.warn('G07.1 C0 without G07.1 on.', col);
+      this.interp = null;
+    } else {
+      if (this.interp || !(radius > 0)) throw new Alarm('926', 'G07.1 needs a radius above zero, with interpolation off.', col);
+      this.interp = { type: 'cylinder', radius };
+    }
+  }
+
+  interpMove(words) {
+    const code = this.motion;
+    if (code !== 1 && code !== 2 && code !== 3) throw new Alarm('926', 'Only G01, G02 and G03 move inside G12.1 and G07.1.');
+    const arc = code !== 1;
+    const polar = this.interp.type === 'polar';
+    this.allow(words, arc ? [...C_AXES, 'R', ...(polar ? ['I', 'J'] : ['J', 'K'])] : C_AXES, `G0${code}`);
+    if (!C_AXES.some((a) => words[a]) && !words.I && !words.J && !words.K && !words.R) return;
+    // In G12.1 X is measured along the flat plane, not as the radius the tool is at.
+    const at = polar ? { x: 2 * this.interp.u, z: this.at.z } : this.at;
+    const to = this.target(words, at);
+    let shape = null;
+    if (arc) {
+      const value = (w) => (w?.value ?? 0) * this.scale;
+      shape = { cw: code === 2 };
+      // Centre offsets along the two plane axes: polar (X, C), cylinder (C, Z).
+      if (words.R) shape.r = value(words.R);
+      else if (words.I || words.J || words.K) Object.assign(shape, polar ? { k: value(words.I), i: value(words.J) } : { k: value(words.J), i: value(words.K) });
+      else throw new Alarm('020', 'An arc needs R or centre offsets.');
+    }
+    const opt = { step: this.s.interpStepMm ?? 0.25, maxPoints: this.maxSteps };
+    let points;
+    if (polar) {
+      const v = this.angle(words, this.interp.v, this.scale);
+      points = polarPoints({ u: at.x / 2, v: this.interp.v, z: at.z }, { u: to.x / 2, v, z: to.z }, shape, this.c, opt);
+      this.interp.u = to.x / 2;
+      this.interp.v = v;
+    } else {
+      const c = this.angle(words, this.c);
+      points = cylinderPoints({ ...at, c: this.c }, { ...to, c }, shape, this.interp.radius, opt);
+    }
+    for (const p of points) this.move('feed', p, { interp: this.interp.type });
+  }
+
+  /** G83 (face, along Z) and G87 (side, along X). */
+  drillBlock(words) {
+    const code = this.motion;
+    const face = code === 83;
+    const col = Object.values(words)[0]?.col ?? 0;
+    this.allow(words, [...C_AXES, 'R', 'Q', 'P'], `G${code}`);
+    const need = face ? 'drillAxial' : 'drillRadial';
+    if (this.toolName !== need) throw new Alarm('030', `G${code} needs a ${face ? 'face (axial)' : 'side (radial)'} drill.`, col);
+    const d = this.drill;
+    const at = this.at;
+    if (d.level === undefined) d.level = face ? at.z : at.x;
+    const depthWords = face ? ['Z', 'W'] : ['X', 'U'];
+    const depth = words[depthWords[0]] ?? words[depthWords[1]];
+    if (words.R) d.r = words.R.value * this.scale;
+    if (words.Q) d.peck = this.microns(words.Q);
+    if (words.P) {
+      if (words.P.point || words.P.value < 0 || words.P.value > 3600000) throw new Alarm('062', 'P is the dwell in whole milliseconds.', words.P.col);
+      d.dwell = words.P.value / 1000;
+    }
+    const to = this.target(words, at);
+    if (depth) {
+      const axis = face ? 'z' : 'x';
+      // W / U count from the R point, as on the control.
+      d.bottom = words[depthWords[0]] ? to[axis] : d.level + (face ? 1 : 2) * (d.r ?? 0) + depth.value * this.scale;
+    }
+    const position = face ? ['X', 'U', 'C', 'H'] : ['Z', 'W', 'C', 'H'];
+    if (!depth && !position.some((k) => words[k])) return;
+    if (d.bottom === undefined) throw new Alarm('062', `G${code} needs ${depthWords[0]} (the hole bottom).`, col);
+    const c = this.angle(words, this.c);
+    const spot = face ? { x: to.x, z: d.level, c } : { x: d.level, z: to.z, c };
+    this.move('rapid', spot);
+    const unit = face ? 1 : 2;                    // levels below are radius values for X
+    const moves = drillMoves(d.level / unit, d.level / unit + (d.r ?? 0), d.bottom / unit, d.peck, d.dwell,
+      this.s.drillClearanceMm ?? 0.5, col);
+    for (const m of moves) {
+      if (m.type === 'dwell') this.emit({ type: 'dwell', seconds: d.dwell });
+      else this.move(m.type, face ? { ...spot, z: m.level } : { ...spot, x: m.level * 2 });
+    }
   }
 
   after(code) {
@@ -300,7 +580,7 @@ class Machine {
   }
 
   decimalCheck(words) {
-    for (const letter of [...AXES, 'I', 'K', 'R']) {
+    for (const letter of [...C_AXES, 'I', 'J', 'K', 'R']) {
       const w = words[letter];
       if (w && !w.point && w.value !== 0) {
         this.warn(`${letter}${w.raw} is read as ${w.raw} ${this.scale === 1 ? 'mm' : 'inch'}; some machines need a decimal point.`, w.col, 'decimal');
@@ -343,29 +623,34 @@ class Machine {
   }
 
   g28(words) {
-    this.allow(words, AXES, 'G28');
-    if (!AXES.some((a) => words[a])) throw new Alarm('004', 'G28 needs U0 and/or W0.');
+    this.allow(words, C_AXES, 'G28');
+    if (!C_AXES.some((a) => words[a])) throw new Alarm('004', 'G28 needs U0, W0 and/or H0.');
+    const turn = words.C || words.H;
     if (words.X?.value === 0 || words.Z?.value === 0) this.warn('G28 X0 or Z0 moves through work zero. Use G28 U0 W0.');
-    const through = this.target(words, this.at);
+    const through = { ...this.target(words, this.at), c: this.angle(words, this.c) };
     this.move('rapid', through);
     const home = this.s.home ?? { x: 200, z: 280 };
     const o = this.offset;
     const to = { ...through };
     if (words.X || words.U) to.x = home.x - o.x;
     if (words.Z || words.W) to.z = home.z - o.z;
+    if (turn) to.c = 0;
     this.move('rapid', to);
   }
 
   motionBlock(words) {
+    if (this.interp) return this.interpMove(words);
     const code = this.motion;
-    const hasAxis = AXES.some((a) => words[a]);
+    if (code === 83 || code === 87) return this.drillBlock(words);
+    const hasAxis = C_AXES.some((a) => words[a]);
     if (code === 90 || code === 92 || code === 94) return this.singleCycle(code, words, hasAxis);
     const arc = code === 2 || code === 3;
-    this.allow(words, arc ? [...AXES, 'I', 'K', 'R'] : AXES, `G0${code}`.replace('G032', 'G32'));
+    if (arc && this.plane !== 18) throw new Alarm('926', `G0${code} needs the G18 plane here.`);
+    this.allow(words, arc ? [...AXES, 'I', 'K', 'R'] : C_AXES, `G0${code}`.replace('G032', 'G32'));
     if (!hasAxis && !words.I && !words.K && !words.R) return;
     const from = this.at;
     const to = this.target(words, from);
-    if (!arc) return this.move(MOVES[code], to);
+    if (!arc) return this.move(MOVES[code], { ...to, c: this.angle(words, this.c) });
     this.arc(code, from, to, words).forEach((p) => this.move('feed', p, { arc: true }));
   }
 
@@ -567,7 +852,7 @@ class Machine {
 }
 
 export function compile(source, settings = {}) {
-  const parsed = parse(source);
+  const parsed = parse(source, settings.mCodes);
   const skipped = (b) => b.blockDelete && settings.blockDelete;
   const machine = new Machine(settings, parsed);
   const alarms = [];
@@ -581,7 +866,11 @@ export function compile(source, settings = {}) {
   try {
     for (let i = 0; i < parsed.length && !machine.done;) {
       i = skipped(parsed[i]) ? i + 1 : machine.execute(i);
+      if (i >= parsed.length && !machine.done && machine.calls.length) {
+        throw new Alarm('927', 'A subprogram has no M99.');
+      }
     }
+    if (machine.interp) machine.warn('G12.1 / G07.1 is still on at the end of the program.');
     if (!machine.done && parsed.length) machine.warn('The program has no M30 or M02 at the end.');
   } catch (error) {
     if (!(error instanceof Alarm)) throw error;
