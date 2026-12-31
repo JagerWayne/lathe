@@ -59,7 +59,7 @@
     "_about": "A short note after an update, shown once on the first load of that version. Keys are the version numbers in config/version.json: the entry for the release being pushed must have the same number. Nothing shows for a version with no entry.",
     "close": "Got it",
     "notes": {
-      "0.37": {
+      "0.40": {
         "title": "What's new",
         "items": [
           "Your part is saved and can be continued after a reload.",
