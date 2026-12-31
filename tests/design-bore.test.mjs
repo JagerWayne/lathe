@@ -16,7 +16,7 @@ const messages = (d) => check(d, limits).map((p) => p.message);
 
 test('a blind bore and a through bore pass the checks', () => {
   assert.deepEqual(messages(design([sec(30, 20, 20)], [sec(10, 12, 12), sec(6, 10, 10)])), []);   // blind, stepped
-  assert.deepEqual(messages(design([sec(20, 20, 20)], [sec(20, 12, 12)])), []);                    // through
+  assert.deepEqual(messages(design([sec(19, 19, 19)], [sec(19, 12, 12)])), []);                    // through
   assert.deepEqual(messages(design([sec(30, 20, 20)], [sec(10, 14, 12, 'convex')])), []);
   assert.deepEqual(check(design([sec(30, 20, 20)], []), limits), []);
   assert.deepEqual(check(design([sec(30, 20, 20)], undefined), limits), []);
@@ -35,15 +35,29 @@ test('the checks name the rule that fails, each as {section, feature, message} s
   assert.match(messages(design([sec(30, 20, 20)], [sec(10, 0, 0)]))[0], /^Bore: section 1: give it a diameter/);
 });
 
-test('the drill flutes limit the depth: 8 mm drill, 24 mm of flute, 1 mm kept to spare', () => {
-  assert.deepEqual(messages(design([sec(40, 20, 20)], [sec(20, 12, 12)])), []);            // hole 22.4 mm
-  assert.match(messages(design([sec(40, 20, 20)], [sec(21, 12, 12)]))[0],
-    /the 8 mm drill has 24 mm of flute and the hole needs 23\.4 mm/);
+test('the drill flutes limit the depth: 8 mm drill, 24 mm of flute, 2 mm kept to spare', () => {
+  assert.deepEqual(messages(design([sec(40, 20, 20)], [sec(19, 12, 12)])), []);            // hole 21.4 mm
+  assert.match(messages(design([sec(40, 20, 20)], [sec(20, 12, 12)]))[0],
+    /the 8 mm drill's flutes allow a bore at most 19\.6 mm deep/);
+});
+
+test('a blind bore keeps its floor after the drill point, not before it', () => {
+  // 2 mm of floor, but the 8 mm drill point takes 2.4 mm of it
+  assert.match(messages(design([sec(20, 20, 20)], [sec(18, 12, 12)]))[0], /the drill point takes 2\.4 mm of it/);
+  // 4 mm of floor leaves 1.6 mm after the point: enough
+  assert.deepEqual(messages(design([sec(20, 20, 20)], [sec(16, 12, 12)])), []);
+});
+
+test('convex and concave bores bulge to the side their shape says (checked from the sampled points, not arcOf)', () => {
+  const mid = (shape) => profilePoints({ sections: [sec(14, 12, 8, shape)] }).find((p) => Math.abs(p.z - 7) < 0.3).d;
+  // The chord's middle is at diameter 10 at z 7
+  assert.ok(mid('convex') > 10.05, `convex middle ${mid('convex')}`);
+  assert.ok(mid('concave') < 9.95, `concave middle ${mid('concave')}`);
 });
 
 test('a wall of exactly the minimum passes; the wall is checked against the outside profile', () => {
   // outside radius 10, bore radius 8.5: 1.5 mm wall, the minimum
-  assert.deepEqual(messages(design([sec(30, 20, 20)], [sec(20, 17, 17)])), []);
+  assert.deepEqual(messages(design([sec(30, 20, 20)], [sec(19, 17, 17)])), []);
   // the outside tapers from 12 mm at the free end, so the wall is thinnest there: 1 mm
   assert.match(messages(design([sec(30, 12, 30)], [sec(30, 10, 10)]))[0], /the wall is 1 mm thick at 0 mm/);
 });
@@ -59,9 +73,11 @@ test('overrunMm: the drill point beyond the back face; nothing for a bore that s
 // Blocks of the program run in the interpreter: no alarm, and the finish (G70) moves lie on the bore profile.
 const CASES = {
   blindStepped: design([sec(30, 20, 20)], [sec(10, 12, 12), sec(6, 10, 10)], { material: 'al6061' }),
-  throughArc: design([sec(20, 20, 20)], [sec(20, 14, 12, 'convex')]),
+  throughArc: design([sec(19, 20, 20)], [sec(19, 14, 12, 'convex')]),
   concaveBlind: design([sec(40, 24, 24)], [sec(14, 12, 10, 'concave')], { partOff: true }),
   smallBore: design([sec(20, 14, 14)], [sec(10, 10, 10)]),
+  throughPartOff: design([sec(19, 20, 20)], [sec(19, 14, 12, 'convex')], { partOff: true }),
+  wideBore: design([sec(60, 60, 60)], [sec(19, 40, 40)]),
 };
 
 for (const [name, d] of Object.entries(CASES)) {

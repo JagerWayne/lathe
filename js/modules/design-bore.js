@@ -58,9 +58,10 @@ export function check(design, limits) {
   if (p.depth > reach + EPS) {
     add(`the bore is ${fmt(p.depth)} mm deep; the boring bar reaches ${fmt(reach)} mm at ${fmt(p.dMin)} mm across (${cfg.reachPerDia} times its diameter, at most ${cfg.maxReachMm} mm).`);
   }
-  const floor = T - p.depth;
-  if (floor > EPS && floor < cfg.minFloorMm - EPS) {
-    add(`a blind bore leaves ${fmt(floor)} mm at the back face. Make it go through, or leave ${cfg.minFloorMm} mm.`);
+  // A blind bore's drill point goes past its end, so that is what is left of the floor after drilling
+  const floor = T - p.depth - p.tipMm;
+  if (p.depth < T - EPS && floor < cfg.minFloorMm - EPS) {
+    add(`a blind bore leaves ${fmt(T - p.depth)} mm at the back face, and the drill point takes ${fmt(p.tipMm)} mm of it. Leave ${cfg.minFloorMm} mm of floor after the drill point, or make the bore go through.`);
   }
   if (p.depth <= T + EPS) {
     // Wall = outside radius less bore radius. Both are straight between their points, so checking
@@ -92,7 +93,8 @@ export function check(design, limits) {
     const flute = Math.min(cfg.fluteMaxMm, Math.max(cfg.fluteMinMm, p.drill * cfg.fluteDias));
     const hole = p.depth + p.tipMm;
     if (hole > flute - cfg.drillMarginMm + EPS) {
-      add(`the ${p.drill} mm drill has ${fmt(flute)} mm of flute and the hole needs ${fmt(hole)} mm. Make the bore shallower.`);
+      const deepest = flute - cfg.drillMarginMm - p.tipMm;
+      add(`the ${p.drill} mm drill's flutes allow a bore at most ${fmt(deepest)} mm deep (flute ${fmt(flute)} mm, less the drill point and a ${cfg.drillMarginMm} mm margin). This bore is ${fmt(p.depth)} mm.`);
     }
   }
   return out;

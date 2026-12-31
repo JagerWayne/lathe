@@ -54,7 +54,7 @@
     "maxBarDiaMm": 102,
 
     "bore": {
-      "_about": "The bore (js/modules/design-bore.js): drill, then the boring bar. Checks, in mm: minDiaMm (the simulator's bar needs a bore of 7 mm or more, and the drill must sit 1 mm under the bore, so 9 mm is the least), maxReachMm and reachPerDia (the depth at most reachPerDia times the smallest bore, and maxReachMm), minWallMm, minFloorMm. The drill's flutes limit its depth: flute = clamp(dia * fluteDias, fluteMinMm, fluteMaxMm), as liveTools in config/tools.json; the hole, drill point included, stays drillMarginMm inside it. drillRpm and drillFeedMmMin (mm/min) and peckMm drill it; roughCss and finishCss in m/min; feeds in mm/rev. finishUMm (diameter, negative for a bore) must stay at or above -1, the drill's margin.",
+      "_about": "The bore (js/modules/design-bore.js): drill, then the boring bar. Checks, in mm: minDiaMm (the simulator's bar needs a bore of 7 mm or more, and the drill must sit 1 mm under the bore, so 9 mm is the least), maxReachMm and reachPerDia (the depth at most reachPerDia times the smallest bore, and maxReachMm), minWallMm, minFloorMm. The drill's flutes limit its depth: flute = clamp(dia * fluteDias, fluteMinMm, fluteMaxMm), as liveTools in config/tools.json; the hole, drill point included, stays drillMarginMm inside it (2 mm: the simulator's toolpost hit the work at a 22.4 mm hole with an 8 mm drill on a 62 mm blank, and not at 22.0 mm). drillRpm and drillFeedMmMin (mm/min) and peckMm drill it; roughCss and finishCss in m/min; feeds in mm/rev. finishUMm (diameter, negative for a bore) must stay at or above -1, the drill's margin.",
       "minDiaMm": 9,
       "maxReachMm": 60,
       "reachPerDia": 4,
@@ -63,7 +63,7 @@
       "fluteDias": 3,
       "fluteMinMm": 16,
       "fluteMaxMm": 30,
-      "drillMarginMm": 1,
+      "drillMarginMm": 2,
       "drillRpm": 1500,
       "drillFeedMmMin": 60,
       "peckMm": 3,
