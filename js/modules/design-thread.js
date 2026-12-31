@@ -6,9 +6,11 @@ import { lengthOf, profilePoints, diaAt } from './design-common.js';
 import { toolWord } from '../gcode/mill-program.js';
 
 // The 60 degree cutters in config/tools.json (threadExt and threadInt). A pitch not in here has no cutter.
-export const PITCHES = [1, 1.5, 2, 3, 4, 6];
+export const PITCHES = [1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4, 6];
 const HEIGHT = { out: 0.6134, in: 0.5413 };     // thread depth per mm of pitch
 const WALL_MM = 1;                              // least metal (diameter) left outside an inside thread
+const BORE_MIN = 9;                             // the internal bar does not fit a smaller bore
+const LEAD_IN = 2;                              // pitches of chamfer or taper allowed at the thread start
 const STEP = 0.05;
 const EPS = 1e-6;
 const n3 = (v) => v.toFixed(3);
@@ -33,13 +35,22 @@ export function planThread(design, f) {
   if (s1 > T + EPS) return { message: 'the thread runs past the end of the part.' };
   if (side === 'in' && !design.bore?.length) return { message: 'an inside thread needs a bore first.' };
   const pts = profilePoints({ sections: side === 'in' ? design.bore : design.sections });
-  const D = diaAt(pts, s0);
-  for (let s = s0; s <= s1 + EPS; s += STEP) {
+  // The plain diameter is the one at the far end. Up to LEAD_IN pitches at the start may be a chamfer or taper
+  // (smaller outside, bigger inside), as a lead-in; the cutter runs through it without metal at the root.
+  const D = diaAt(pts, s1);
+  const plainFrom = Math.min(s0 + LEAD_IN * P, s1);
+  for (let s = plainFrom; s <= s1 + EPS; s += STEP) {
     const d = diaAt(pts, Math.min(s, s1));
     if (D === null || d === null || Math.abs(d - D) > EPS) {
       return { message: `the thread needs a plain cylinder from ${s0} to ${s1} mm; the diameter changes there.` };
     }
   }
+  for (let s = s0; s < plainFrom; s += STEP) {
+    const d = diaAt(pts, s);
+    const lead = d !== null && (side === 'out' ? d <= D + EPS : d >= D - EPS);
+    if (!lead) return { message: `the lead-in at the start of the thread may only be a chamfer or taper, up to ${LEAD_IN} pitches.` };
+  }
+  if (side === 'in' && D < BORE_MIN - EPS) return { message: `an inside thread needs a bore of ${BORE_MIN} mm or more; this bore is ${D} mm.` };
   const hUm = Math.round(HEIGHT[side] * P * 1000);
   const h = hUm / 1000;
   const startDia = side === 'out' ? D + 2 : D - 2;
@@ -47,7 +58,7 @@ export function planThread(design, f) {
   if (endDia <= 0) return { message: 'the thread is deeper than the diameter it is cut on.' };
   if (startDia <= 0) return { message: 'the bore is too small for the threading bar.' };
   if (side === 'in') {
-    const outer = diaAt(profilePoints({ sections: design.sections }), s0) ?? 0;
+    const outer = diaAt(profilePoints({ sections: design.sections }), s1) ?? 0;
     if (outer - endDia < 2 * WALL_MM) return { message: `the wall around the inside thread is under ${WALL_MM} mm.` };
   }
   const grooves = (design.features ?? []).filter((g) => g.type === 'groove' && sideOf(g) === side);
