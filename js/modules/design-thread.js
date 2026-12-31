@@ -73,6 +73,8 @@ export function planThread(design, f) {
     return true;
   };
   const lead = 2 * P;
+  // An inside thread may end against the bore wall, as the nut sample does: G76 pulls straight out
+  if (side === 'in' && clearAll(s0 - lead, s0 - STEP)) return { side, fwd: true, startDia, endDia, hUm, startS: s0 - lead, endS: s1 };
   if (clearAll(s0 - lead, s0 - STEP) && clearAll(s1 + STEP, s1 + P / 2)) return { side, fwd: true, startDia, endDia, hUm, startS: s0 - lead, endS: s1 };
   if (clearAll(s1 + STEP, s1 + lead) && clearAll(s0 - P / 2, s0 - STEP)) return { side, fwd: false, startDia, endDia, hUm, startS: s1 + lead, endS: s0 };
   return { message: 'the tool needs clear room to run in and out: the free end, or a groove or a step down at each end, with nothing that the cutter would hit.' };

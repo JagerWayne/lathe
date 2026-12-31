@@ -39,7 +39,7 @@ test('rejects what the tool cannot cut', () => {
   assert.match(msg(design([sec(30, 24, 24)], [thread(0, 20, 2, 'in')])), /needs a bore first/);
   assert.match(msg(design([sec(30, 24, 24)], [thread(0, 20, 2), groove(10, 2, 20)])), /cuts into/);
   // Inside: a bore that is not there at the run-out, and a wall that is too thin
-  assert.match(msg(design([sec(40, 30, 30)], [thread(0, 20, 2, 'in')], [sec(40, 14, 14)])), /clear room/);
+  assert.match(msg(design([sec(40, 30, 30)], [thread(10, 20, 2, 'in')], [sec(40, 14, 14)])), /clear room/);
   assert.match(msg(design([sec(40, 17, 17)], [thread(0, 20, 2, 'in'), groove(20, 3, 17, 'in')], [sec(40, 14, 14)])), /wall/);
 });
 
