@@ -61,7 +61,16 @@
 
 
 
-    "thread": {},
+    "thread": {
+      "_about": "Threads for the part designer (G76). rpm: spindle speed. cycleP: the P digits of the first G76 line (finish passes, chamfer, angle). minDepthUm and finishMm: its Q and R. firstPassUm: the first pass depth. noseRadius and tip: the cutters added to the table (tip per side: out, in).",
+      "rpm": 400,
+      "cycleP": "010060",
+      "minDepthUm": 100,
+      "finishMm": 0.05,
+      "firstPassUm": 350,
+      "noseRadius": 0.1,
+      "tip": {"out": 8, "in": 6}
+    },
 
 
 
