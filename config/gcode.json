@@ -65,7 +65,13 @@
 
 
 
-    "mill": {}
+    "mill": {
+      "_about": "Milled features (js/modules/design-mill.js). rpm of the live cutter, feeds mm/min. gear: retractMm is past the blank's outside diameter, clearanceMm past the disc's overtravel. xMaxMm: the lathe's X travel, the same as limits.xMax.",
+      "cutter": { "rpm": 1500, "approachFeed": 60, "cutFeed": 120, "approachMm": 6 },
+      "drill": { "rpm": 1500, "feed": 30 },
+      "gear": { "rpm": 300, "feed": 60, "retractMm": 10, "clearanceMm": 1.5 },
+      "xMaxMm": 200
+    }
   },
   "home": {
     "x": 200,

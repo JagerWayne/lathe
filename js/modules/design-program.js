@@ -23,8 +23,8 @@ const n3 = (v) => v.toFixed(3);                  // program numbers (mm, mm/rev)
 const maxDia = (sections) => Math.max(0, ...sections.map((s) => Math.max(s.d1, s.d2)));
 const blankDia = (design) => maxDia(design.sections) + BLANK.allowMm;
 // An operation that runs past the back face (drill point, cutter radius) asks for more bar
-const overrun = (design) => Math.max(0, ...OPS.map((op) => op.overrunMm?.(design) ?? 0));
-const blankLen = (design, facingMm) => facingMm + total(design.sections) + overrun(design) + BLANK.bladeMm + BLANK.clearanceMm + BLANK.gripMm;
+const overrun = (design, limits) => Math.max(0, ...OPS.map((op) => op.overrunMm?.(design, limits) ?? 0));
+const blankLen = (design, facingMm, limits) => facingMm + total(design.sections) + overrun(design, limits) + BLANK.bladeMm + BLANK.clearanceMm + BLANK.gripMm;
 
 /** Problems with a design, as [{section, message}]; section is the index or null for the whole part. Empty = OK. */
 export function checkDesign(design, limits) {
@@ -52,22 +52,22 @@ export function checkDesign(design, limits) {
   if (blankDia({ sections }) > limits.maxDiaMm) {
     whole(`the bar would be ${blankDia({ sections }).toFixed(1)} mm across; the largest bar is ${limits.maxDiaMm} mm.`);
   }
-  if (blankLen(design, BLANK.facingMm) > BLANK.maxLenMm) whole(`the bar would be longer than ${BLANK.maxLenMm} mm.`);
+  if (blankLen(design, BLANK.facingMm, limits) > BLANK.maxLenMm) whole(`the bar would be longer than ${BLANK.maxLenMm} mm.`);
   if (!out.length) for (const op of OPS) out.push(...op.check(design, limits));
   return out;
 }
 
 /** The bar the program needs, in mm. `limits` is part of the agreed interface and not needed here. */
 export function blankFor(design, limits) {
-  return { diaMm: blankDia(design), lenMm: blankLen(design, BLANK.facingMm) };
+  return { diaMm: blankDia(design), lenMm: blankLen(design, BLANK.facingMm, limits) };
 }
 
 /**
  * The G-code for the design. tools: the user's tool table. cfg: the "designProgram" block of
- * config/gcode.json. faceZ: the facing allowance (config facingAllowanceMm).
+ * config/gcode.json. faceZ: the facing allowance (config facingAllowanceMm). live: the live cutters (config/tools.json liveTools).
  * Returns { text, toolsToAdd, warnings }. toolsToAdd holds the cutters the table lacks, by free station.
  */
-export function designProgram(design, { tools, cfg, faceZ }) {
+export function designProgram(design, { tools, cfg, faceZ, live }) {
   const warnings = [];
   const toolsToAdd = {};
   const table = { ...tools };
@@ -109,7 +109,7 @@ export function designProgram(design, { tools, cfg, faceZ }) {
   }
 
   const dia = blankDia(design);
-  const len = blankLen(design, faceZ);
+  const len = blankLen(design, faceZ, { live, mill: cfg.mill });
   const secs = geometry(design.sections);
   const T = total(design.sections);
   const x = (v) => n3(v);
@@ -136,7 +136,7 @@ export function designProgram(design, { tools, cfg, faceZ }) {
   const outside = profilePoints(design);
   const inside = design.bore?.length ? profilePoints({ sections: design.bore }) : [];
   const ctx = {
-    cfg, faceZ, tools: table, barDia: dia, length: T, x, z,
+    cfg, faceZ, live, tools: table, barDia: dia, length: T, x, z,
     station: place,                                   // (tool, size, entry) -> station or null (table full)
     radiusAt: (at) => (diaAt(outside, at) ?? 0) / 2,  // turned outside radius
     boreAt: (at) => (diaAt(inside, at) ?? 0) / 2

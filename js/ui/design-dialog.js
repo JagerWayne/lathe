@@ -20,7 +20,7 @@ const PAD = 26;                                   // px round the profile: room 
 const HIT = 30;                                   // px: a touch this close to a corner picks it
 const MIN_LEN = 0.5;                              // mm
 const MIN_D = 0;                                  // mm; 0 = a pointed or rounded nose
-const LIMITS = { maxDiaMm: CONFIG.gcode.designProgram.maxBarDiaMm, maxLenMm: CONFIG.machine.stock.length.max * 10 };
+const LIMITS = { maxDiaMm: CONFIG.gcode.designProgram.maxBarDiaMm, maxLenMm: CONFIG.machine.stock.length.max * 10, live: CONFIG.tools.liveTools, mill: CONFIG.gcode.designProgram.mill };
 const SHAPES = Object.keys(t.shapes);
 const DRAFT = 'lathe-design-draft';               // kept while the page is open and after a reload
 const SAVED = 'lathe-designs';                    // named designs on this phone
@@ -350,7 +350,7 @@ $('design-write').addEventListener('click', () => {
   if (lock.blocked()) return setStatus(t.locked);
   let out;
   try {
-    out = designProgram(clone(design), { tools: getSettings().tools, cfg: CONFIG.gcode.designProgram, faceZ: CONFIG.gcode.facingAllowanceMm });
+    out = designProgram(clone(design), { tools: getSettings().tools, cfg: CONFIG.gcode.designProgram, faceZ: CONFIG.gcode.facingAllowanceMm, live: CONFIG.tools.liveTools });
   } catch (err) {
     return setStatus(err.message || t.failed);
   }
