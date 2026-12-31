@@ -1,14 +1,16 @@
 // STL to part designer: a mesh becomes the design format of design-common.js (mm). Pure: no DOM.
 // Slices come from stlToProject (js/modules/stl-import.js), the same way the STL import reads them.
 // Outside: a running maximum from the free end (grooves are the dips below it), fitted by a few
-// line / arc sections. Bore: the free-end bore, fitted by lines. Regular flats: the milled slices.
+// line / arc sections; a one-slice jump is a shoulder. Bore: the free-end bore (or a through bore),
+// fitted by lines. Regular flats at the designer's angles: the milled slices.
 import { parseStl, stlToProject } from './stl-import.js';
 import { profilePoints, shapeAt } from './design-common.js';
 
 const MAX_SECTIONS = 20;
-const FIT_TOL = 0.1;            // mm of diameter a section may be off by
+const FIT_TOL = 0.05;           // mm of diameter a section may be off by
 const DIP_TOL = 0.1;            // mm: a dip this far below the running maximum is a groove
 const BORE_MIN = 0.1;           // mm of diameter: less than this is no bore
+const ENDS_TOL = 0.1;           // mm: ends this close in diameter count as equal
 const FLAT_TOL = 0.1;           // mm of radius a flats model may miss by
 const FLAT_SIDES = [2, 3, 4, 5, 6, 8];
 const ANGLES = 360;             // table angles per slice (within stl-import's 90..2880)
@@ -30,7 +32,7 @@ function guessAxis(size) {
   return AXES.reduce((best, a) => (size[a] > size[best] ? a : best), 'x');
 }
 
-// Worst diameter error of a one-section profile from z0 to z1 (samples a..b) against ys
+// Worst diameter error of one section from samples a..b against ys (stops early past tol)
 function segError(zs, ys, a, b, shape, tol) {
   const P = profilePoints({ sections: [{ len: zs[b] - zs[a], d1: ys[a], d2: ys[b], shape }] });
   let worst = 0;
@@ -64,22 +66,40 @@ function fitSegments(zs, ys, tol, shapes) {
   return out;
 }
 
-// Section list from the fitted runs. Boundaries are rounded to 0.1 mm; a repeated position keeps its last value.
-function sectionsOf(zs, ys, segs) {
-  const bp = [];
-  for (const s of [...segs, { a: zs.length - 1, shape: null }]) {
-    const p = { z: round1(zs[s.a]), d: round1(ys[s.a]), shape: s.shape };
-    if (bp.length && bp[bp.length - 1].z === p.z) bp[bp.length - 1] = p;
-    else bp.push(p);
+// Fits with the fewest sections the cap allows: the tolerance loosens until the list is short enough
+function fitCapped(zs, ys, shapes) {
+  let tol = FIT_TOL;
+  for (;;) {
+    const segs = fitSegments(zs, ys, tol, shapes);
+    if (segs.length <= MAX_SECTIONS || tol > 20) return { segs, tol };
+    tol *= 1.5;
   }
+}
+
+// Sections from the fitted runs, boundaries rounded to 0.1 mm. A one-slice jump is a shoulder: the
+// two sections meet at its midpoint, each keeping its own diameter.
+function sectionsOf(zs, ys, segs, tol) {
+  const pc = segs.map((s) => ({ z0: zs[s.a], z1: zs[s.b], d1: ys[s.a], d2: ys[s.b], shape: s.shape }));
+  const runs = [];
+  pc.forEach((p, i) => {
+    const s = segs[i];
+    const step = i > 0 && i + 1 < pc.length && s.b === s.a + 1 && Math.abs(p.d2 - p.d1) > tol;
+    if (step) {
+      const mid = (p.z0 + p.z1) / 2;
+      runs[runs.length - 1].z1 = mid;
+      pc[i + 1].z0 = mid;
+    } else runs.push({ ...p });
+  });
   const out = [];
-  for (let i = 0; i + 1 < bp.length; i++) {
-    out.push({ len: round1(bp[i + 1].z - bp[i].z), d1: bp[i].d, d2: bp[i + 1].d, shape: bp[i].shape });
+  for (const p of runs) {
+    const z0 = round1(p.z0);
+    const z1 = round1(p.z1);
+    if (z1 > z0) out.push({ len: round1(z1 - z0), d1: round1(p.d1), d2: round1(p.d2), shape: p.shape });
   }
   return out;
 }
 
-// Flats on one milled slice: the fitted sides (design model: flats at angle 0) or null
+// Flats on one milled slice at the designer's angles (sides at 0): { sides, across } or null
 function fitFlats(milled) {
   const r = new Float64Array(ANGLES);
   for (let a = 0; a < ANGLES; a++) {
@@ -120,9 +140,14 @@ export function designFromStl(arrayBuffer, limits) {
   const SEG = project.outer.length - 1;
   const L = project.length * 10;
   const h = L / SEG;
-  // The free end is the smaller end: the chuck end is the larger one
-  const endMax = (arr, from, to) => Math.max(...arr.subarray(from, to));
-  const reversed = endMax(project.outer, 0, 10) > endMax(project.outer, SEG - 9, SEG + 1);
+
+  // The free end is the smaller end, and a bore sits at the free end. On a tie in diameter the open bore end is free.
+  const maxOf = (arr, from, to) => Math.max(...arr.subarray(from, to)) * 20;   // cm radius -> mm diameter
+  const outer0 = maxOf(project.outer, 0, 10);
+  const outerL = maxOf(project.outer, SEG - 9, SEG + 1);
+  const bore0 = maxOf(project.inner, 0, 10) > BORE_MIN;
+  const boreL = maxOf(project.inner, SEG - 9, SEG + 1) > BORE_MIN;
+  const reversed = Math.abs(outer0 - outerL) > ENDS_TOL ? outer0 > outerL : boreL && !bore0;
   const at = (k) => (reversed ? SEG - k : k);
   const z = (k) => k * h;
   const D = [];
@@ -139,7 +164,10 @@ export function designFromStl(arrayBuffer, limits) {
   let unknownMilled = 0;
   let run = null;
   const closeRun = () => {
-    if (run) features.push({ type: 'flats', at: round1(z(run.k0)), len: round1(Math.max(z(run.k1) - z(run.k0), h)), sides: run.sides, across: run.across });
+    if (!run) return;
+    const start = run.k0 > 0 ? (z(run.k0 - 1) + z(run.k0)) / 2 : 0;
+    const end = run.k1 < SEG ? (z(run.k1) + z(run.k1 + 1)) / 2 : L;
+    features.push({ type: 'flats', at: round1(start), len: round1(end - start), sides: run.sides, across: run.across });
     run = null;
   };
   for (let k = 0; k <= SEG; k++) {
@@ -164,61 +192,68 @@ export function designFromStl(arrayBuffer, limits) {
     let j = k;
     let low = D[k];
     while (j < SEG && M[j + 1] - D[j + 1] > DIP_TOL) low = Math.min(low, D[++j]);
-    const end = j < SEG ? z(j + 1) : L;
-    features.push({ type: 'groove', side: 'out', at: round1(z(k)), width: round1(Math.max(end - z(k), 0.1)), dia: round1(low) });
+    const start = k > 0 ? (z(k - 1) + z(k)) / 2 : 0;
+    const end = j < SEG ? (z(j) + z(j + 1)) / 2 : L;
+    features.push({ type: 'groove', side: 'out', at: round1(start), width: round1(Math.max(end - start, 0.1)), dia: round1(low) });
     k = j + 1;
   }
   const zs = Array.from({ length: SEG + 1 }, (_, k) => z(k));
-  let tol = FIT_TOL;
-  let segs;
-  for (;;) {
-    segs = fitSegments(zs, M, tol, ['line', 'convex', 'concave']);
-    if (segs.length <= MAX_SECTIONS || tol > 20) break;
-    tol *= 1.5;
-  }
-  const sections = sectionsOf(zs, M, segs);
-  if (segs.length > MAX_SECTIONS) warnings.push(`The outside needs ${segs.length} sections; the limit is ${MAX_SECTIONS}.`);
+  const outer = fitCapped(zs, M, ['line', 'convex', 'concave']);
+  const sections = sectionsOf(zs, M, outer.segs, outer.tol);
+  if (outer.segs.length > MAX_SECTIONS) warnings.push(`The outside needs ${outer.segs.length} sections; the limit is ${MAX_SECTIONS}.`);
 
-  // Bore: only one open at the free end, with its end inside the part. Its diameter never grows inwards.
+  // Bore: open at the free end. A through bore runs the whole length; a blind one ends where the slices close.
   const bore = [];
   const open = I.map((d) => d > BORE_MIN);
   if (open.some(Boolean)) {
-    if (open[0] && open[SEG]) warnings.push('A bore open at both ends is not recognised: the part is made solid there.');
-    else if (!open[0] && open[SEG]) warnings.push('A bore from the chuck end is not recognised: the part is made solid there.');
-    else if (!open[0]) warnings.push('A hollow inside the part (not open at either end) is not recognised: the part is made solid there.');
-    else {
-      const kEnd = open.indexOf(false);
-      if (open.indexOf(true, kEnd) >= 0) warnings.push('More than one bore: only the one at the free end is kept.');
+    if (!open[0]) {
+      warnings.push(open[SEG]
+        ? 'A bore from the chuck end is not recognised: the part is made solid there.'
+        : 'A hollow inside the part, not open at the free end, is not recognised: the part is made solid there.');
+    } else {
+      const kClosed = open.indexOf(false);
+      if (kClosed > 0 && open.indexOf(true, kClosed) >= 0) warnings.push('More than one bore: only the one at the free end is kept.');
+      const endK = kClosed < 0 ? SEG : kClosed;
       const bz = [];
       const bd = [];
-      for (let k = 0, m = Infinity; k < kEnd; k++) {
+      let m = Infinity;
+      let widened = false;
+      for (let k = 0; k < endK; k++) {
         m = Math.min(m, I[k]);
+        if (I[k] > m + DIP_TOL) widened = true;
         bz.push(z(k));
         bd.push(m);
       }
-      bz.push(z(kEnd));
+      bz.push(z(endK));
       bd.push(bd[bd.length - 1]);
-      const bsegs = fitSegments(bz, bd, tol, ['line']);
-      bore.push(...sectionsOf(bz, bd, bsegs));
+      if (widened) warnings.push('The bore is wider somewhere in its length (a groove in the bore). That is not recognised: the bore is kept no wider than its narrowest point there.');
+      const b = fitCapped(bz, bd, ['line']);
+      bore.push(...sectionsOf(bz, bd, b.segs, b.tol));
+      if (b.segs.length > MAX_SECTIONS) warnings.push(`The bore needs ${b.segs.length} sections; the limit is ${MAX_SECTIONS}.`);
     }
   }
   if (project.gapHi0 || project.gapHi1 || project.gapHi2) {
     warnings.push('Layers inside the wall (a part within a part, or gaps in the wall) are not recognised: they are made solid.');
   }
   if (unknownMilled) {
-    warnings.push(`${unknownMilled} slices have cuts that are not round or regular flats (threads, slots, holes or teeth). They are kept at their largest radius, so these cuts are not made.`);
+    warnings.push(`${unknownMilled} slices have cuts that are not round or regular flats at the designer's angles (threads, slots, holes, teeth, or flats turned off 0 degrees). They are kept at their largest radius, so these cuts are not made.`);
   }
 
   const design = { partOff: false, sections, bore, features };
-  // Largest deviation on the round slices (milled ones are covered by the flats model)
+  // Largest deviation over the round slices, with a z allowance of one slice (or 0.1 mm) at each edge
   const cache = {};
+  const w = Math.max(h, 0.1);
+  const shifts = [-w, -w / 2, 0, w / 2, w];
+  const best = (zk, pick, target) => Math.min(...shifts.map((dz) => {
+    const zz = Math.min(L, Math.max(0, zk + dz));
+    return Math.abs(2 * pick(shapeAt(design, zz, 0, cache)) - target);
+  }));
   let worst = 0;
   for (let k = 0; k <= SEG; k++) {
     if (milled[k]) continue;
-    const s = shapeAt(design, Math.min(z(k), L), 0, cache);   // z(k) can round a hair past the end
-    worst = Math.max(worst, Math.abs(2 * s.outer - D[k]));
-    if (bore.length) worst = Math.max(worst, Math.abs(2 * s.inner - I[k]));
+    worst = Math.max(worst, best(z(k), (s) => s.outer, D[k]));
+    if (bore.length) worst = Math.max(worst, best(z(k), (s) => s.inner, I[k]));
   }
-  warnings.push(`Largest deviation from the part: ${round2(worst)} mm (diameter).`);
+  warnings.push(`Largest deviation from the part: ${round2(worst)} mm (diameter; cuts that are not recognised are left out).`);
   return { design, warnings };
 }
