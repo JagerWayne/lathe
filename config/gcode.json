@@ -51,7 +51,21 @@
     "partOffRpm": 800,
     "partOffFeed": 0.06,
     "partOffMaxDiaMm": 40,
-    "maxBarDiaMm": 102
+    "maxBarDiaMm": 102,
+
+    "bore": {},
+
+
+
+    "groove": {},
+
+
+
+    "thread": {},
+
+
+
+    "mill": {}
   },
   "home": {
     "x": 200,

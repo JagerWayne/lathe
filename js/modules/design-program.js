@@ -1,17 +1,30 @@
 // Stage 1 of the 3D part designer: a side profile to G-code for the app's own lathe. Pure: no DOM.
 // Sections run from the free end (z = 0) towards the chuck. The program uses the sample cycles:
 // G71 rough, G70 finish, G02/G03 arcs and the parting blade. Diameter may never shrink towards the chuck.
+// The format is in design-common.js. Bores, grooves, threads and milling are in their own modules,
+// each exporting check(design, limits), lines(design, ctx) and overrunMm(design).
 import { pickStation, toolWord } from '../gcode/mill-program.js';
+import { SHAPES, lengthOf as total, geometry, arcOf, profilePoints, diaAt } from './design-common.js';
+import * as boreOp from './design-bore.js';
+import * as grooveOp from './design-groove.js';
+import * as threadOp from './design-thread.js';
+import * as millOp from './design-mill.js';
+
+export { profilePoints };
+// Cutting order: bore before the outside, then grooves, threads and milling; part-off stays last
+const BEFORE = [boreOp];
+const AFTER = [grooveOp, threadOp, millOp];
+const OPS = [...BEFORE, ...AFTER];
 
 // Bar allowances in mm. The blank length is facing + part + blade + clearance + chuck grip.
 export const BLANK = { facingMm: 1, bladeMm: 3, clearanceMm: 2, gripMm: 20, allowMm: 2, maxLenMm: 250 };
 const EPS = 1e-6;
-const SHAPES = ['line', 'convex', 'concave'];
 const n3 = (v) => v.toFixed(3);                  // program numbers (mm, mm/rev)
-const total = (sections) => sections.reduce((t, s) => t + s.len, 0);
 const maxDia = (sections) => Math.max(0, ...sections.map((s) => Math.max(s.d1, s.d2)));
 const blankDia = (design) => maxDia(design.sections) + BLANK.allowMm;
-const blankLen = (design, facingMm) => facingMm + total(design.sections) + BLANK.bladeMm + BLANK.clearanceMm + BLANK.gripMm;
+// An operation that runs past the back face (drill point, cutter radius) asks for more bar
+const overrun = (design) => Math.max(0, ...OPS.map((op) => op.overrunMm?.(design) ?? 0));
+const blankLen = (design, facingMm) => facingMm + total(design.sections) + overrun(design) + BLANK.bladeMm + BLANK.clearanceMm + BLANK.gripMm;
 
 /** Problems with a design, as [{section, message}]; section is the index or null for the whole part. Empty = OK. */
 export function checkDesign(design, limits) {
@@ -28,7 +41,7 @@ export function checkDesign(design, limits) {
     else if (s.d1 > sectionMax || s.d2 > sectionMax) add(`diameter is more than ${sectionMax} mm.`);
     else if (!(Math.max(s.d1, s.d2) > 0)) add('give it a diameter.');
     else if (s.d2 < s.d1 - EPS || (prev !== null && s.d1 < prev - EPS)) {
-      add('the diameter gets smaller towards the chuck. Necks and grooves come in the next stage.');
+      add('the diameter gets smaller towards the chuck. Use a groove for a neck.');
     }
     if (!SHAPES.includes(s.shape)) add('shape must be line, convex or concave.');
     prev = s.d2;
@@ -39,61 +52,14 @@ export function checkDesign(design, limits) {
   if (blankDia({ sections }) > limits.maxDiaMm) {
     whole(`the bar would be ${blankDia({ sections }).toFixed(1)} mm across; the largest bar is ${limits.maxDiaMm} mm.`);
   }
-  if (blankLen({ sections }, BLANK.facingMm) > BLANK.maxLenMm) whole(`the bar would be longer than ${BLANK.maxLenMm} mm.`);
+  if (blankLen(design, BLANK.facingMm) > BLANK.maxLenMm) whole(`the bar would be longer than ${BLANK.maxLenMm} mm.`);
+  if (!out.length) for (const op of OPS) out.push(...op.check(design, limits));
   return out;
 }
 
 /** The bar the program needs, in mm. `limits` is part of the agreed interface and not needed here. */
 export function blankFor(design, limits) {
   return { diaMm: blankDia(design), lenMm: blankLen(design, BLANK.facingMm) };
-}
-
-// Sections with their start and end distance from the free end (mm).
-function geometry(sections) {
-  let s = 0;
-  return sections.map((sec) => {
-    const s0 = s;
-    s += sec.len;
-    return { ...sec, s0, s1: s };
-  });
-}
-
-// One-way arc through both ends: a quarter circle or less, or it would turn back on itself and G71
-// could not rough it. The longer of the two sides (length, radius step) decides where the centre is.
-function arcOf(sec) {
-  const ds = sec.len;
-  const dr = (sec.d2 - sec.d1) / 2;
-  if (sec.shape === 'line' || !(dr > EPS)) return null;
-  const convex = sec.shape === 'convex';
-  const R = (ds * ds + dr * dr) / (2 * Math.min(ds, dr));
-  let c;
-  if (convex) c = dr >= ds ? { s: sec.s0 + R, r: sec.d1 / 2 } : { s: sec.s1, r: sec.d2 / 2 - R };
-  else c = ds >= dr ? { s: sec.s0, r: sec.d1 / 2 + R } : { s: sec.s1 - R, r: sec.d2 / 2 };
-  return { convex, R, c };
-}
-
-/** Polyline of the outside, [{z, d}] in mm; z = distance from the free end, d = diameter. Arcs are sampled. */
-export function profilePoints(design) {
-  const pts = [];
-  for (const sec of geometry(design.sections)) {
-    const last = pts[pts.length - 1];
-    if (!last || last.z !== sec.s0 || last.d !== sec.d1) pts.push({ z: sec.s0, d: sec.d1 });
-    const arc = arcOf(sec);
-    if (arc) {
-      const { c, R } = arc;
-      const a1 = Math.atan2(sec.d1 / 2 - c.r, sec.s0 - c.s);
-      let sweep = Math.atan2(sec.d2 / 2 - c.r, sec.s1 - c.s) - a1;
-      if (sweep > Math.PI) sweep -= 2 * Math.PI;
-      if (sweep < -Math.PI) sweep += 2 * Math.PI;
-      const n = Math.max(2, Math.ceil(R * Math.abs(sweep) / 0.2));
-      for (let i = 1; i < n; i++) {
-        const a = a1 + sweep * i / n;
-        pts.push({ z: c.s + R * Math.cos(a), d: 2 * (c.r + R * Math.sin(a)) });
-      }
-    }
-    pts.push({ z: sec.s1, d: sec.d2 });
-  }
-  return pts;
 }
 
 /**
@@ -167,6 +133,25 @@ export function designProgram(design, { tools, cfg, faceZ }) {
   const first = 100;
   const last = label - 10;
 
+  const outside = profilePoints(design);
+  const inside = design.bore?.length ? profilePoints({ sections: design.bore }) : [];
+  const ctx = {
+    cfg, faceZ, tools: table, barDia: dia, length: T, x, z,
+    station: place,                                   // (tool, size, entry) -> station or null (table full)
+    radiusAt: (at) => (diaAt(outside, at) ?? 0) / 2,  // turned outside radius
+    boreAt: (at) => (diaAt(inside, at) ?? 0) / 2
+  };
+  let failed = false;
+  const run = (ops) => ops.flatMap((op) => {
+    const r = op.lines(design, ctx);
+    warnings.push(...r.warnings);
+    if (r.failed) failed = true;
+    return r.lines;
+  });
+  const before = run(BEFORE);
+  const after = run(AFTER);
+  if (failed) return { text: '', toolsToAdd, warnings };
+
   const cut = [];
   const aX = x(dia + 2);
   cut.push(
@@ -183,6 +168,7 @@ export function designProgram(design, { tools, cfg, faceZ }) {
     `G01 X-1.600 F${cfg.faceFeed}`,
     `G00 Z${n3(cfg.startZ)}`,
     `G00 X${x(dia + 4)}`,
+    ...before,
     toolWord(rough),
     `G00 X${aX} Z${n3(cfg.startZ)}`,
     `G96 S${cfg.roughCss} M03`,
@@ -194,7 +180,8 @@ export function designProgram(design, { tools, cfg, faceZ }) {
     `G96 S${cfg.finishCss} M03`,
     `G00 X${aX} Z${n3(cfg.startZ)}`,
     `G70 P${first} Q${last}`,
-    `G00 X${x(cfg.parkX)} Z${n3(cfg.parkZ)}`
+    `G00 X${x(cfg.parkX)} Z${n3(cfg.parkZ)}`,
+    ...after
   );
   if (design.partOff && dia > cfg.partOffMaxDiaMm) {
     warnings.push(`Part-off skipped: the bar is ${n3(dia)} mm across and the parting blade reaches ${cfg.partOffMaxDiaMm} mm. Cut it off by hand.`);

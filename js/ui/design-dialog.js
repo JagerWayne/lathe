@@ -7,6 +7,7 @@ import { lock } from '../sim/machine-control.js';
 import { getSettings, setSettings } from '../sim/executor.js';
 import { loadWrittenProgram } from './gcode-tab.js';
 import { checkDesign, profilePoints, designProgram } from '../modules/design-program.js';
+import { normalise } from '../modules/design-common.js';
 import { showPreview, closePreview, previewElement } from './tool-preview.js';
 import { ask } from './ask.js';
 
@@ -30,16 +31,9 @@ const clampD = (v) => Math.min(LIMITS.maxDiaMm, Math.max(MIN_D, snap(v)));
 const fmt = (v) => String(+v.toFixed(2));
 const read = (key) => { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } };
 
-/** A design from storage, or null if it is not one. Values out of range are left for checkDesign. */
-function readDesign(raw) {
-  if (!raw || typeof raw !== 'object' || !Array.isArray(raw.sections) || !raw.sections.length) return null;
-  const num = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0;
-  const sections = raw.sections.map((s) => (s && num(s.len) && num(s.d1) && num(s.d2) && SHAPES.includes(s.shape)
-    ? { len: s.len, d1: s.d1, d2: s.d2, shape: s.shape } : null));
-  if (sections.includes(null)) return null;
-  const materials = CONFIG.materials.materials.map((m) => m.id);
-  return { material: materials.includes(raw.material) ? raw.material : CONFIG.materials.defaultMaterial, partOff: raw.partOff === true, sections };
-}
+const readDesign = (raw) => normalise(raw, {
+  materials: CONFIG.materials.materials.map((m) => m.id), defaultMaterial: CONFIG.materials.defaultMaterial
+});
 
 const DEFAULT = {                                  // a two-step shaft: 10 mm, then 16 mm
   material: CONFIG.materials.defaultMaterial,

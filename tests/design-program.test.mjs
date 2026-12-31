@@ -42,7 +42,7 @@ test('checkDesign passes a valid part and names the rule that fails', () => {
   assert.equal(checkDesign(design([]), limits)[0].message, 'Draw at least one section.');
   const shrink = checkDesign(design([sec(10, 20, 20), sec(5, 12, 12)]), limits);
   assert.deepEqual(shrink.map((p) => p.section), [1]);
-  assert.match(shrink[0].message, /Necks and grooves come in the next stage/);
+  assert.match(shrink[0].message, /Use a groove for a neck/);
   assert.match(checkDesign(design([sec(10, 20, 12)]), limits)[0].message, /Necks and grooves/);
   assert.equal(checkDesign(design([sec(0, 20, 20)]), limits)[0].section, 0);
   assert.match(checkDesign(design([sec(10, 20, 20, 'wavy')]), limits)[0].message, /shape must be/);
