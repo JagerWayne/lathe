@@ -10,7 +10,11 @@ const list = (dir, ext) => readdirSync(new URL(dir, root), { recursive: true })
 
 const html = read('index.html');
 const listed = /var FILES = \[([\s\S]*?)\];/.exec(html)[1].match(/[^'\s,]+(?=')/g);
-const map = JSON.parse(/<script type="importmap">([\s\S]*?)<\/script>/.exec(html)[1]).imports;
+const map = JSON.parse(/var VENDOR = (\{.*?\});/.exec(html)[1]);
+
+test('the script URLs carry the release number', () => {
+  assert.equal(/var BUILD = '([^']+)';/.exec(html)[1], JSON.parse(read('config/version.json')).version);
+});
 
 test('loader lists every app file', () => {
   const real = [...list('js', '.js'), ...list('config', '.json'), ...list('css', '.css')];

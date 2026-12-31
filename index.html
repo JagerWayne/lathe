@@ -25,14 +25,6 @@
     #loader [hidden] { display: none; }
   </style>
 
-  <script type="importmap">
-  {
-    "imports": {
-      "three": "./vendor/three-0.188.0/build/three.module.js",
-      "three/addons/": "./vendor/three-0.188.0/examples/jsm/"
-    }
-  }
-  </script>
 </head>
 <body class="splash">
   <div id="loader">
@@ -78,6 +70,19 @@
       'vendor/three-0.188.0/examples/jsm/environments/RoomEnvironment.js',
       'vendor/three-0.188.0/examples/jsm/utils/BufferGeometryUtils.js'
   ];
+  // Every script URL carries the release number, so a browser cannot mix files cached from an
+  // earlier release with new ones (an iPhone did: "Importing binding name ... is not found").
+  // Raise BUILD with config/version.json; tests/loader.test.mjs checks they match.
+  var BUILD = '0.43';
+  var VENDOR = {"three": "./vendor/three-0.188.0/build/three.module.js", "three/addons/": "./vendor/three-0.188.0/examples/jsm/"};
+  var imports = {};
+  for (var name in VENDOR) imports[name] = VENDOR[name];
+  FILES.forEach(function (f) { if (f.indexOf('js/') === 0) imports['./' + f] = './' + f + '?v=' + BUILD; });
+  var map = document.createElement('script');
+  map.type = 'importmap';
+  map.textContent = JSON.stringify({ imports: imports });
+  document.head.appendChild(map);   // before the first module script
+
   var loader = document.getElementById('loader');
   var msg = document.getElementById('loader-msg');
   var retry = document.getElementById('loader-retry');
@@ -140,7 +145,7 @@
   function onError(e) {
     var t = e.target;
     if (t && (t.tagName === 'SCRIPT' || t.tagName === 'LINK')) {
-      diagnose((t.getAttribute('src') || t.getAttribute('href')));
+      diagnose(t.getAttribute('src') || t.getAttribute('href') || 'js/main.js');
     } else if (e.message && e.message.indexOf('ResizeObserver') < 0) {
       var text = e.message + (e.filename ? '\n' + e.filename + ':' + e.lineno : '');
       errors.push(text);
@@ -920,7 +925,10 @@
     </div>
   </div>
 
-  <script type="module" src="js/main.js"></script>
-  <script type="module" src="js/ui/gcode-tab.js"></script>
+  <!-- Imported, not src=: only imports go through the import map above -->
+  <script type="module">
+    import './js/main.js';
+    import './js/ui/gcode-tab.js';
+  </script>
 </body>
 </html>
