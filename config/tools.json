@@ -146,8 +146,8 @@
     "threadExt": {
       "name": "60° Thread (ext)",
       "unit": "mm",
-      "sizes": [1, 1.5, 2, 3, 4, 6],
-      "labels": ["60° 1 mm", "60° 1.5 mm", "60° 2 mm", "60° 3 mm", "60° 4 mm", "60° 6 mm"],
+      "sizes": [1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4, 6],
+      "labels": ["60° 1 mm", "60° 1.25 mm", "60° 1.5 mm", "60° 1.75 mm", "60° 2 mm", "60° 2.5 mm", "60° 3 mm", "60° 4 mm", "60° 6 mm"],
       "defaultSize": 4,
       "model": "threadExternal",
       "shape": "vee",
@@ -161,8 +161,8 @@
     "threadInt": {
       "name": "60° Thread (int)",
       "unit": "mm",
-      "sizes": [1, 1.5, 2, 3, 4, 6],
-      "labels": ["60° 1 mm", "60° 1.5 mm", "60° 2 mm", "60° 3 mm", "60° 4 mm", "60° 6 mm"],
+      "sizes": [1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4, 6],
+      "labels": ["60° 1 mm", "60° 1.25 mm", "60° 1.5 mm", "60° 1.75 mm", "60° 2 mm", "60° 2.5 mm", "60° 3 mm", "60° 4 mm", "60° 6 mm"],
       "defaultSize": 4,
       "model": "bar",
       "shape": "vee",

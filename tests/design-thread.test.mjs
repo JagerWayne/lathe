@@ -30,7 +30,7 @@ test('an inside thread on a bore with a groove at its run-out is accepted', () =
 
 test('rejects what the tool cannot cut', () => {
   const msg = (d) => check(d).map((p) => p.message).join(' | ');
-  assert.match(msg(design([sec(30, 24, 24)], [thread(0, 20, 2.5)])), /pitch 2\.5 mm has no cutter/);
+  assert.match(msg(design([sec(30, 24, 24)], [thread(0, 20, 5)])), /pitch 5 mm has no cutter/);
   assert.match(msg(design([sec(30, 20, 24)], [thread(0, 20, 2)])), /plain cylinder/);
   assert.match(msg(design([sec(60, 24, 24)], [thread(20, 20, 2)])), /clear room/);
   // A shoulder up right after the thread: the cutter runs into it
@@ -62,5 +62,29 @@ test('the program with threads compiles with no alarm on the app interpreter', (
     const b = blankFor(d, limits);
     const r = compile(p.text, { ...config, workOffsets: { G54: { x: 0, z: b.lenMm - config.facingAllowanceMm } }, start: { x: 150, z: 50 } });
     assert.deepEqual(r.alarms, []);
+  }
+});
+
+test('a chamfer or taper at the start of the thread is a lead-in, and a bigger bore is one inside', () => {
+  const lead = design([sec(2, 22, 24), sec(28, 24, 24)], [thread(0, 20, 2), groove(20, 3, 20.5)]);
+  assert.deepEqual(check(lead), []);
+  const bore = design([sec(40, 30, 30)], [thread(0, 20, 2, 'in'), groove(20, 3, 17, 'in')], [sec(2, 17, 14), sec(38, 14, 14)]);
+  assert.deepEqual(check(bore), []);
+  // A taper over the whole thread is not a lead-in
+  assert.match(check(design([sec(30, 20, 24)], [thread(0, 20, 2)])).map((p) => p.message).join(' '), /plain cylinder|lead-in/);
+});
+
+test('an inside thread needs a bore of 9 mm or more', () => {
+  const d = design([sec(40, 30, 30)], [thread(0, 20, 2, 'in'), groove(20, 3, 6, 'in')], [sec(40, 8, 8)]);
+  assert.match(check(d).map((p) => p.message).join(' '), /bore of 9 mm or more/);
+});
+
+test('the coarse metric pitches M8, M12 and M20 are cut at their lead, with a cutter of that size', () => {
+  for (const P of [1.25, 1.75, 2.5]) {
+    assert.ok(PITCHES.includes(P));
+    const d = design([sec(30, 24, 24)], [thread(0, 20, P), groove(20, 3, 20)]);
+    const p = designProgram(d, { tools: config.tools, cfg: config.designProgram, faceZ: config.facingAllowanceMm });
+    assert.equal(p.warnings.length, 0);
+    assert.match(p.text, new RegExp(`F${P}\\n|F${P}$`, 'm'));
   }
 });
