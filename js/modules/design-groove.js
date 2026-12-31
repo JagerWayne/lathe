@@ -34,7 +34,7 @@ export function check(design, limits) {
     }
     if (f.width < cfg.bladeMm - EPS) add(`${f.width} mm is narrower than the ${cfg.bladeMm} mm parting blade.`);
     if (f.at < -EPS || f.at + f.width > total + EPS) add('the groove is outside the part.');
-    if (!(f.dia > 0)) add('a floor of 0 mm would cut the part off. Give it a diameter.');
+    if (!(f.dia > 0) && f.at > EPS) add('a floor of 0 mm would cut the part off. Give it a diameter.');
     const maxD = maxDiaIn(pts, f.at, f.at + f.width);
     if (f.dia >= maxD - EPS) add('the floor is not below the part here, so there is nothing to cut.');
     else if ((maxD - f.dia) / 2 > cfg.reachMm + EPS) add(`it is deeper than the parting blade reaches (${cfg.reachMm} mm).`);
