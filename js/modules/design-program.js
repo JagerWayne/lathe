@@ -1,10 +1,12 @@
 // Stage 1 of the 3D part designer: a side profile to G-code for the app's own lathe. Pure: no DOM.
 // Sections run from the free end (z = 0) towards the chuck. The program uses the sample cycles:
-// G71 rough, G70 finish, G02/G03 arcs and the parting blade. Diameter may never shrink towards the chuck.
-// The format is in design-common.js. Bores, grooves, threads and milling are in their own modules,
-// each exporting check(design, limits), lines(design, ctx) and overrunMm(design).
+// G71 rough, G70 finish, G02/G03 arcs and the parting blade. G71/G70 cut the running maximum of the outside
+// (it never gets smaller towards the chuck); where the outside falls under that maximum (a neck, the far side
+// of a ball) the parting blade cuts it afterwards (design-groove.js dipLines). The format is in design-common.js.
+// Bores, grooves, threads and milling are in their own modules, each exporting check(design, limits),
+// lines(design, ctx) and overrunMm(design).
 import { pickStation, toolWord } from '../gcode/mill-program.js';
-import { SHAPES, lengthOf as total, geometry, arcOf, profilePoints, diaAt } from './design-common.js';
+import { SHAPES, lengthOf as total, geometry, profilePoints, diaAt, envelopeOf } from './design-common.js';
 import * as boreOp from './design-bore.js';
 import * as grooveOp from './design-groove.js';
 import * as threadOp from './design-thread.js';
@@ -32,7 +34,6 @@ export function checkDesign(design, limits) {
   if (!sections.length) return [{ section: null, message: 'Draw at least one section.' }];
   const out = [];
   const sectionMax = limits.maxDiaMm - BLANK.allowMm;   // the bar is a little over the largest section
-  let prev = null;
   sections.forEach((s, i) => {
     const n = i + 1;
     const add = (message) => out.push({ section: i, message: `Section ${n}: ${message}` });
@@ -40,11 +41,7 @@ export function checkDesign(design, limits) {
     if (!(s.d1 >= 0 && s.d2 >= 0)) add('diameter cannot be negative.');
     else if (s.d1 > sectionMax || s.d2 > sectionMax) add(`diameter is more than ${sectionMax} mm.`);
     else if (!(Math.max(s.d1, s.d2) > 0)) add('give it a diameter.');
-    else if (s.d2 < s.d1 - EPS || (prev !== null && s.d1 < prev - EPS)) {
-      add('the diameter gets smaller towards the chuck. Use a groove for a neck.');
-    }
     if (!SHAPES.includes(s.shape)) add('shape must be line, convex or concave.');
-    prev = s.d2;
   });
   const whole = (message) => out.push({ section: null, message });
   const len = total(sections);
@@ -53,6 +50,18 @@ export function checkDesign(design, limits) {
     whole(`the bar would be ${blankDia({ sections }).toFixed(1)} mm across; the largest bar is ${limits.maxDiaMm} mm.`);
   }
   if (blankLen(design, BLANK.facingMm, limits) > BLANK.maxLenMm) whole(`the bar would be longer than ${BLANK.maxLenMm} mm.`);
+  const groove = limits.groove;
+  if (!out.length && groove) {
+    // Dips under the running maximum: the parting blade must fit them and reach their floor
+    const narrow = Math.min(...groove.bladesMm);
+    for (const d of envelopeOf(sections).dips) {
+      const width = d.b - d.a;
+      const depth = (d.top - d.low) / 2;
+      const add = (message) => out.push({ section: d.section, message: `Section ${d.section + 1}: ${message}` });
+      if (width < narrow - EPS) add(`the diameter drops over ${width.toFixed(1)} mm, narrower than the ${narrow} mm parting blade.`);
+      else if (depth > groove.reachMm + EPS) add(`the diameter drops ${depth.toFixed(1)} mm, deeper than the parting blade reaches (${groove.reachMm} mm).`);
+    }
+  }
   if (!out.length) for (const op of OPS) out.push(...op.check(design, limits));
   return out;
 }
@@ -123,12 +132,15 @@ export function designProgram(design, { tools, cfg, faceZ, live }) {
   };
   put(`G00 X${x(secs[0].d1)}`);
   put(`G01 Z${z(0)} F${cfg.finishFeed}`);
-  secs.forEach((sec, i) => {
-    if (i && Math.abs(sec.d1 - secs[i - 1].d2) > EPS) put(`G01 X${x(sec.d1)}`);
-    const arc = arcOf(sec);
-    if (!arc) put(`G01 X${x(sec.d2)} Z${z(sec.s1)}`);
-    else put(`${arc.convex ? 'G03' : 'G02'} X${x(sec.d2)} Z${z(sec.s1)} R${n3(arc.R)}`);
-  });
+  // The running maximum (envelopeOf): a flat where the outside dips, the arc split where it rises through the maximum
+  const env = envelopeOf(design.sections);
+  let at = secs[0].d1;
+  for (const p of env.pieces) {
+    if (Math.abs(p.d0 - at) > EPS) put(`G01 X${x(p.d0)}`);
+    if (!p.arc) put(`G01 X${x(p.d1)} Z${z(p.s1)}`);
+    else put(`${p.arc.convex ? 'G03' : 'G02'} X${x(p.d1)} Z${z(p.s1)} R${n3(p.arc.R)}`);
+    at = p.d1;
+  }
   put(`G01 X${x(dia + 2)} Z${z(T)}`);
   const first = 100;
   const last = label - 10;
@@ -150,6 +162,9 @@ export function designProgram(design, { tools, cfg, faceZ, live }) {
   });
   const before = run(BEFORE);
   const after = run(AFTER);
+  const dipped = grooveOp.dipLines(env.dips, design, ctx);   // dips under the running maximum, after the finish
+  warnings.push(...dipped.warnings);
+  if (dipped.failed) failed = true;
   if (failed) return { text: '', toolsToAdd, warnings };
 
   const cut = [];
@@ -181,6 +196,7 @@ export function designProgram(design, { tools, cfg, faceZ, live }) {
     `G00 X${aX} Z${n3(cfg.startZ)}`,
     `G70 P${first} Q${last}`,
     `G00 X${x(cfg.parkX)} Z${n3(cfg.parkZ)}`,
+    ...dipped.lines,
     ...after
   );
   if (design.partOff && dia > cfg.partOffMaxDiaMm) {

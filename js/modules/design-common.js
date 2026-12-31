@@ -2,7 +2,7 @@
 //
 // design = {
 //   material, partOff,
-//   sections: [{ len, d1, d2, shape }]  outside, from the free end (z = 0) towards the chuck; never gets smaller
+//   sections: [{ len, d1, d2, shape }]  outside, from the free end (z = 0) towards the chuck; may get smaller (balls, necks)
 //   bore:     [{ len, d1, d2, shape }]  inside, from the free end inwards; never gets bigger
 //   features: [
 //     { type: 'groove', side: 'out'|'in', at, width, dia }       necks too; dia = bottom diameter
@@ -85,6 +85,73 @@ export function arcOf(sec) {
   return { convex, R, c };
 }
 
+// An arc's start angle and sweep (radians) about its centre, from the section's ends.
+function arcAngles(sec, arc) {
+  const { c } = arc;
+  const a1 = Math.atan2(sec.d1 / 2 - c.r, sec.s0 - c.s);
+  let sweep = Math.atan2(sec.d2 / 2 - c.r, sec.s1 - c.s) - a1;
+  if (sweep > Math.PI) sweep -= 2 * Math.PI;
+  if (sweep < -Math.PI) sweep += 2 * Math.PI;
+  return { a1, sweep };
+}
+const arcPoint = (arc, a) => ({ z: arc.c.s + arc.R * Math.cos(a), d: 2 * (arc.c.r + arc.R * Math.sin(a)) });
+
+/**
+ * What the roughing and finishing cycles cut: the running maximum of the outside, so it never gets smaller
+ * towards the chuck. pieces: [{ s0, d0, s1, d1, arc }] in order; arc is arcOf's answer (null for a line) and a
+ * split arc keeps its centre; a flat piece has d0 = d1. dips: where the outside sits under that maximum, which
+ * the parting blade cuts: [{ a, b, top, low, section }] (distances from the free end, diameters; section = the
+ * index where it starts; low = the smallest diameter in it).
+ */
+export function envelopeOf(sections) {
+  const pieces = [];
+  const dips = [];
+  let top = 0;
+  const flat = (s0, s1, d) => pieces.push({ s0, d0: d, s1, d1: d, arc: null });
+  const addDip = (a, b, low, section) => {
+    const last = dips[dips.length - 1];
+    if (last && Math.abs(last.b - a) < EPS && Math.abs(last.top - top) < EPS) {
+      last.b = b;
+      last.low = Math.min(last.low, low);
+    } else dips.push({ a, b, top, low, section });
+  };
+  geometry(sections).forEach((sec, i) => {
+    const arc = arcOf(sec);
+    if (sec.d2 < sec.d1 - EPS) {                       // falling: the maximum holds, the outside dips under it
+      top = Math.max(top, sec.d1);
+      flat(sec.s0, sec.s1, top);
+      addDip(sec.s0, sec.s1, sec.d2, i);
+    } else if (sec.d1 >= top - EPS) {                  // starts at or above the maximum: cut as drawn
+      pieces.push({ s0: sec.s0, d0: sec.d1, s1: sec.s1, d1: sec.d2, arc });
+      top = Math.max(top, sec.d2);
+    } else if (sec.d2 <= top + EPS) {                  // rising, still under the maximum all the way
+      flat(sec.s0, sec.s1, top);
+      addDip(sec.s0, sec.s1, sec.d1, i);
+    } else {                                           // rising through the maximum: split where it crosses
+      const x = crossing(sec, arc, top);
+      flat(sec.s0, x.s, top);
+      addDip(sec.s0, x.s, sec.d1, i);
+      pieces.push({ s0: x.s, d0: top, s1: sec.s1, d1: sec.d2, arc });
+      top = sec.d2;
+    }
+  });
+  return { pieces, dips: dips.filter((d) => (d.top - d.low) > EPS) };
+}
+
+// Where a rising section's outside reaches diameter d. Bisects along the arc's sweep (the diameter is monotone on it).
+function crossing(sec, arc, d) {
+  if (!arc) return { s: sec.s0 + (d - sec.d1) / (sec.d2 - sec.d1) * sec.len };
+  const { a1, sweep } = arcAngles(sec, arc);
+  const sign = (t) => Math.sign(arcPoint(arc, a1 + sweep * t).d - d);
+  const start = sign(0);
+  let lo = 0, hi = 1;
+  for (let k = 0; k < 60; k++) {
+    const mid = (lo + hi) / 2;
+    if (sign(mid) === start) lo = mid; else hi = mid;
+  }
+  return { s: arcPoint(arc, a1 + sweep * (lo + hi) / 2).z };
+}
+
 /** Polyline of the outside, [{z, d}] in mm; z = distance from the free end, d = diameter. Arcs are sampled. */
 export function profilePoints(design) {
   const pts = [];
@@ -93,16 +160,9 @@ export function profilePoints(design) {
     if (!last || last.z !== sec.s0 || last.d !== sec.d1) pts.push({ z: sec.s0, d: sec.d1 });
     const arc = arcOf(sec);
     if (arc) {
-      const { c, R } = arc;
-      const a1 = Math.atan2(sec.d1 / 2 - c.r, sec.s0 - c.s);
-      let sweep = Math.atan2(sec.d2 / 2 - c.r, sec.s1 - c.s) - a1;
-      if (sweep > Math.PI) sweep -= 2 * Math.PI;
-      if (sweep < -Math.PI) sweep += 2 * Math.PI;
-      const n = Math.max(2, Math.ceil(R * Math.abs(sweep) / 0.2));
-      for (let i = 1; i < n; i++) {
-        const a = a1 + sweep * i / n;
-        pts.push({ z: c.s + R * Math.cos(a), d: 2 * (c.r + R * Math.sin(a)) });
-      }
+      const { a1, sweep } = arcAngles(sec, arc);
+      const n = Math.max(2, Math.ceil(arc.R * Math.abs(sweep) / 0.2));
+      for (let i = 1; i < n; i++) pts.push(arcPoint(arc, a1 + sweep * i / n));
     }
     pts.push({ z: sec.s1, d: sec.d2 });
   }

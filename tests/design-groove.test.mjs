@@ -17,7 +17,7 @@ const messages = (d, lim = limits) => checkDesign(d, lim).map((p) => p.message);
 function compileDesign(d) {
   const p = designProgram(d, { tools: config.tools, cfg, faceZ: config.facingAllowanceMm });
   const b = blankFor(d, limits);
-  const r = compile(p.text, { ...config, workOffsets: { G54: { x: 0, z: b.lenMm - config.facingAllowanceMm } }, start: { x: 150, z: 50 } });
+  const r = compile(p.text, { ...config, tools: { ...config.tools, ...p.toolsToAdd }, workOffsets: { G54: { x: 0, z: b.lenMm - config.facingAllowanceMm } }, start: { x: 150, z: 50 } });
   return { p, r };
 }
 
@@ -29,8 +29,9 @@ test('a groove as wide as the blade and wider passes the checks', () => {
   assert.deepEqual(messages(design(shaft, [groove(0, 3, 0)])), []);   // a groove from the free end, to the axis
 });
 
-test('grooves narrower than the blade, outside the part, or with nothing to cut are refused', () => {
-  assert.match(messages(design(shaft, [groove(5, 2.5, 20)]))[0], /narrower than the 3 mm parting blade/);
+test('grooves narrower than the smallest parting blade, outside the part, or with nothing to cut are refused', () => {
+  assert.deepEqual(messages(design(shaft, [groove(5, 1, 20)])), []);   // a 1 mm groove takes the 1 mm blade
+  assert.match(messages(design(shaft, [groove(5, 0.5, 20)]))[0], /0\.5 mm is narrower than the 1 mm parting blade/);
   assert.match(messages(design(shaft, [groove(-1, 3, 20)]))[0], /outside the part/);
   assert.match(messages(design(shaft, [groove(38, 3, 20)]))[0], /outside the part/);
   assert.match(messages(design(shaft, [groove(5, 3, 30)]))[0], /nothing to cut/);
