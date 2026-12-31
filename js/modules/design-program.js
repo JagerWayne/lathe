@@ -193,7 +193,7 @@ export function designProgram(design, { tools, cfg, faceZ, live }) {
       toolWord(part),
       `G97 S${cfg.partOffRpm} M03`,
       'M08',
-      `G00 X${x(dia + 4)} Z${z(T + BLANK.bladeMm / 2)}`,
+      `G00 X${x(dia + 4)} Z${z(T + BLANK.bladeMm)}`,
       `G01 X-1.000 F${cfg.partOffFeed}`,
       `G00 X${x(dia + 4)}`,
       `G00 X${x(cfg.parkX)} Z${n3(cfg.parkZ)}`
