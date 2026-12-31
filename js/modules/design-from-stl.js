@@ -1,0 +1,224 @@
+// STL to part designer: a mesh becomes the design format of design-common.js (mm). Pure: no DOM.
+// Slices come from stlToProject (js/modules/stl-import.js), the same way the STL import reads them.
+// Outside: a running maximum from the free end (grooves are the dips below it), fitted by a few
+// line / arc sections. Bore: the free-end bore, fitted by lines. Regular flats: the milled slices.
+import { parseStl, stlToProject } from './stl-import.js';
+import { profilePoints, shapeAt } from './design-common.js';
+
+const MAX_SECTIONS = 20;
+const FIT_TOL = 0.1;            // mm of diameter a section may be off by
+const DIP_TOL = 0.1;            // mm: a dip this far below the running maximum is a groove
+const BORE_MIN = 0.1;           // mm of diameter: less than this is no bore
+const FLAT_TOL = 0.1;           // mm of radius a flats model may miss by
+const FLAT_SIDES = [2, 3, 4, 5, 6, 8];
+const ANGLES = 360;             // table angles per slice (within stl-import's 90..2880)
+const RADIUS_STEP_MM = 0.002;   // stl-import's table unit (2e-4 cm), in mm
+const AXIS_TOL = 0.02;          // config/ui.json stlImport.axisTol
+const AXES = ['x', 'y', 'z'];
+
+const fail = (msg) => { throw new Error(msg); };
+const round1 = (x) => Math.round(x * 10) / 10;
+const round2 = (x) => Math.round(x * 100) / 100;
+
+// The spindle axis, as js/ui/stl-import-dialog.js guesses it
+function guessAxis(size) {
+  const same = (a, b) => Math.abs(a - b) <= AXIS_TOL * Math.max(a, b);
+  const [x, y, z] = AXES.map((a) => size[a]);
+  if (same(x, y) && !same(x, z)) return 'z';
+  if (same(x, z) && !same(x, y)) return 'y';
+  if (same(y, z) && !same(x, y)) return 'x';
+  return AXES.reduce((best, a) => (size[a] > size[best] ? a : best), 'x');
+}
+
+// Worst diameter error of a one-section profile from z0 to z1 (samples a..b) against ys
+function segError(zs, ys, a, b, shape, tol) {
+  const P = profilePoints({ sections: [{ len: zs[b] - zs[a], d1: ys[a], d2: ys[b], shape }] });
+  let worst = 0;
+  let j = 0;
+  for (let k = a; k <= b; k++) {
+    const t = zs[k] - zs[a];
+    while (j < P.length - 2 && P[j + 1].z < t) j++;
+    const p = P[j];
+    const q = P[j + 1];
+    const d = q.z > p.z ? p.d + (q.d - p.d) * (t - p.z) / (q.z - p.z) : q.d;
+    worst = Math.max(worst, Math.abs(d - ys[k]));
+    if (worst > tol) return worst;
+  }
+  return worst;
+}
+
+// Greedy: each section runs to the furthest end where one shape (first that fits, in the order given)
+// keeps within tol. An arc fits only at its own ends, so the scan does not stop at the first miss.
+function fitSegments(zs, ys, tol, shapes) {
+  const out = [];
+  let a = 0;
+  while (a < zs.length - 1) {
+    let best = null;
+    for (let b = a + 1; b < zs.length; b++) {
+      const shape = shapes.find((s) => segError(zs, ys, a, b, s, tol) <= tol);
+      if (shape) best = { a, b, shape };
+    }
+    out.push(best);
+    a = best.b;
+  }
+  return out;
+}
+
+// Section list from the fitted runs. Boundaries are rounded to 0.1 mm; a repeated position keeps its last value.
+function sectionsOf(zs, ys, segs) {
+  const bp = [];
+  for (const s of [...segs, { a: zs.length - 1, shape: null }]) {
+    const p = { z: round1(zs[s.a]), d: round1(ys[s.a]), shape: s.shape };
+    if (bp.length && bp[bp.length - 1].z === p.z) bp[bp.length - 1] = p;
+    else bp.push(p);
+  }
+  const out = [];
+  for (let i = 0; i + 1 < bp.length; i++) {
+    out.push({ len: round1(bp[i + 1].z - bp[i].z), d1: bp[i].d, d2: bp[i + 1].d, shape: bp[i].shape });
+  }
+  return out;
+}
+
+// Flats on one milled slice: the fitted sides (design model: flats at angle 0) or null
+function fitFlats(milled) {
+  const r = new Float64Array(ANGLES);
+  for (let a = 0; a < ANGLES; a++) {
+    let m = 0;
+    for (let q = 0; q < milled.slots; q++) m = Math.max(m, milled.v[(q * ANGLES + a) * 2 + 1]);
+    r[a] = m * RADIUS_STEP_MM;
+  }
+  const R0 = Math.max(...r);
+  const across = 2 * Math.min(...r);
+  if (!(R0 - across / 2 > FLAT_TOL)) return null;
+  let best = null;
+  for (const N of FLAT_SIDES) {
+    let err = 0;
+    for (let a = 0; a < ANGLES; a++) {
+      const th = (a * 2 * Math.PI) / ANGLES;
+      let pred = R0;
+      for (let k = 0; k < N; k++) {
+        const c = Math.cos(th - (2 * Math.PI * k) / N);
+        if (c > 0) pred = Math.min(pred, across / (2 * c));
+      }
+      err = Math.max(err, Math.abs(pred - r[a]));
+    }
+    if (!best || err < best.err) best = { sides: N, err };
+  }
+  return best.err <= FLAT_TOL ? { sides: best.sides, across: round1(across) } : null;
+}
+
+/**
+ * A mesh file as a design. limits: { maxDiaMm, maxLenMm }.
+ * Returns { design, warnings }. Throws Error with a plain message when the file cannot be read or does not fit.
+ */
+export function designFromStl(arrayBuffer, limits) {
+  const { maxDiaMm, maxLenMm } = limits ?? {};
+  if (!(maxDiaMm > 0 && maxLenMm > 0)) fail('The lathe limits are missing.');
+  const parsed = parseStl(arrayBuffer);
+  const { project, warnings } = stlToProject(parsed, { axis: guessAxis(parsed.size), flip: false, scale: 1 },
+    { minDia: 0, maxDia: maxDiaMm / 10, minLen: 0, maxLen: maxLenMm / 10, angles: ANGLES });
+  const SEG = project.outer.length - 1;
+  const L = project.length * 10;
+  const h = L / SEG;
+  // The free end is the smaller end: the chuck end is the larger one
+  const endMax = (arr, from, to) => Math.max(...arr.subarray(from, to));
+  const reversed = endMax(project.outer, 0, 10) > endMax(project.outer, SEG - 9, SEG + 1);
+  const at = (k) => (reversed ? SEG - k : k);
+  const z = (k) => k * h;
+  const D = [];
+  const I = [];
+  const milled = [];
+  for (let k = 0; k <= SEG; k++) {
+    D.push(2 * project.outer[at(k)] * 10);
+    I.push(2 * project.inner[at(k)] * 10);
+    milled.push(project.milled[at(k)]);
+  }
+
+  const features = [];
+  // Milled slices: regular flats become a feature; any other milled slice is kept at its largest radius
+  let unknownMilled = 0;
+  let run = null;
+  const closeRun = () => {
+    if (run) features.push({ type: 'flats', at: round1(z(run.k0)), len: round1(Math.max(z(run.k1) - z(run.k0), h)), sides: run.sides, across: run.across });
+    run = null;
+  };
+  for (let k = 0; k <= SEG; k++) {
+    const fit = milled[k] ? fitFlats(milled[k]) : null;
+    if (milled[k] && !fit) unknownMilled++;
+    if (fit && run && run.sides === fit.sides && Math.abs(run.across - fit.across) <= FLAT_TOL) run.k1 = k;
+    else {
+      closeRun();
+      if (fit) run = { k0: k, k1: k, sides: fit.sides, across: fit.across };
+    }
+  }
+  closeRun();
+
+  // Outside: the running maximum from the free end; dips below it are grooves
+  const M = [];
+  for (let k = 0, m = 0; k <= SEG; k++) {
+    m = Math.max(m, D[k]);
+    M.push(m);
+  }
+  for (let k = 0; k <= SEG;) {
+    if (M[k] - D[k] <= DIP_TOL) { k++; continue; }
+    let j = k;
+    let low = D[k];
+    while (j < SEG && M[j + 1] - D[j + 1] > DIP_TOL) low = Math.min(low, D[++j]);
+    const end = j < SEG ? z(j + 1) : L;
+    features.push({ type: 'groove', side: 'out', at: round1(z(k)), width: round1(Math.max(end - z(k), 0.1)), dia: round1(low) });
+    k = j + 1;
+  }
+  const zs = Array.from({ length: SEG + 1 }, (_, k) => z(k));
+  let tol = FIT_TOL;
+  let segs;
+  for (;;) {
+    segs = fitSegments(zs, M, tol, ['line', 'convex', 'concave']);
+    if (segs.length <= MAX_SECTIONS || tol > 20) break;
+    tol *= 1.5;
+  }
+  const sections = sectionsOf(zs, M, segs);
+  if (segs.length > MAX_SECTIONS) warnings.push(`The outside needs ${segs.length} sections; the limit is ${MAX_SECTIONS}.`);
+
+  // Bore: only one open at the free end, with its end inside the part. Its diameter never grows inwards.
+  const bore = [];
+  const open = I.map((d) => d > BORE_MIN);
+  if (open.some(Boolean)) {
+    if (open[0] && open[SEG]) warnings.push('A bore open at both ends is not recognised: the part is made solid there.');
+    else if (!open[0] && open[SEG]) warnings.push('A bore from the chuck end is not recognised: the part is made solid there.');
+    else if (!open[0]) warnings.push('A hollow inside the part (not open at either end) is not recognised: the part is made solid there.');
+    else {
+      const kEnd = open.indexOf(false);
+      if (open.indexOf(true, kEnd) >= 0) warnings.push('More than one bore: only the one at the free end is kept.');
+      const bz = [];
+      const bd = [];
+      for (let k = 0, m = Infinity; k < kEnd; k++) {
+        m = Math.min(m, I[k]);
+        bz.push(z(k));
+        bd.push(m);
+      }
+      bz.push(z(kEnd));
+      bd.push(bd[bd.length - 1]);
+      const bsegs = fitSegments(bz, bd, tol, ['line']);
+      bore.push(...sectionsOf(bz, bd, bsegs));
+    }
+  }
+  if (project.gapHi0 || project.gapHi1 || project.gapHi2) {
+    warnings.push('Layers inside the wall (a part within a part, or gaps in the wall) are not recognised: they are made solid.');
+  }
+  if (unknownMilled) {
+    warnings.push(`${unknownMilled} slices have cuts that are not round or regular flats (threads, slots, holes or teeth). They are kept at their largest radius, so these cuts are not made.`);
+  }
+
+  const design = { partOff: false, sections, bore, features };
+  // Largest deviation on the round slices (milled ones are covered by the flats model)
+  const cache = {};
+  let worst = 0;
+  for (let k = 0; k <= SEG; k++) {
+    if (milled[k]) continue;
+    const s = shapeAt(design, Math.min(z(k), L), 0, cache);   // z(k) can round a hair past the end
+    worst = Math.max(worst, Math.abs(2 * s.outer - D[k]));
+    if (bore.length) worst = Math.max(worst, Math.abs(2 * s.inner - I[k]));
+  }
+  warnings.push(`Largest deviation from the part: ${round2(worst)} mm (diameter).`);
+  return { design, warnings };
+}
