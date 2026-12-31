@@ -133,3 +133,14 @@ test('tools: rough the larger nose, finish the smaller, add what the table lacks
   assert.equal(none.text, '');
   assert.match(none.warnings[0], /tool table is full/);
 });
+
+test('arcs stay one-way whichever side is longer', () => {
+  for (const shape of ['convex', 'concave']) {
+    for (const [len, d2] of [[20, 16], [3, 26], [10, 26]]) {
+      const pts = profilePoints({ sections: [{ len, d1: 6, d2, shape }] });
+      pts.slice(1).forEach((p, i) => {
+        assert.ok(p.z >= pts[i].z - 1e-6 && p.d >= pts[i].d - 1e-6, `${shape} ${len}/${d2} turns back`);
+      });
+    }
+  }
+});

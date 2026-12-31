@@ -26,6 +26,7 @@ export function checkDesign(design, limits) {
     if (!(s.len > 0)) add('length must be above zero.');
     if (!(s.d1 >= 0 && s.d2 >= 0)) add('diameter cannot be negative.');
     else if (s.d1 > sectionMax || s.d2 > sectionMax) add(`diameter is more than ${sectionMax} mm.`);
+    else if (!(Math.max(s.d1, s.d2) > 0)) add('give it a diameter.');
     else if (s.d2 < s.d1 - EPS || (prev !== null && s.d1 < prev - EPS)) {
       add('the diameter gets smaller towards the chuck. Necks and grooves come in the next stage.');
     }
@@ -57,18 +58,18 @@ function geometry(sections) {
   });
 }
 
-// One-way arc through both ends. Convex: centre on the axis side, tangent to the radius at the start.
-// Concave: centre outside the bar, tangent to the length at the start. Null for a line.
+// One-way arc through both ends: a quarter circle or less, or it would turn back on itself and G71
+// could not rough it. The longer of the two sides (length, radius step) decides where the centre is.
 function arcOf(sec) {
   const ds = sec.len;
   const dr = (sec.d2 - sec.d1) / 2;
   if (sec.shape === 'line' || !(dr > EPS)) return null;
-  if (sec.shape === 'convex') {
-    const R = (ds * ds + dr * dr) / (2 * ds);
-    return { convex: true, R, c: { s: sec.s0 + R, r: sec.d1 / 2 } };
-  }
-  const R = (ds * ds + dr * dr) / (2 * dr);
-  return { convex: false, R, c: { s: sec.s0, r: sec.d1 / 2 + R } };
+  const convex = sec.shape === 'convex';
+  const R = (ds * ds + dr * dr) / (2 * Math.min(ds, dr));
+  let c;
+  if (convex) c = dr >= ds ? { s: sec.s0 + R, r: sec.d1 / 2 } : { s: sec.s1, r: sec.d2 / 2 - R };
+  else c = ds >= dr ? { s: sec.s0, r: sec.d1 / 2 + R } : { s: sec.s1 - R, r: sec.d2 / 2 };
+  return { convex, R, c };
 }
 
 /** Polyline of the outside, [{z, d}] in mm; z = distance from the free end, d = diameter. Arcs are sampled. */

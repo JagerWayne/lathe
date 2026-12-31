@@ -18,7 +18,7 @@ const SVG = 'http://www.w3.org/2000/svg';
 const PAD = 26;                                   // px round the profile: room for the corner handles
 const HIT = 30;                                   // px: a touch this close to a corner picks it
 const MIN_LEN = 0.5;                              // mm
-const MIN_D = 1;                                  // mm
+const MIN_D = 0;                                  // mm; 0 = a pointed or rounded nose
 const LIMITS = { maxDiaMm: CONFIG.gcode.designProgram.maxBarDiaMm, maxLenMm: CONFIG.machine.stock.length.max * 10 };
 const SHAPES = Object.keys(t.shapes);
 const DRAFT = 'lathe-design-draft';               // kept while the page is open and after a reload
@@ -360,7 +360,7 @@ $('design-write').addEventListener('click', () => {
   } catch (err) {
     return setStatus(err.message || t.failed);
   }
-  if (!out.text) { notify((out.warnings ?? []).join(' ')); return; }   // no free tool station
+  if (!out.text) return setStatus((out.warnings ?? []).join(' '));   // no free tool station
   const added = Object.keys(out.toolsToAdd ?? {});
   if (added.length) setSettings({ tools: out.toolsToAdd });
   dialog.close();
