@@ -21,7 +21,7 @@ const cm = (mm) => mm / 10;        // the scene is in cm, as the other tools
 const CSS = `
 .dv-canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;outline:none;
 -webkit-tap-highlight-color:transparent;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
-.dv-ui{position:absolute;inset:0;pointer-events:none;font:600 14px/1.2 system-ui,sans-serif}
+.dv-ui{position:absolute;inset:0;overflow:hidden;pointer-events:none;font:600 14px/1.2 system-ui,sans-serif}
 .dv-ui [hidden]{display:none!important}
 .dv-tools{position:absolute;top:8px;left:8px;display:flex;gap:6px;pointer-events:none}
 .dv-ui button{pointer-events:auto;min-height:44px;min-width:44px;margin:0;font:inherit;color:#f4f6fa;
@@ -363,6 +363,7 @@ export function createView(container, { onSelect = () => {}, onInsert = () => {}
   function draw() {
     const w = container.clientWidth;
     const h = container.clientHeight;
+    tools.hidden = h < 200;   // a short view (Edit sheet open) is all part
     if (w < 2 || h < 2) return;
     if (w !== size.w || h !== size.h) {
       size = { w, h };
