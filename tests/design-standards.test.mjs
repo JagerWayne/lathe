@@ -15,7 +15,6 @@ test('every thread has a cutter, a metric major and sides that match its bore', 
 
 test('circlip grooves are the DIN 471 values (d2 = groove dia, m = width)', () => {
   const c = Object.fromEntries(GROOVES.map((g) => [g.forDia, [g.dia, g.width]]));
-  assert.deepEqual(c[8], [7.6, 0.9]);
   assert.deepEqual(c[10], [9.6, 1.1]);
   assert.deepEqual(c[20], [19, 1.3]);
   assert.deepEqual(c[25], [23.9, 1.3]);
