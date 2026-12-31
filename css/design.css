@@ -1,4 +1,6 @@
-/* Part designer dialog (js/ui/design-dialog.js). Full screen on a phone, a centred panel on a larger screen. */
+/* Part designer screen (js/ui/design-dialog.js). Full screen on a phone, a centred panel on a larger screen.
+   Layout top to bottom: header, status line, the view (3D or side), the chip strip, problems, the bottom panel.
+   Every tap target is at least 44px. */
 .design-dialog {
   box-sizing: border-box;
   width: 100vw;
@@ -12,44 +14,64 @@
   background: var(--surface-elev);
   color: var(--text);
   display: none;
+  flex-direction: column;
+  overflow: hidden;
 }
-.design-dialog[open] { display: flex; flex-direction: column; }
+.design-dialog[open] { display: flex; }
 .design-dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
 @media (min-width: 820px) {
   .design-dialog { width: min(720px, 100vw); height: min(900px, 94dvh); max-height: 94dvh; margin: auto; border: 1px solid var(--border); border-radius: 16px; }
 }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .design-head {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: calc(8px + var(--safe-top, 0px)) 8px 8px;
+  border-bottom: 1px solid var(--border);
+}
+.design-head .btn { min-height: 44px; padding: 0 10px; flex: 0 0 auto; }
+#design-write { flex: 1 1 auto; min-width: 0; }
+#design-write:disabled { opacity: 0.5; }
+.design-status {
   flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: calc(10px + var(--safe-top, 0px)) 12px 10px;
-  border-bottom: 1px solid var(--border);
+  min-height: 36px;
+  margin: 0;
+  padding: 4px 10px;
+  font-size: 14px;
+  color: var(--text-dim);
 }
-.design-head h2 { margin: 0; font-size: 17px; }
-.design-body {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 10px 12px calc(16px + var(--safe-bottom, 0px));
-  box-sizing: border-box;
-}
-.design-hint { margin: 0 0 8px; font-size: 13px; line-height: 1.3; color: var(--text-dim); }
-.design-h { margin: 14px 0 6px; font-size: 14px; }
-/* The 3D view reuses the picker's preview; its step buttons are for the picker only */
-.design-preview .tp-preview { padding: 0; }
-.design-preview .tp-step { display: none; }
-.design-preview .tp-stage { height: clamp(130px, 24dvh, 220px); }
-.design-editor {
-  height: clamp(170px, 30dvh, 260px);
-  margin-top: 8px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: #0d1016;
-  overflow: hidden;
-}
+.design-status.err { color: #ffd166; }
+.design-status #design-status-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.design-status .btn { min-height: 44px; flex: 0 0 auto; }
+/* The view takes the room the other parts leave; the 3D view or the side profile, never both */
+.design-view { position: relative; flex: 1 1 0; min-height: 150px; }
+.design-3d, .design-editor { position: absolute; inset: 0; }
+.design-3d[hidden], .design-editor[hidden] { display: none; }
+.design-editor { background: #0d1016; overflow: hidden; }
 .design-editor svg { display: block; width: 100%; height: 100%; touch-action: none; user-select: none; }
+.design-viewbar {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  right: 8px;
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  pointer-events: none;
+}
+.design-viewbar .btn { pointer-events: auto; min-height: 44px; }
+.design-seg { display: flex; border-radius: 12px; overflow: hidden; box-shadow: 0 0 0 1px var(--border); }
+.design-seg .btn { border-radius: 0; min-width: 64px; background: #0d1016cc; }
+.design-seg .btn[aria-pressed="true"] { background: #ffd166; color: #1b212c; }
+#design-reset-view[hidden] { display: none; }
+#design-reset-view { background: #0d1016cc; }
+.dz-sel { fill: #ffd16622; stroke: #ffd166; stroke-width: 1.5; stroke-dasharray: 4 3; }
 .dz-axis { stroke: #6b7280; stroke-width: 1; stroke-dasharray: 6 4; }
 .dz-body { fill: #c9a46a44; stroke: #e5e7eb; stroke-width: 2; stroke-linejoin: round; }
 .dz-len { fill: #9ca3af; font: 600 12px system-ui, sans-serif; text-anchor: middle; }
@@ -58,32 +80,116 @@
 .dz-cut { fill: #0d1016; }                       /* a groove or the bore: empty space */
 .dz-edge { fill: none; stroke: #e5e7eb; stroke-width: 1.5; }
 .dz-feat { stroke: #9ca3af; stroke-width: 1.5; stroke-dasharray: 4 3; }
-.design-messages p { margin: 8px 0 0; padding: 8px 10px; border-radius: 10px; background: #3b2a0c; color: #ffd166; font-size: 13px; line-height: 1.3; }
-.design-messages:empty { display: none; }
-.dz-row { margin-bottom: 8px; padding: 8px; border: 1px solid var(--border); border-radius: 12px; background: #0b0e13; }
-.dz-row-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; font-size: 14px; }
-.dz-row-head .btn { min-height: 40px; }
-.dz-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px 8px; }
-.dz-grid > label { min-width: 0; }
-.dz-grid label, .design-field { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--text-dim); }
-.dz-grid input, .dz-grid select, .dz-row-head select, #design-feature-type, .design-field select, #design-name {
-  box-sizing: border-box;
-  width: 100%;
-  min-width: 0;
+/* The chip strip: sections from the free end, then the bore, then the features */
+.design-strip {
+  flex-shrink: 0;
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 8px 10px;
+  border-top: 1px solid var(--border);
+  scrollbar-width: thin;
+}
+.dz-chip {
+  flex: 0 0 auto;
   min-height: 44px;
-  padding: 0 10px;
+  padding: 0 14px;
   border: 1px solid var(--border);
+  border-radius: 22px;
+  background: #0b0e13;
+  color: var(--text);
+  font: 600 14px system-ui, sans-serif;
+  white-space: nowrap;
+}
+.dz-chip[aria-pressed="true"] { background: #ffd166; border-color: #ffd166; color: #1b212c; }
+.dz-chip.bad { border-color: #ffd166; color: #ffd166; }
+.dz-chip.bad[aria-pressed="true"] { color: #1b212c; }
+.design-messages { flex-shrink: 0; padding: 0 10px; }
+.design-messages:empty { display: none; }
+.design-messages p { margin: 6px 0 0; padding: 8px 10px; border-radius: 10px; background: #3b2a0c; color: #ffd166; font-size: 13px; line-height: 1.3; }
+.design-messages .dz-prob {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  margin: 6px 0 0;
+  padding: 8px 10px;
+  border: 0;
   border-radius: 10px;
+  background: #3b2a0c;
+  color: #ffd166;
+  font: 600 13px/1.3 system-ui, sans-serif;
+  text-align: left;
+}
+.dz-fix { display: flex; gap: 6px; margin-top: 6px; }
+.dz-fix .btn { flex: 1 1 0; min-height: 44px; }
+/* The bottom panel: the bar, or a sheet that takes its place */
+.design-panel {
+  flex-shrink: 0;
+  max-height: 50dvh;
+  overflow-y: auto;
+  padding: 8px 10px calc(10px + var(--safe-bottom, 0px));
+  border-top: 1px solid var(--border);
+  box-sizing: border-box;
+}
+.dz-bar { display: grid; gap: 6px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.dz-bar.n3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.dz-bar.n4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.dz-bar .btn, .dz-list .btn, .dz-chips .btn, .dz-row2 .btn {
+  min-height: 48px;
+  padding: 4px 6px;
+  font-size: 13px;
+  line-height: 1.15;
+  white-space: normal;
+}
+.dz-list { display: flex; flex-direction: column; gap: 6px; }
+.dz-list .btn { min-height: 48px; font-size: 15px; }
+.dz-sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.dz-sheet-head h3 { margin: 0; font-size: 16px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dz-sheet-head .btn { min-height: 44px; flex: 0 0 auto; }
+.dz-fields { display: flex; flex-direction: column; gap: 8px; }
+.dz-field { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-dim); }
+.dz-label { flex: 0 0 96px; font-weight: 600; line-height: 1.15; }
+.dz-field > .dz-select, .dz-field > .dz-stepper { flex: 1 1 0; min-width: 0; }
+.dz-stepper { display: flex; align-items: center; gap: 6px; }
+.dz-stepper .btn.dz-step { flex: 0 0 52px; width: 52px; height: 48px; padding: 0; font-size: 26px; font-weight: 700; }
+.dz-stepper input {
+  box-sizing: border-box;
+  flex: 1 1 0;
+  min-width: 0;
+  height: 48px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
   background: #0d1016;
   color: var(--text);
-  font: 600 15px system-ui, sans-serif;
+  font: 700 20px system-ui, sans-serif;
+  text-align: center;
 }
-.dz-msg { margin: 6px 0 0; font-size: 12px; color: #ffd166; }
-.dz-msg:empty, .dz-msg[hidden] { display: none; }
-.design-card { margin-top: 10px; padding: 10px; border: 1px solid var(--border); border-radius: 12px; display: flex; flex-direction: column; gap: 8px; }
-.design-check { display: flex; align-items: center; gap: 8px; min-height: 44px; font-size: 14px; }
-.design-check input { width: 22px; height: 22px; }
-#design-name { width: 100%; }
-.design-status { min-height: 1em; margin: 10px 0 0; font-size: 13px; color: var(--text-dim); }
-.design-body .row { margin-top: 10px; }
-#design-write:disabled { opacity: 0.5; }
+.dz-select, .design-panel select {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 48px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: #0d1016;
+  color: var(--text);
+  font: 600 16px system-ui, sans-serif;
+}
+.dz-row2 { display: flex; gap: 6px; }
+.dz-row2 .btn { flex: 1 1 0; }
+.dz-saved { display: flex; flex-direction: column; gap: 8px; }
+.dz-saved input[type="text"] {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 48px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: #0d1016;
+  color: var(--text);
+  font: 600 16px system-ui, sans-serif;
+}
+.dz-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.dz-chips .btn.dz-chip { min-height: 44px; }
+.design-hint { margin: 0; font-size: 13px; line-height: 1.3; color: var(--text-dim); }
