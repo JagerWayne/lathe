@@ -187,9 +187,10 @@
 .dz-add-big { width: 100%; min-height: 56px; margin-bottom: 6px; font-size: 18px; }
 .dz-menu { display: flex; flex-direction: column; gap: 6px; }
 .dz-group { margin: 6px 0 0; font-size: 13px; color: var(--text-dim); }
-.dz-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.dz-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
 .dz-tile-wrap { position: relative; }
-.dz-tile { min-height: 76px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 6px 4px; font-size: 12px; line-height: 1.15; }
+.dz-tile { min-height: 64px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 4px 2px; font-size: 11px; line-height: 1.1; }
+.dz-tile svg { width: 22px; height: 22px; }
 .dz-tile svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .dz-tile-wrap .dz-del { position: absolute; top: 0; right: 0; min-width: 44px; min-height: 44px; padding: 0; font-size: 20px; line-height: 1; background: #0b0e13; }
 .dz-seg { display: flex; border-radius: 12px; overflow: hidden; box-shadow: 0 0 0 1px var(--border); }
@@ -206,3 +207,4 @@
 .dz-sheet-head .dz-go { width: auto; min-height: 44px; padding: 0 14px; font-size: 15px; }
 .design-dialog button, .design-dialog select, .design-dialog input { font-family: inherit; }
 .dz-select, .design-panel select { color-scheme: dark; color: #f4f6fa; }
+.design-dialog.dz-tall .design-panel { max-height: 80dvh; }

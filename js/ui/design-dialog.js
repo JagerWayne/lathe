@@ -187,18 +187,6 @@ function commit() {
   if (JSON.stringify(design) !== JSON.stringify(history.current())) history.push(clone(design));
   renderAll();
 }
-/** A fix or a result inside the Add form: it becomes the preview. Otherwise it is applied as one step. */
-function take(result) {
-  if (!add) return apply(result);
-  if (result?.error) { flash(result.error, true); return false; }
-  if (!result?.design) return false;
-  add.preview = result.design;
-  add.selection = result.selection ?? null;
-  add.error = null;
-  add.fixes = [];
-  renderAll();
-  return true;
-}
 function select(sel) {
   add = null;
   selection = validSel(sel);
@@ -231,9 +219,16 @@ function coupled(base, sel, patch) {
   return { ...patch, d1: v, d2: v };
 }
 
+/** Edit sheet: a cylinder's Start moves its End too; End alone changes End only (a taper). */
+function followStart(base, sel, patch) {
+  if (sel.kind === 'feature' || !('d1' in patch) || 'd2' in patch) return patch;
+  const item = base[LIST[sel.kind]][sel.index];
+  return item && item.d1 === item.d2 ? { ...patch, d2: patch.d1 } : patch;
+}
+
 /** Changes an item (from the Edit sheet, or a drag in the view) by a patch. A refused edit keeps the design as it was. */
 function setPatch(sel, patch, final) {
-  const p = sel.kind === 'feature' ? patch : coupled(design, sel, patch);
+  const p = sel.kind === 'feature' ? patch : followStart(design, sel, patch);
   const r = sel.kind === 'feature' ? setFeature(design, sel.index, p, LIMITS) : resize(design, sel, p, LIMITS);
   if (r.error) {
     flash(r.error, true, sel.kind === 'section' && FIXABLE.test(r.error) ? { index: sel.index, design: withPatch(design, sel, p) } : null);
@@ -424,7 +419,6 @@ function problemSel(p, d = design) {
 function renderChips() {
   const d = shown();
   const on0 = shownSel();
-  $('design-chips').hidden = !!add;                // the preview is the part; the chips come back after Add or Cancel
   const bad = (sel) => problems.some((p) => sameSel(problemSel(p, d), sel));
   const list = [
     ...d.sections.map((_, i) => ({ kind: 'section', index: i })),
@@ -444,7 +438,7 @@ function renderChips() {
 function fixRows(list) {
   return list.slice(0, 2).map((fix) => {
     const row = div('dz-fixrow');
-    row.append(Object.assign(document.createElement('span'), { textContent: fix.label }), btn(t.fixIt, () => take(fix), 'btn primary'));
+    row.append(Object.assign(document.createElement('span'), { textContent: fix.label }), btn(t.fixIt, () => apply(fix), 'btn primary'));
     return row;
   });
 }
@@ -467,8 +461,8 @@ function renderMessages() {
   const fixAt = fixable ? { index: fixable.section, design: d } : note.fix;
   if (fixAt && d.sections[fixAt.index]) {
     const row = div('dz-fix');
-    row.append(btn(t.neck, () => take(toNeck(fixAt.design, { kind: 'section', index: fixAt.index }, LIMITS))),
-      btn(t.flip, () => take(flip(fixAt.design, LIMITS))));
+    row.append(btn(t.neck, () => apply(toNeck(fixAt.design, { kind: 'section', index: fixAt.index }, LIMITS))),
+      btn(t.flip, () => apply(flip(fixAt.design, LIMITS))));
     nodes.push(row);
   }
   $('design-messages').replaceChildren(...nodes);
@@ -479,8 +473,6 @@ function renderHeader() {
   $('design-redo').disabled = !history.canRedo() || !!add;
   $('design-write').disabled = !!add || problems.length > 0;
   $('design-status-text').textContent = note.text || (selection ? `${itemName(selection)}: ${summary(selection)}` : t.hint);
-  $('design-status').hidden = !!add;             // while the Add form is open the preview and the form say what this is
-  document.querySelector('.design-viewbar').hidden = !!add;
   $('design-status').classList.toggle('err', note.err);
   $('design-deselect').textContent = t.done;
   $('design-deselect').hidden = !selection || !!add;
@@ -522,6 +514,15 @@ function showSheet(title, body, mode = 'sheet', onDone = closeSheet, doneText = 
   head.append(Object.assign(document.createElement('h3'), { textContent: title }), btn(doneText, onDone));
   if (extra) head.append(extra);
   $('design-panel').replaceChildren(head, body);
+  renderChrome();
+}
+/** The chips, status line and 3D/Side bar step aside for the Add form and the picture menu. */
+function renderChrome() {
+  const plain = !!add || panelMode === 'menu';
+  $('design-chips').hidden = plain;
+  $('design-status').hidden = plain;
+  document.querySelector('.design-viewbar').hidden = plain;
+  dialog.classList.toggle('dz-tall', panelMode === 'menu');
 }
 function closeSheet() {
   panelMode = null;
@@ -577,7 +578,7 @@ function openMenu(edge = null) {
   const mine = edge ? [] : myShapes();
   if (mine.length) body.append(heading(t.myShapes), tileGrid(mine.map(ownTile)));
   if (!body.children.length) body.append(para(t.menuEmpty, 'design-hint'));
-  showSheet(edge ? t.edgeTitle : t.addTitle, body);
+  showSheet(edge ? t.edgeTitle : t.addTitle, body, 'menu');
 }
 
 /** Asks before a saved shape is removed from this phone; the menu is shown again after. */
@@ -594,10 +595,11 @@ async function deleteShape(n) {
 /** The Add form: the shape's fields and place, and its build shown in the 3D view as the preview. */
 function openAdd(item, place = null) {
   const anchor = selection?.kind === 'section' ? selection : { kind: 'section', index: design.sections.length - 1 };
-  const fields = shapes.fields(item.id, design, anchor, LIMITS);
+  const fields = item.id === 'own' ? [] : shapes.fields(item.id, design, anchor, LIMITS);   // a saved shape's values are its entry
+  const values = Object.fromEntries(fields.map((f) => [f.key, f.value]));
   add = {
-    item, sel: anchor, place: place ?? defaultPlace(item), fields,
-    values: Object.fromEntries(fields.map((f) => [f.key, f.value])), endTouched: false,
+    item, sel: anchor, place: place ?? defaultPlace(item), fields, values,
+    endTouched: values.d1 !== values.d2,
     preview: null, selection: null, error: null, fixes: []
   };
   editSyncs = [];
@@ -715,7 +717,7 @@ function fieldRow(fd, get, set, done) {
   }
   const int = fd.int ?? INTS.includes(fd.key);
   const step = fd.step ?? STEP[fd.key] ?? 1;
-  const input = Object.assign(document.createElement('input'), { type: 'number', inputMode: 'decimal', step: int ? '1' : '0.5', min: '0' });
+  const input = Object.assign(document.createElement('input'), { type: 'number', inputMode: 'decimal', step: int ? '1' : '0.5', min: String(fd.min ?? 0) });
   const bump = (dir) => {
     const v = Math.max(int ? 1 : 0, +(Number(get()) + dir * step).toFixed(2));
     set(int ? Math.round(v) : v, true);
@@ -753,6 +755,7 @@ function openEdit(focusKey = null) {
   body.append(btn(t.saveShape, openSaveShape, 'btn'));
   showSheet(itemName(sel), body, 'edit');
   editSyncs.forEach((sync) => sync());
+  renderView();
   if (focusKey) body.querySelector(`[data-key="${focusKey}"] input, [data-key="${focusKey}"] select`)?.focus();
 }
 
@@ -885,8 +888,8 @@ function setViewMode(mode) {
 function renderView() {
   if (!dialog.open) return;
   if (viewMode === '3d') {
-    const editing = panelMode === 'edit' || !!add;   // the 3D view marks what can be tapped and dragged
-    view?.show(shown(), shownSel(), editing ? { mode: 'edit' } : {});
+    const editing = panelMode === 'edit' || !!add;   // edit: a handle at each end of the selected section
+    view?.show(shown(), shownSel(), { mode: editing ? 'edit' : 'select' });
   } else drawEditor();
 }
 
@@ -894,6 +897,7 @@ function renderView() {
 function renderAll() {
   problems = checkDesign(shown(), LIMITS);
   keepDraft();
+  renderChrome();
   renderChips();
   renderMessages();
   renderHeader();
@@ -966,10 +970,16 @@ $('btn-design').addEventListener('click', () => {
   view ??= createView($('design-3d'), {
     onSelect: (sel) => { if (!add) select(sel); },
     onInsert: (index, side) => { if (!add) insertAt({ kind: 'section', index }, side); },
-    // A number tapped in the 3D view opens Edit on that field; a drag resizes live; an edge opens chamfer or fillet
-    onDim: (sel, key) => { if (add) return; select(sel); openEdit(key); },
-    onDrag: (sel, patch, final) => { if (!add && sel) setPatch(sel, patch, final); },
-    onEdge: (sel, end) => { if (add) return; select(sel); openMenu(end); }
+    // A size tapped in the view opens Edit on that field (len, d1 or d2 of the selected section)
+    onDim: (key) => { if (!add && selection) openEdit(key); },
+    // A drag reports the section's length and the diameter of the end dragged; done=true at release
+    onDrag: (index, end, v, done) => {
+      if (add) return;
+      setPatch({ kind: 'section', index }, { len: v.len, [end === 'start' ? 'd1' : 'd2']: v.d }, false);
+      if (done && JSON.stringify(design) !== JSON.stringify(history.current())) commit();   // one undo step; the last valid value stays
+    },
+    // A tap near an end ring opens the edge items (chamfer, fillet) for that end
+    onEdge: (index, end) => { if (!add) { select({ kind: 'section', index }); openMenu(end); } }
   });
   add = null;
   setViewMode(viewMode);
