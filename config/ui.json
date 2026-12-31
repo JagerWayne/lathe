@@ -59,7 +59,7 @@
     "_about": "A short note after an update, shown once on the first load of that version. Keys are the version numbers in config/version.json: the entry for the release being pushed must have the same number. Nothing shows for a version with no entry.",
     "close": "Got it",
     "notes": {
-      "0.45": {
+      "0.46": {
         "title": "What's new",
         "items": [
           "Your part is saved and can be continued after a reload.",
@@ -68,7 +68,7 @@
           "Work view, two-point Measure and a part drawing.",
           "3MF export, photos and a parts list.",
           "Import an STL (Project tab) and machine it.",
-          "New part designer: tap a section on the 3D part to edit it (Project tab, Design a part)."
+          "Part designer: + Add shapes, threads, grooves, hex heads, chamfers and fillets; balls and necks; drag to resize."
         ]
       }
     }
