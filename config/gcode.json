@@ -51,7 +51,69 @@
     "partOffRpm": 800,
     "partOffFeed": 0.06,
     "partOffMaxDiaMm": 40,
-    "maxBarDiaMm": 102
+    "maxBarDiaMm": 102,
+
+    "bore": {
+      "_about": "The bore (js/modules/design-bore.js): drill, then the boring bar. Checks, in mm: minDiaMm (the simulator's bar needs a bore of 7 mm or more, and the drill must sit 1 mm under the bore, so 9 mm is the least), maxReachMm and reachPerDia (the depth at most reachPerDia times the smallest bore, and maxReachMm), minWallMm, minFloorMm. The drill's flutes limit its depth: flute = clamp(dia * fluteDias, fluteMinMm, fluteMaxMm), as liveTools in config/tools.json; the hole, drill point included, stays drillMarginMm inside it (2 mm: the simulator's toolpost hit the work at a 22.4 mm hole with an 8 mm drill on a 62 mm blank, and not at 22.0 mm). drillRpm and drillFeedMmMin (mm/min) and peckMm drill it; roughCss and finishCss in m/min; feeds in mm/rev. finishUMm (diameter, negative for a bore) must stay at or above -1, the drill's margin.",
+      "minDiaMm": 9,
+      "maxReachMm": 60,
+      "reachPerDia": 4,
+      "minWallMm": 1.5,
+      "minFloorMm": 1.5,
+      "fluteDias": 3,
+      "fluteMinMm": 16,
+      "fluteMaxMm": 30,
+      "drillMarginMm": 2,
+      "drillRpm": 1500,
+      "drillFeedMmMin": 60,
+      "peckMm": 3,
+      "roughCss": 150,
+      "finishCss": 180,
+      "roughDepthMm": 1,
+      "roughRetractMm": 0.5,
+      "roughFeed": 0.15,
+      "finishFeed": 0.08,
+      "finishUMm": -0.8,
+      "finishWMm": 0.1
+    },
+
+
+
+    "groove": {
+      "_about": "Outside grooves and necks (js/modules/design-groove.js). bladeMm: parting blade width, the narrowest groove. reachMm: the blade's reach (tools.json parting reachCm), the deepest floor from the largest diameter. clearanceMm: radial gap to the part before each plunge. G75 peckMm = radial depth per peck (P), stepMm = Z step between passes (Q, at most the blade width), retractMm = R. The G01 trace then finishes the floor.",
+      "bladeMm": 3,
+      "reachMm": 52,
+      "clearanceMm": 1,
+      "rpm": 800,
+      "peckMm": 1.5,
+      "stepMm": 2,
+      "retractMm": 0.5,
+      "roughFeed": 0.06,
+      "finishFeed": 0.1
+    },
+
+
+
+    "thread": {
+      "_about": "Threads for the part designer (G76). rpm: spindle speed. cycleP: the P digits of the first G76 line (finish passes, chamfer, angle). minDepthUm and finishMm: its Q and R. firstPassUm: the first pass depth. noseRadius and tip: the cutters added to the table (tip per side: out, in).",
+      "rpm": 400,
+      "cycleP": "010060",
+      "minDepthUm": 100,
+      "finishMm": 0.05,
+      "firstPassUm": 350,
+      "noseRadius": 0.1,
+      "tip": {"out": 8, "in": 6}
+    },
+
+
+
+    "mill": {
+      "_about": "Milled features (js/modules/design-mill.js). rpm of the live cutter, feeds mm/min. gear: retractMm is past the blank's outside diameter, clearanceMm past the disc's overtravel. xMaxMm: the lathe's X travel, the same as limits.xMax.",
+      "cutter": { "rpm": 1500, "approachFeed": 60, "cutFeed": 120, "approachMm": 6 },
+      "drill": { "rpm": 1500, "feed": 30 },
+      "gear": { "rpm": 300, "feed": 60, "retractMm": 10, "clearanceMm": 1.5 },
+      "xMaxMm": 200
+    }
   },
   "home": {
     "x": 200,

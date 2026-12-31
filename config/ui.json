@@ -59,7 +59,7 @@
     "_about": "A short note after an update, shown once on the first load of that version. Keys are the version numbers in config/version.json: the entry for the release being pushed must have the same number. Nothing shows for a version with no entry.",
     "close": "Got it",
     "notes": {
-      "0.43": {
+      "0.44": {
         "title": "What's new",
         "items": [
           "Your part is saved and can be continued after a reload.",
@@ -68,7 +68,7 @@
           "Work view, two-point Measure and a part drawing.",
           "3MF export, photos and a parts list.",
           "Import an STL (Project tab) and machine it.",
-          "Design a part (Project tab) and get its G-code."
+          "Design a part (Project tab): grooves, bores, threads, flats, slots, holes and gears, then get its G-code."
         ]
       }
     }
@@ -185,7 +185,43 @@
     "written": "Design program written",
     "toolAdded": "Tool added to station {station}. ",
     "locked": "Locked while a program runs. Press Reset to stop it.",
-    "failed": "Could not write the program"
+    "failed": "Could not write the program",
+  "bore": "Bore (inside, from the free end)",
+  "addBore": "Add bore section",
+  "features": "Features",
+  "addFeature": "Add feature",
+  "types": {
+    "groove": "Groove",
+    "thread": "Thread",
+    "flats": "Flats",
+    "slot": "Slot",
+    "crossHole": "Cross hole",
+    "gear": "Gear"
+  },
+  "side": "Side",
+  "sideNames": {
+    "out": "Outside",
+    "in": "Inside"
+  },
+  "fields": {
+    "at": "At mm",
+    "width": "Width mm",
+    "dia": "Ø mm",
+    "len": "Length mm",
+    "pitch": "Pitch mm",
+    "sides": "Sides",
+    "across": "Across flats mm",
+    "depth": "Depth mm",
+    "count": "Count",
+    "module": "Module",
+    "teeth": "Teeth"
+  },
+  "fromStl": "From STL file",
+  "replace": "Replace",
+  "stlAskTitle": "Replace the design on screen?",
+  "stlAskText": "The design on screen is not saved. Replace it with the design from the STL file?",
+  "stlDone": "Design made from the STL file.",
+  "stlFailed": "Could not make a design from that file"
   },
   "drawing": {
     "_about": "Side drawing of the part (Project tab): outline, length and diameters to scale, saved as a PNG picture. sample: how many outline points are drawn at most.",

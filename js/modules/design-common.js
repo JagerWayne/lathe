@@ -1,0 +1,195 @@
+// The part designer's format, shared by the screen, the program writer and the STL import. Pure.
+//
+// design = {
+//   material, partOff,
+//   sections: [{ len, d1, d2, shape }]  outside, from the free end (z = 0) towards the chuck; never gets smaller
+//   bore:     [{ len, d1, d2, shape }]  inside, from the free end inwards; never gets bigger
+//   features: [
+//     { type: 'groove', side: 'out'|'in', at, width, dia }       necks too; dia = bottom diameter
+//     { type: 'thread', side: 'out'|'in', at, len, pitch }       on the diameter already there
+//     { type: 'flats', at, len, sides, across }
+//     { type: 'slot', at, len, width, depth, count }             along the part, count evenly spaced
+//     { type: 'crossHole', at, dia, depth, count }               radial; at = hole centre
+//     { type: 'gear', at, width, module, teeth }
+//   ]
+// }
+// All lengths in mm; "at" is the distance from the free end to the near edge (hole: its centre).
+import { cutterProfile, gearData } from '../sim/gearmath.js';
+export const SHAPES = ['line', 'convex', 'concave'];
+const EPS = 1e-6;
+export const FEATURES = {
+  groove: ['at', 'width', 'dia'], thread: ['at', 'len', 'pitch'], flats: ['at', 'len', 'sides', 'across'],
+  slot: ['at', 'len', 'width', 'depth', 'count'], crossHole: ['at', 'dia', 'depth', 'count'],
+  gear: ['at', 'width', 'module', 'teeth']
+};
+const SIDED = ['groove', 'thread'];
+const num = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0;
+
+/** A design from storage or a file, or null if it is not one. Values out of range are left for the checks. */
+export function normalise(raw, { materials, defaultMaterial }) {
+  if (!raw || typeof raw !== 'object' || !Array.isArray(raw.sections) || !raw.sections.length) return null;
+  const list = (v) => (Array.isArray(v) ? v : []);
+  const section = (s) => (s && num(s.len) && num(s.d1) && num(s.d2) && SHAPES.includes(s.shape)
+    ? { len: s.len, d1: s.d1, d2: s.d2, shape: s.shape } : null);
+  const feature = (f) => {
+    const keys = FEATURES[f?.type];
+    if (!keys || !keys.every((k) => num(f[k]))) return null;
+    const out = { type: f.type };
+    if (SIDED.includes(f.type)) out.side = f.side === 'in' ? 'in' : 'out';
+    for (const k of keys) out[k] = f[k];
+    return out;
+  };
+  const sections = raw.sections.map(section);
+  const bore = list(raw.bore).map(section);
+  const features = list(raw.features).map(feature);
+  if ([...sections, ...bore, ...features].includes(null)) return null;
+  return {
+    material: materials.includes(raw.material) ? raw.material : defaultMaterial,
+    partOff: raw.partOff === true, sections, bore, features
+  };
+}
+
+export const lengthOf = (sections) => sections.reduce((t, s) => t + s.len, 0);
+
+// Sections with their start and end distance from the free end (mm).
+export function geometry(sections) {
+  let s = 0;
+  return sections.map((sec) => {
+    const s0 = s;
+    s += sec.len;
+    return { ...sec, s0, s1: s };
+  });
+}
+
+// One-way arc through both ends: a quarter circle or less, or it would turn back on itself and G71
+// could not rough it. The longer of the two sides (length, radius step) decides where the centre is.
+// A narrowing section (a bore: d2 < d1) gets its centre from the chord instead. "Convex" means the arc
+// lies at a larger diameter than the chord, the same as on the outside.
+export function arcOf(sec) {
+  const ds = sec.len;
+  const dr = (sec.d2 - sec.d1) / 2;
+  if (sec.shape === 'line' || !(Math.abs(dr) > EPS)) return null;
+  const convex = sec.shape === 'convex';
+  const h = Math.abs(dr);
+  const R = (ds * ds + h * h) / (2 * Math.min(ds, h));
+  if (dr < 0) {
+    const L = Math.hypot(ds, dr);                       // chord length
+    const t = Math.sqrt(R * R - L * L / 4);             // centre's distance from the chord's middle
+    const sigma = convex ? -1 : 1;                      // convex: centre on the smaller-diameter side
+    const ms = (sec.s0 + sec.s1) / 2, mr = (sec.d1 + sec.d2) / 4;
+    return { convex, R, c: { s: ms + sigma * t * (-dr / L), r: mr + sigma * t * (ds / L) } };
+  }
+  let c;
+  if (convex) c = dr >= ds ? { s: sec.s0 + R, r: sec.d1 / 2 } : { s: sec.s1, r: sec.d2 / 2 - R };
+  else c = ds >= dr ? { s: sec.s0, r: sec.d1 / 2 + R } : { s: sec.s1 - R, r: sec.d2 / 2 };
+  return { convex, R, c };
+}
+
+/** Polyline of the outside, [{z, d}] in mm; z = distance from the free end, d = diameter. Arcs are sampled. */
+export function profilePoints(design) {
+  const pts = [];
+  for (const sec of geometry(design.sections)) {
+    const last = pts[pts.length - 1];
+    if (!last || last.z !== sec.s0 || last.d !== sec.d1) pts.push({ z: sec.s0, d: sec.d1 });
+    const arc = arcOf(sec);
+    if (arc) {
+      const { c, R } = arc;
+      const a1 = Math.atan2(sec.d1 / 2 - c.r, sec.s0 - c.s);
+      let sweep = Math.atan2(sec.d2 / 2 - c.r, sec.s1 - c.s) - a1;
+      if (sweep > Math.PI) sweep -= 2 * Math.PI;
+      if (sweep < -Math.PI) sweep += 2 * Math.PI;
+      const n = Math.max(2, Math.ceil(R * Math.abs(sweep) / 0.2));
+      for (let i = 1; i < n; i++) {
+        const a = a1 + sweep * i / n;
+        pts.push({ z: c.s + R * Math.cos(a), d: 2 * (c.r + R * Math.sin(a)) });
+      }
+    }
+    pts.push({ z: sec.s1, d: sec.d2 });
+  }
+  return pts;
+}
+
+/** Diameter of a polyline from profilePoints at z, or null outside it. */
+export function diaAt(points, z) {
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1];
+    const b = points[i];
+    if (z >= a.z && z <= b.z && b.z > a.z) return a.d + (b.d - a.d) * (z - a.z) / (b.z - a.z);
+  }
+  return null;
+}
+
+// Outermost metal at angle theta of a gear's teeth cut into a blank of radius R: the disc leaves the tooth
+// spaces (cutterProfile's half width at each radius above the root), centred on each divide.
+function gearTop(f, R, theta) {
+  const g = gearData(f.module, f.teeth);
+  const h = g.rootDia / 2;
+  const prof = cutterProfile(f.module, g.cutterNumber);
+  const P = (2 * Math.PI) / f.teeth;
+  const lateral = Math.abs(Math.sin(theta - Math.round(theta / P) * P));   // from the nearest divide
+  for (let r = R; r > h; r -= 0.02) {
+    if (r * lateral >= prof.halfWidth(r - h)) return r;   // a tooth here, the outside of the blank
+  }
+  return h;
+}
+
+// Highest diameter of the outside between two z, as a radius (mm).
+function topIn(points, z0, z1) {
+  let d = diaAt(points, z0) ?? 0;
+  for (const p of points) if (p.z > z0 && p.z < z1) d = Math.max(d, p.d);
+  return Math.max(d, diaAt(points, z1) ?? 0) / 2;
+}
+
+/**
+ * The finished part as radii (mm) at distance z from the free end and angle theta (radians):
+ * { outer, inner }. For the preview and the tests. Milled features follow the cutters (design-mill.js).
+ */
+export function shapeAt(design, z, theta = 0, cache = {}) {
+  cache.out ??= profilePoints({ sections: design.sections });
+  cache.in ??= design.bore?.length ? profilePoints({ sections: design.bore }) : [];
+  const d = diaAt(cache.out, z);
+  if (d === null) return { outer: 0, inner: 0 };
+  let outer = d / 2;
+  let inner = (diaAt(cache.in, z) ?? 0) / 2;
+  const off = (a) => Math.atan2(Math.sin(theta - a), Math.cos(theta - a));   // theta from a, -PI..PI
+  for (const f of design.features ?? []) {
+    const inside = z >= f.at && z <= f.at + (f.len ?? f.width ?? 0);
+    if (f.type === 'groove' && inside) {
+      if (f.side === 'in') inner = Math.max(inner, f.dia / 2);
+      else outer = Math.min(outer, f.dia / 2);
+    } else if (f.type === 'flats' && inside) {
+      for (let k = 0; k < f.sides; k++) {
+        const c = Math.cos(off(2 * Math.PI * k / f.sides));
+        if (c > 0) outer = Math.min(outer, f.across / 2 / c);
+      }
+    } else if (f.type === 'slot' && inside) {
+      // The cutter's bottom is one radius along the whole slot: the highest point of the bar there, less the
+      // depth. The ends are round (the cutter's edge), so the slot narrows over its last half width.
+      const floor = topIn(cache.out, f.at, f.at + f.len) - f.depth;
+      const rc = f.width / 2;
+      const dz = Math.max(0, f.at + rc - z, z - (f.at + f.len - rc));
+      const half = Math.sqrt(Math.max(0, rc * rc - dz * dz));   // half the slot's width at this z
+      for (let k = 0; k < f.count; k++) {
+        const a = off(2 * Math.PI * k / f.count);
+        if (Math.cos(a) > 0 && outer * Math.abs(Math.sin(a)) <= half) outer = Math.min(outer, floor);
+      }
+    } else if (f.type === 'crossHole' && Math.abs(z - f.at) < f.dia / 2) {
+      // Drill with a 118 degree point: the hole's rim is at the bar's diameter less the depth, the bottom a cone
+      const Rb = (diaAt(cache.out, f.at) ?? 0) / 2 - f.depth;
+      const H = 1 / Math.tan(59 * Math.PI / 180);   // cone height per mm of radius
+      const dz = z - f.at;
+      const drills = Array.from({ length: f.count }, (_, k) => off(2 * Math.PI * k / f.count))
+        .map((a) => ({ c: Math.cos(a), sn: Math.abs(Math.sin(a)) })).filter((h) => h.c > 0);
+      const cut = (r) => drills.some(({ c, sn }) => {   // is this point of the ray drilled away?
+        const rho = Math.hypot(dz, r * sn);
+        return rho <= f.dia / 2 && r * c >= Rb - (f.dia / 2 - rho) * H;
+      });
+      const top = outer;
+      outer = 0;
+      for (let r = top; r > 0; r -= 0.02) if (!cut(r)) { outer = r; break; }   // the outermost metal left
+    } else if (f.type === 'gear' && inside) {
+      outer = Math.min(outer, gearTop(f, outer, theta));
+    }
+  }
+  return { outer: Math.max(0, outer), inner: Math.max(0, Math.min(inner, outer)) };
+}
