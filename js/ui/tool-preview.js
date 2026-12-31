@@ -9,6 +9,7 @@ import { hardware } from '../kit.js';
 import { disposeHardware } from '../modules/hardware.js';
 import { getLiveSpec, liveSize, toolDefinition } from '../sim/tools.js';
 import { liveCenter } from '../machine/tailstock.js';
+import { shapeAt } from '../modules/design-common.js';
 
 const FOV = 30;
 const SPIN = 0.6;                              // rad/s
@@ -18,6 +19,54 @@ const INTERNAL_REACH = 3.2;
 
 const clamp = THREE.MathUtils.clamp;
 const mm = (v) => `${+v.toFixed(2)} mm`;
+
+// Surface of a design part: radii from shapeAt over z (cut at every edge) and 48 angles, outer and inner walls and
+// both end faces. Units: cm (mm / 10), as the other tools. The geometry is freed by disposeHardware.
+function sampledPart(design, total) {
+  const cache = {};
+  const cuts = [0, total];
+  let end = 0;
+  for (const sec of design.sections) cuts.push(end += sec.len);
+  for (const f of design.features ?? []) cuts.push(f.at, f.at + (f.len ?? f.width ?? 0));
+  for (let z = 0; z < total; z += Math.max(total / 200, 0.25)) cuts.push(z);
+  const zs = [...new Set(cuts.filter((z) => z >= 0 && z <= total).map((z) => +z.toFixed(4)))].sort((a, b) => a - b);
+  const M = 48;
+  const pos = [];
+  const idx = [];
+  const wall = (inner) => {
+    const base = pos.length / 3;
+    for (const z of zs) {
+      for (let j = 0; j <= M; j++) {
+        const th = (2 * Math.PI * j) / M;
+        const r = shapeAt(design, z, th, cache);
+        const rad = (inner ? r.inner : r.outer) / 10;
+        pos.push(rad * Math.cos(th), z / 10, rad * Math.sin(th));
+      }
+    }
+    for (let i = 0; i < zs.length - 1; i++) {
+      for (let j = 0; j < M; j++) {
+        const a = base + i * (M + 1) + j;
+        const c = a + M + 1;
+        idx.push(a, c, a + 1, a + 1, c, c + 1);
+      }
+    }
+    return base;
+  };
+  const outer = wall(false);
+  const inner = wall(true);
+  for (const i of [0, zs.length - 1]) {        // end faces: the ring between the walls
+    for (let j = 0; j < M; j++) {
+      const o = outer + i * (M + 1) + j;
+      const n = inner + i * (M + 1) + j;
+      idx.push(o, o + 1, n, o + 1, n + 1, n);
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geometry.setIndex(idx);
+  geometry.computeVertexNormals();
+  return geometry;
+}
 
 // ---- Models --------------------------------------------------------------------
 // Each returns {model, tip, reach (cm of head to frame), dims, shared}
@@ -74,12 +123,11 @@ const builders = {
     model.visible = true;
     return { model, tip: new THREE.Vector3(-3.2, 0, 0), reach: 3.4, dims: [['Point', '60°']], shared: true };
   },
-  // A turned part from the design dialog: points {z, d} in mm, z from the free end (Y is the lathe axis)
-  part({ points, total, maxDia }) {
-    const pts = [new THREE.Vector2(0, 0), ...points.map((p) => new THREE.Vector2(p.d / 20, p.z / 10)), new THREE.Vector2(0, total / 10)];
+  // A turned part from the design dialog: outside, bore and features sampled with shapeAt (Y is the lathe axis)
+  part({ design, total, maxDia }) {
     const material = new THREE.MeshStandardMaterial({ color: '#c9a46a', roughness: 0.55, side: THREE.DoubleSide });
     material.userData.owned = true;   // freed with the geometry by disposeHardware
-    const mesh = new THREE.Mesh(new THREE.LatheGeometry(pts, 48), material);
+    const mesh = new THREE.Mesh(sampledPart(design, total), material);
     mesh.rotation.z = -Math.PI / 2;   // the lathe axis lies along X, free end to the right
     mesh.position.x = -total / 20;
     const model = new THREE.Group();
