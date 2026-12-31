@@ -14,6 +14,7 @@
 //   ]
 // }
 // All lengths in mm; "at" is the distance from the free end to the near edge (hole: its centre).
+import { cutterProfile, gearData } from '../sim/gearmath.js';
 export const SHAPES = ['line', 'convex', 'concave'];
 const EPS = 1e-6;
 export const FEATURES = {
@@ -108,9 +109,30 @@ export function diaAt(points, z) {
   return null;
 }
 
+// Outermost metal at angle theta of a gear's teeth cut into a blank of radius R: the disc leaves the tooth
+// spaces (cutterProfile's half width at each radius above the root), centred on each divide.
+function gearTop(f, R, theta) {
+  const g = gearData(f.module, f.teeth);
+  const h = g.rootDia / 2;
+  const prof = cutterProfile(f.module, g.cutterNumber);
+  const P = (2 * Math.PI) / f.teeth;
+  const lateral = Math.abs(Math.sin(theta - Math.round(theta / P) * P));   // from the nearest divide
+  for (let r = R; r > h; r -= 0.02) {
+    if (r * lateral >= prof.halfWidth(r - h)) return r;   // a tooth here, the outside of the blank
+  }
+  return h;
+}
+
+// Highest diameter of the outside between two z, as a radius (mm).
+function topIn(points, z0, z1) {
+  let d = diaAt(points, z0) ?? 0;
+  for (const p of points) if (p.z > z0 && p.z < z1) d = Math.max(d, p.d);
+  return Math.max(d, diaAt(points, z1) ?? 0) / 2;
+}
+
 /**
  * The finished part as radii (mm) at distance z from the free end and angle theta (radians):
- * { outer, inner }. For the preview and the tests; holes, slots and gear teeth are approximate.
+ * { outer, inner }. For the preview and the tests. Milled features follow the cutters (design-mill.js).
  */
 export function shapeAt(design, z, theta = 0, cache = {}) {
   cache.out ??= profilePoints({ sections: design.sections });
@@ -131,20 +153,32 @@ export function shapeAt(design, z, theta = 0, cache = {}) {
         if (c > 0) outer = Math.min(outer, f.across / 2 / c);
       }
     } else if (f.type === 'slot' && inside) {
+      // The cutter's bottom is one radius along the whole slot: the highest point of the bar there, less the
+      // depth. The ends are round (the cutter's edge), so the slot narrows over its last half width.
+      const floor = topIn(cache.out, f.at, f.at + f.len) - f.depth;
+      const rc = f.width / 2;
+      const dz = Math.max(0, f.at + rc - z, z - (f.at + f.len - rc));
+      const half = Math.sqrt(Math.max(0, rc * rc - dz * dz));   // half the slot's width at this z
       for (let k = 0; k < f.count; k++) {
         const a = off(2 * Math.PI * k / f.count);
-        if (Math.cos(a) > 0 && Math.abs(outer * Math.sin(a)) < f.width / 2) outer = Math.min(outer, d / 2 - f.depth);
+        if (Math.cos(a) > 0 && outer * Math.abs(Math.sin(a)) <= half) outer = Math.min(outer, floor);
       }
     } else if (f.type === 'crossHole' && Math.abs(z - f.at) < f.dia / 2) {
-      const half = Math.sqrt((f.dia / 2) ** 2 - (z - f.at) ** 2);
-      for (let k = 0; k < f.count; k++) {
-        const a = off(2 * Math.PI * k / f.count);
-        if (Math.cos(a) > 0 && Math.abs(outer * Math.sin(a)) < half) outer = Math.min(outer, d / 2 - f.depth);
-      }
+      // Drill with a 118 degree point: the hole's rim is at the bar's diameter less the depth, the bottom a cone
+      const Rb = (diaAt(cache.out, f.at) ?? 0) / 2 - f.depth;
+      const H = 1 / Math.tan(59 * Math.PI / 180);   // cone height per mm of radius
+      const dz = z - f.at;
+      const drills = Array.from({ length: f.count }, (_, k) => off(2 * Math.PI * k / f.count))
+        .map((a) => ({ c: Math.cos(a), sn: Math.abs(Math.sin(a)) })).filter((h) => h.c > 0);
+      const cut = (r) => drills.some(({ c, sn }) => {   // is this point of the ray drilled away?
+        const rho = Math.hypot(dz, r * sn);
+        return rho <= f.dia / 2 && r * c >= Rb - (f.dia / 2 - rho) * H;
+      });
+      const top = outer;
+      outer = 0;
+      for (let r = top; r > 0; r -= 0.02) if (!cut(r)) { outer = r; break; }   // the outermost metal left
     } else if (f.type === 'gear' && inside) {
-      const tip = f.module * (f.teeth + 2) / 2;
-      const phase = ((theta * f.teeth / (2 * Math.PI)) % 1 + 1) % 1;
-      outer = Math.min(outer, phase < 0.5 ? tip : tip - 2.25 * f.module);
+      outer = Math.min(outer, gearTop(f, outer, theta));
     }
   }
   return { outer: Math.max(0, outer), inner: Math.max(0, Math.min(inner, outer)) };
