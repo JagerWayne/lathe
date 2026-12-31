@@ -55,6 +55,9 @@
 .dz-len { fill: #9ca3af; font: 600 12px system-ui, sans-serif; text-anchor: middle; }
 .dz-hit { fill: transparent; }
 .dz-handle { fill: #ffd166; stroke: #1b212c; stroke-width: 2; }
+.dz-cut { fill: #0d1016; }                       /* a groove or the bore: empty space */
+.dz-edge { fill: none; stroke: #e5e7eb; stroke-width: 1.5; }
+.dz-feat { stroke: #9ca3af; stroke-width: 1.5; stroke-dasharray: 4 3; }
 .design-messages p { margin: 8px 0 0; padding: 8px 10px; border-radius: 10px; background: #3b2a0c; color: #ffd166; font-size: 13px; line-height: 1.3; }
 .design-messages:empty { display: none; }
 .dz-row { margin-bottom: 8px; padding: 8px; border: 1px solid var(--border); border-radius: 12px; background: #0b0e13; }
@@ -63,7 +66,7 @@
 .dz-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px 8px; }
 .dz-grid > label { min-width: 0; }
 .dz-grid label, .design-field { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--text-dim); }
-.dz-grid input, .dz-grid select, .design-field select, #design-name {
+.dz-grid input, .dz-grid select, .dz-row-head select, #design-feature-type, .design-field select, #design-name {
   box-sizing: border-box;
   width: 100%;
   min-width: 0;

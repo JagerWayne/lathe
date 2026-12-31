@@ -58,7 +58,7 @@
       'js/input/keyboard.js', 'js/input/measure.js', 'js/kit.js', 'js/machine/carriage.js',
       'js/machine/batch.js', 'js/machine/chisel.js', 'js/machine/extras.js', 'js/machine/frame.js', 'js/machine/lamp.js',
       'js/machine/parts.js', 'js/machine/spindle.js', 'js/machine/tailstock.js', 'js/main.js',
-      'js/modules/audio.js', 'js/modules/blueprints.js', 'js/modules/cutters.js', 'js/modules/design-bore.js', 'js/modules/design-common.js', 'js/modules/design-groove.js', 'js/modules/design-mill.js', 'js/modules/design-thread.js', 'js/modules/design-program.js', 'js/modules/export.js', 'js/modules/threemf.js',
+      'js/modules/audio.js', 'js/modules/blueprints.js', 'js/modules/cutters.js', 'js/modules/design-bore.js', 'js/modules/design-common.js', 'js/modules/design-from-stl.js', 'js/modules/design-groove.js', 'js/modules/design-mill.js', 'js/modules/design-thread.js', 'js/modules/design-program.js', 'js/modules/export.js', 'js/modules/threemf.js',
       'js/modules/hardware.js', 'js/modules/lesson.js', 'js/modules/materials.js', 'js/modules/mill-steps.js', 'js/modules/outline.js', 'js/modules/prefs.js', 'js/modules/stl-import.js', 'js/project/blueprint.js',
       'js/project/files.js', 'js/project/keep.js', 'js/project/part-save.js', 'js/project/parts.js', 'js/project/program-files.js', 'js/scene/fit.js',
       'js/scene/preview.js', 'js/scene/quality.js', 'js/scene/renderer.js', 'js/scene/surfaces.js', 'js/scene/toolpath.js',
@@ -354,12 +354,19 @@
     <div class="design-head"><h2 id="design-title"></h2><button class="btn" type="button" id="design-close"></button></div>
     <div class="design-body">
       <p class="design-hint" id="design-hint"></p>
+      <div class="row"><button class="btn" type="button" id="design-stl"></button><input type="file" id="design-stl-input" accept=".stl,model/stl" hidden /></div>
       <div class="design-preview" id="design-preview"></div>
       <div class="design-editor"><svg id="design-svg" role="img" aria-label="Side profile of the part"></svg></div>
       <div id="design-messages" class="design-messages" role="alert"></div>
       <h3 class="design-h" id="design-sections-title"></h3>
       <div id="design-rows"></div>
       <button class="btn" type="button" id="design-add"></button>
+      <h3 class="design-h" id="design-bore-title"></h3>
+      <div id="design-bore-rows"></div>
+      <button class="btn" type="button" id="design-bore-add"></button>
+      <h3 class="design-h" id="design-features-title"></h3>
+      <div id="design-feature-rows"></div>
+      <div class="row"><select id="design-feature-type" aria-label="Feature type"></select><button class="btn" type="button" id="design-feature-add"></button></div>
       <div class="design-card">
         <label class="design-field"><span id="design-material-label"></span><select id="design-material"></select></label>
         <label class="design-check"><input type="checkbox" id="design-partoff" /><span id="design-partoff-label"></span></label>
