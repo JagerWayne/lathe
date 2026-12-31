@@ -57,7 +57,18 @@
 
 
 
-    "groove": {},
+    "groove": {
+      "_about": "Outside grooves and necks (js/modules/design-groove.js). bladeMm: parting blade width, the narrowest groove. reachMm: the blade's reach (tools.json parting reachCm), the deepest floor from the largest diameter. clearanceMm: radial gap to the part before each plunge. G75 peckMm = radial depth per peck (P), stepMm = Z step between passes (Q, at most the blade width), retractMm = R. The G01 trace then finishes the floor.",
+      "bladeMm": 3,
+      "reachMm": 52,
+      "clearanceMm": 1,
+      "rpm": 800,
+      "peckMm": 1.5,
+      "stepMm": 2,
+      "retractMm": 0.5,
+      "roughFeed": 0.06,
+      "finishFeed": 0.1
+    },
 
 
 
