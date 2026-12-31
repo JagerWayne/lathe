@@ -188,6 +188,19 @@ function setField(sel, key, value, final) {
   return true;
 }
 
+/** Gives a cylinder two diameters: a smaller free end, or a bigger chuck end, whichever is allowed. */
+function makeTaper(sel) {
+  const d = itemAt(sel).d1;
+  let r;
+  for (const patch of [{ d1: Math.max(0, d - 2) }, { d2: d + 2 }, { d2: Math.max(0, d - 2) }, { d1: d + 2 }]) {
+    r = resize(design, sel, patch, LIMITS);
+    if (!r.error) break;
+  }
+  if (r.error) return flash(r.error, true);
+  apply(r);
+  openEdit();
+}
+
 function addSection() {
   apply(insert(design, { kind: 'section', index: design.sections.length - 1 }, 'after', LIMITS));
 }
@@ -473,8 +486,11 @@ function fieldsFor(sel) {
   if (sel.kind !== 'feature') {
     return [
       { key: 'len', label: t.length, step: STEP.len },
-      { key: 'd1', label: t.start, step: STEP.d1 },
-      { key: 'd2', label: t.end, step: STEP.d2 },
+      // A cylinder has one diameter; "Make it a taper" gives it two
+      ...(itemAt(sel)?.d1 === itemAt(sel)?.d2 ? [{ key: 'd1', label: t.diameter, step: STEP.d1 }] : [
+        { key: 'd1', label: t.start, step: STEP.d1 },
+        { key: 'd2', label: t.end, step: STEP.d2 }
+      ]),
       { key: 'shape', label: t.shape, options: SHAPES.map((id) => [id, t.shapes[id]]) }
     ];
   }
@@ -538,6 +554,7 @@ function openEdit() {
   editSyncs = [];
   const body = div('dz-fields');
   body.append(...fieldsFor(sel).map((fd) => fieldRow(sel, fd)));
+  if (sel.kind !== 'feature' && itemAt(sel)?.d1 === itemAt(sel)?.d2) body.append(btn(t.taper, () => makeTaper(sel)));
   showSheet(itemName(sel), body, 'edit');
   editSyncs.forEach((sync) => sync());
 }

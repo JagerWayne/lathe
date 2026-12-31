@@ -24,7 +24,7 @@ test('a blind bore and a through bore pass the checks', () => {
 
 test('the checks name the rule that fails, each as {section, feature, message} starting "Bore:"', () => {
   const wider = check(design([sec(30, 20, 20)], [sec(10, 12, 12), sec(5, 14, 14)]), limits);
-  assert.deepEqual(wider, [{ section: null, feature: null, message: wider[0].message }]);
+  assert.deepEqual(wider, [{ section: null, feature: null, bore: 1, message: wider[0].message }]);
   assert.match(wider[0].message, /^Bore: section 2: the bore gets wider going in/);
   assert.match(messages(design([sec(30, 20, 20)], [sec(10, 10, 12)]))[0], /gets wider going in/);
   assert.match(messages(design([sec(30, 20, 20)], [sec(10, 4, 4)]))[0], /^Bore: the smallest bore is 4 mm; the boring bar cuts from 9 mm/);
