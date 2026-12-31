@@ -13,6 +13,11 @@
 //   createHistory(design) -> { current(), push(design), undo(), redo(), canUndo(), canRedo() }
 //   STARTERS = [{ id, label, design }]
 //   selectionAt(design, z, radius) -> selection   z mm from the free end, radius mm of the point tapped
+//   commit(before, next, selection, limits, what) -> { design, selection } | { error, fixes }   the check every action ends with
+//   fixesFor(design, problem, limits) -> [{ label, design, selection }]   obvious fixes for one checkDesign problem
+//   addSections(design, sel, 'before'|'after'|'replace', sections, features, limits, what)   features: at from the block start
+//   splitSection(design, sel, sections, pick, limits, what)   same length, features stay; pick = section to select
+//   neckDesign(design, index, limits) -> { design, selection } | { error }   unchecked: toNeck with the check left out
 import { checkDesign, BLANK } from './design-program.js';
 import { FEATURES, lengthOf, geometry, profilePoints, diaAt } from './design-common.js';
 import { PITCHES } from './design-thread.js';
@@ -34,7 +39,7 @@ const indexAt = (list, z) => {
   const i = geometry(list).findIndex((s) => z < s.s1 - EPS);
   return i < 0 ? list.length - 1 : i;
 };
-const sectionOf = (design, sel) => {
+export const sectionOf = (design, sel) => {
   if (sel?.kind === 'section') return design.sections[sel.index] ? sel.index : null;
   if (sel?.kind === 'feature') {
     const f = (design.features ?? [])[sel.index];
@@ -47,11 +52,75 @@ const shrinks = (prev, s) => s.d2 < s.d1 - EPS || (prev !== null && s.d1 < prev.
 
 // Ends every action: the edit stands only if it adds no checkDesign problem. An input that already has
 // some may keep them, but the edit may not add more.
-function done(before, next, selection, limits, what) {
+// A refused edit also offers the fixes that are obvious for its first problem (see fixesFor).
+export function commit(before, next, selection, limits, what) {
   const was = checkDesign(before, limits);
   const now = checkDesign(next, limits);
-  if (now.length && (!was.length || now.length > was.length)) return { error: `${what}: ${now[0].message}` };
+  if (now.length && (!was.length || now.length > was.length)) {
+    return { error: `${what}: ${now[0].message}`, fixes: fixesFor(next, now[0], limits) };
+  }
   return { design: next, selection };
+}
+
+// Ways out of one checkDesign problem, each a whole design that checks with fewer problems than `design`.
+export function fixesFor(design, problem, limits) {
+  const out = [];
+  const feats = design.features ?? [];
+  const f = feats[problem?.feature];
+  if (f) out.push({ label: `Remove the ${f.type}`, design: { ...design, features: feats.filter((_, k) => k !== problem.feature) }, selection: null });
+  const n = problem?.section;
+  if (Number.isInteger(n) && design.sections[n]) {
+    if (/is more than/.test(problem.message)) {
+      const cap = limits.maxDiaMm - BLANK.allowMm;
+      const sections = design.sections.map((s, k) => (k === n ? { ...s, d1: Math.min(s.d1, cap), d2: Math.min(s.d2, cap) } : s));
+      out.push({ label: `Cap section ${n + 1} at ${fmt(cap)} mm`, design: { ...design, sections }, selection: { kind: 'section', index: n } });
+    }
+    if (/gets smaller towards the chuck/.test(problem.message)) {
+      const r = neckDesign(design, n, limits);
+      if (!r.error) out.push({ label: `Make section ${n + 1} a neck with a groove`, design: r.design, selection: r.selection });
+    }
+  }
+  const was = checkDesign(design, limits).length;
+  return out.filter((c) => checkDesign(c.design, limits).length < was);
+}
+
+// Puts sections before, after or in place of section sel (features on the chuck side move by the new length).
+// feats: features with `at` from the start of the new block. Replacing drops the features wholly inside.
+export function addSections(design, sel, how, news, feats, limits, what) {
+  const secs = design.sections;
+  const i = sectionOf(design, sel);
+  if (i === null) return { error: 'Select a section first.' };
+  const g = geometry(secs)[i];
+  const dl = lengthOf(news);
+  let moved;
+  let sections;
+  let selection;
+  let z0;
+  if (how === 'replace') {
+    moved = reflow(design.features ?? [], g.s1, dl - secs[i].len, [g.s0, g.s1]);
+    sections = [...secs.slice(0, i), ...news, ...secs.slice(i + 1)];
+    selection = { kind: 'section', index: i };
+    z0 = g.s0;
+  } else {
+    const k = how === 'before' ? i : i + 1;
+    z0 = how === 'before' ? g.s0 : g.s1;
+    moved = reflow(design.features ?? [], z0, dl);
+    sections = [...secs.slice(0, k), ...news, ...secs.slice(k)];
+    selection = { kind: 'section', index: k };
+  }
+  if (moved.error) return { error: `${what}: ${moved.error}` };
+  const added = (feats ?? []).map((f) => ({ ...f, at: r3(z0 + f.at) }));
+  const next = followLength({ ...design, sections, features: [...moved.features, ...added] }, design);
+  return commit(design, next, selection, limits, what);
+}
+
+// Replaces section sel with news of the same total length: the features stay where they are. pick = the new
+// section to select.
+export function splitSection(design, sel, news, pick, limits, what) {
+  const i = sectionOf(design, sel);
+  if (i === null) return { error: 'Select a section first.' };
+  const sections = [...design.sections.slice(0, i), ...news, ...design.sections.slice(i + 1)];
+  return commit(design, { ...design, sections }, { kind: 'section', index: i + pick }, limits, what);
 }
 
 // Features at or past z0 move by dz. One that crosses z0 (or the start of `gone`) blocks the edit;
@@ -105,13 +174,13 @@ export function insert(design, sel, side, limits) {
   if (before && i > 0) [d1, d2] = [secs[i - 1].d2, s.d1];
   else if (before) [d1, d2] = [Math.min(s.d1, Math.max(1, s.d1 - 2)), s.d1];
   else if (i < secs.length - 1) [d1, d2] = [s.d2, secs[i + 1].d1];
-  else [d1, d2] = [s.d2, Math.max(s.d2, Math.min(s.d2 + 2, sectionMax(limits)))];
+  else [d1, d2] = [s.d2, Math.min(s.d2 + 2, sectionMax(limits))];
   const g = geometry(secs)[i];
   const moved = reflow(design.features ?? [], before ? g.s0 : g.s1, LEN);
   if (moved.error) return { error: `Cannot insert: ${moved.error}` };
   const sections = [...secs.slice(0, k), { len: LEN, d1, d2, shape: 'line' }, ...secs.slice(k)];
   const next = followLength({ ...design, sections, features: moved.features }, design);
-  return done(design, next, { kind: 'section', index: k }, limits, 'Cannot insert');
+  return commit(design, next, { kind: 'section', index: k }, limits, 'Cannot insert');
 }
 
 function insertBore(design, j, side, limits) {
@@ -124,7 +193,7 @@ function insertBore(design, j, side, limits) {
   else if (j < bore.length - 1) [d1, d2] = [bore[j].d2, bore[j + 1].d1];
   else [d1, d2] = [bore[j].d2, bore[j].d2];
   const nb = [...bore.slice(0, k), { len: LEN, d1, d2, shape: 'line' }, ...bore.slice(k)];
-  return done(design, { ...design, bore: nb }, { kind: 'bore', index: k }, limits, 'Cannot insert');
+  return commit(design, { ...design, bore: nb }, { kind: 'bore', index: k }, limits, 'Cannot insert');
 }
 
 /** A copy of the selected section (or bore section) right after it, as a cylinder at its end diameter. */
@@ -136,7 +205,7 @@ export function duplicate(design, sel, limits) {
     if (!bore[j]) return { error: 'Select a section or bore first.' };
     const dup = { len: bore[j].len, d1: bore[j].d2, d2: bore[j].d2, shape: 'line' };
     const nb = [...bore.slice(0, j + 1), dup, ...bore.slice(j + 1)];
-    return done(design, { ...design, bore: nb }, { kind: 'bore', index: j + 1 }, limits, 'Cannot duplicate');
+    return commit(design, { ...design, bore: nb }, { kind: 'bore', index: j + 1 }, limits, 'Cannot duplicate');
   }
   if (sel?.kind !== 'section' || !secs[sel.index]) return { error: 'Select a section or bore first.' };
   const i = sel.index;
@@ -146,7 +215,7 @@ export function duplicate(design, sel, limits) {
   if (moved.error) return { error: `Cannot duplicate: ${moved.error}` };
   const sections = [...secs.slice(0, i + 1), { len: s.len, d1: s.d2, d2: s.d2, shape: 'line' }, ...secs.slice(i + 1)];
   const next = followLength({ ...design, sections, features: moved.features }, design);
-  return done(design, next, { kind: 'section', index: i + 1 }, limits, 'Cannot duplicate');
+  return commit(design, next, { kind: 'section', index: i + 1 }, limits, 'Cannot duplicate');
 }
 
 /** Removes the selected section (or bore section). Features wholly inside a removed section go with it. */
@@ -158,7 +227,7 @@ export function remove(design, sel, limits) {
     if (!bore[j]) return { error: 'Select a section or bore first.' };
     const nb = bore.filter((_, k) => k !== j);
     const selection = nb.length ? { kind: 'bore', index: Math.min(j, nb.length - 1) } : null;
-    return done(design, { ...design, bore: nb }, selection, limits, 'Cannot remove');
+    return commit(design, { ...design, bore: nb }, selection, limits, 'Cannot remove');
   }
   if (sel?.kind !== 'section' || !secs[sel.index]) return { error: 'Select a section or bore first.' };
   if (secs.length < 2) return { error: 'Cannot remove: a part needs at least one section.' };
@@ -168,7 +237,7 @@ export function remove(design, sel, limits) {
   if (moved.error) return { error: `Cannot remove: ${moved.error}` };
   const sections = secs.filter((_, k) => k !== i);
   const next = followLength({ ...design, sections, features: moved.features }, design);
-  return done(design, next, { kind: 'section', index: Math.min(i, sections.length - 1) }, limits, 'Cannot remove');
+  return commit(design, next, { kind: 'section', index: Math.min(i, sections.length - 1) }, limits, 'Cannot remove');
 }
 
 /** Changes a section's or bore section's length, diameters or shape. Length changes move the features on the chuck side. */
@@ -179,7 +248,7 @@ export function resize(design, sel, patch, limits) {
     const j = sel.index;
     if (!bore[j]) return { error: 'Select a section or bore first.' };
     const nb = bore.map((s, k) => (k === j ? { ...s, ...pick(patch) } : s));
-    return done(design, { ...design, bore: nb }, sel, limits, 'Cannot resize');
+    return commit(design, { ...design, bore: nb }, sel, limits, 'Cannot resize');
   }
   const secs = design.sections;
   if (sel?.kind !== 'section' || !secs[sel.index]) return { error: 'Select a section or bore first.' };
@@ -194,7 +263,7 @@ export function resize(design, sel, patch, limits) {
   }
   const sections = secs.map((x, k) => (k === i ? s : x));
   const next = followLength({ ...design, sections, features }, design);
-  return done(design, next, sel, limits, 'Cannot resize');
+  return commit(design, next, sel, limits, 'Cannot resize');
 }
 
 /** Changes settings of one feature (not its type). Values are numbers; side is 'in' or 'out'. */
@@ -209,7 +278,7 @@ export function setFeature(design, index, patch, limits) {
     if (!ok) return { error: `${k} must be ${k === 'side' ? 'in or out' : 'a number'}.` };
   }
   const features = list.map((x, k) => (k === index ? { ...f, ...patch } : x));
-  return done(design, { ...design, features }, { kind: 'feature', index }, limits, `Cannot change the ${f.type}`);
+  return commit(design, { ...design, features }, { kind: 'feature', index }, limits, `Cannot change the ${f.type}`);
 }
 
 // Feature candidates for the selected section, most natural first. Each is { feats, main }: the new
@@ -344,8 +413,16 @@ function neckOf(s, prev) {
 export function toNeck(design, sel, limits) {
   const i = sectionOf(design, sel);
   if (i === null) return { error: 'Select a section first.' };
+  const r = neckDesign(design, i, limits);
+  if (r.error) return r;
+  return commit(design, r.design, r.selection, limits, 'Cannot make a neck');
+}
+
+// The neck as a design, not yet checked: section i keeps the diameter it had before the step, and a groove cuts it down.
+export function neckDesign(design, i, limits) {
   const secs = design.sections;
   const prev = i > 0 ? secs[i - 1] : null;
+  if (!secs[i]) return { error: 'Select a section first.' };
   if (!shrinks(prev, secs[i])) return { error: `Section ${i + 1} does not shrink towards the chuck, so it needs no neck.` };
   const s = secs[i];
   const blade = limits.groove.bladeMm;
@@ -354,44 +431,20 @@ export function toNeck(design, sel, limits) {
   const at = geometry(secs)[i].s0;
   const sections = secs.map((x, k) => (k === i ? n.section : x));
   const features = [...(design.features ?? []), { type: 'groove', side: 'out', at: r3(at), width: s.len, dia: n.dia }];
-  return done(design, { ...design, sections, features }, { kind: 'section', index: i }, limits, 'Cannot make a neck');
+  return { design: { ...design, sections, features }, selection: { kind: 'section', index: i } };
 }
 
-/** Turns the part round: the free end becomes the chuck end. Sections that shrink the wrong way get necks. */
+/** Turns the part round: the free end becomes the chuck end. Features and bore mirror with it. */
 export function flip(design, limits) {
   const T = lengthOf(design.sections);
   const bore = design.bore ?? [];
   if (bore.length && Math.abs(lengthOf(bore) - T) > EPS) {
     return { error: 'Cannot flip: the bore is blind, so it opens only at the free end. Make it go through, or remove it, first.' };
   }
-  const blade = limits.groove.bladeMm;
-  const sections = [];
-  const grooves = [];
-  let at = 0;
-  for (const s0 of [...design.sections].reverse()) {
-    const s = { ...s0, d1: s0.d2, d2: s0.d1 };
-    const prev = sections.at(-1) ?? null;
-    if (shrinks(prev, s)) {
-      if (s.len < blade - EPS) return { error: `Cannot flip: a ${fmt(s.len)} mm section needs a neck, and the parting blade needs ${blade} mm.` };
-      const n = neckOf(s, prev);
-      sections.push(n.section);
-      grooves.push({ type: 'groove', side: 'out', at: r3(at), width: s.len, dia: n.dia });
-    } else {
-      sections.push(s);
-    }
-    at += s.len;
-  }
+  const sections = [...design.sections].reverse().map((s) => ({ ...s, d1: s.d2, d2: s.d1 }));
   const moved = (design.features ?? []).map((f) => ({ ...f, at: r3(T - (f.type === 'crossHole' ? f.at : f.at + (f.len ?? f.width ?? 0))) }));
-  for (const g of grooves) {
-    const hit = moved.find((f) => {
-      const [a, b] = spanOf(f);
-      return a < g.at + g.width - EPS && b > g.at + EPS;
-    });
-    if (hit) return { error: `Cannot flip: the neck at ${fmt(g.at)} mm would cut into the ${hit.type} there.` };
-  }
-  const features = [...moved, ...grooves];
-  const next = { ...design, sections, bore: [...bore].reverse().map((s) => ({ ...s, d1: s.d2, d2: s.d1 })), features };
-  return done(design, next, null, limits, 'Cannot flip');
+  const next = { ...design, sections, bore: [...bore].reverse().map((s) => ({ ...s, d1: s.d2, d2: s.d1 })), features: moved };
+  return commit(design, next, null, limits, 'Cannot flip');
 }
 
 /** Undo and redo for a design. One entry per push; a push identical to the current design is ignored. */
