@@ -364,16 +364,15 @@
       <button class="btn primary" type="button" id="design-write" disabled></button>
     </header>
     <p id="design-status" class="design-status" role="status"><span id="design-status-text"></span><button class="btn" type="button" id="design-deselect" hidden></button></p>
+    <div class="design-viewbar">
+      <div class="design-seg" role="group">
+        <button class="btn" type="button" id="design-view-3d" aria-pressed="true"></button>
+        <button class="btn" type="button" id="design-view-side" aria-pressed="false"></button>
+      </div>
+    </div>
     <div class="design-view">
       <div id="design-3d" class="design-3d"></div>
       <div class="design-editor" id="design-side" hidden><svg id="design-svg" role="img" aria-label="Side profile of the part"></svg></div>
-      <div class="design-viewbar">
-        <div class="design-seg" role="group">
-          <button class="btn" type="button" id="design-view-3d" aria-pressed="true"></button>
-          <button class="btn" type="button" id="design-view-side" aria-pressed="false"></button>
-        </div>
-        <button class="btn" type="button" id="design-reset-view" hidden></button>
-      </div>
     </div>
     <div class="design-strip" id="design-chips" role="toolbar"></div>
     <div id="design-messages" class="design-messages" role="alert"></div>

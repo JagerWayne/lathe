@@ -31,9 +31,14 @@ const TYPES = Object.keys(FEATURES);
 const SIDED = ['groove', 'thread'];               // features with a side: out or in
 const INTS = ['sides', 'count', 'teeth'];         // typed as whole numbers
 const PITCHES = thread.PITCHES ?? [1, 1.5, 2, 3, 4, 6];
-const MODULES = [0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3];   // gear modules offered (mm)
+const LIVE = CONFIG.tools.liveTools;               // cutter sizes: the end mills, drills and gear cutters on the post
 const STEP = { len: 1, at: 1, width: 0.5, dia: 0.5, d1: 0.5, d2: 0.5, depth: 0.5, across: 0.5, module: 0.25 };
 const FIXABLE = /smaller|give it a diameter/;      // a problem a neck or a flip can cure
+const SIZE_LISTS = {                              // the typed size of a feature that must be a cutter size
+  slot: { width: LIVE.endRadial.sizes },
+  crossHole: { dia: LIVE.drillRadial.sizes },
+  gear: { module: LIVE.gear.modules }
+};
 const LIST = { section: 'sections', bore: 'bore', feature: 'features' };
 const DRAFT = 'lathe-design-draft';               // kept while the page is open and after a reload
 const SAVED = 'lathe-designs';                    // named designs on this phone
@@ -66,7 +71,7 @@ const history = createHistory(design);
 
 let selection = null;                             // null | { kind, index }
 let problems = [];                                // checkDesign result for the design on screen
-let note = { text: '', err: false };              // a message for the status line (an error or a result)
+let note = { text: '', err: false, fix: null };   // a message for the status line; fix: { index, design } when a neck or flip can cure it
 let panelMode = null;                             // null (the bar) | 'edit' (the Edit sheet) | 'sheet'
 let editSyncs = [];                               // the Edit sheet's boxes: refreshed after each change
 let viewMode = '3d';                              // '3d' or 'side': one at a time
@@ -118,9 +123,10 @@ function summary(sel) {
 }
 
 // ---- Edits: every change goes through design-edit.js; an error is shown plainly -----------------
-function flash(text, err = false) {
-  note = { text, err };
+function flash(text, err = false, fix = null) {   // fix: { index, design } = the section, and the design with the refused edit in it
+  note = { text, err, fix };
   renderHeader();
+  renderMessages();
 }
 /** Takes a result of design-edit.js: { design, selection } or { error }. Returns true when it was applied. */
 function apply(result) {
@@ -135,7 +141,7 @@ function apply(result) {
 }
 /** Keeps the design as a step in the undo history (only when it changed) and redraws. */
 function commit() {
-  note = { text: '', err: false };
+  note = { text: '', err: false, fix: null };
   if (JSON.stringify(design) !== JSON.stringify(history.current())) history.push(clone(design));
   renderAll();
 }
@@ -150,17 +156,36 @@ function restoreFromHistory() {
   selection = validSel(selection);
   panelMode = null;
   editSyncs = [];
-  note = { text: '', err: false };
+  note = { text: '', err: false, fix: null };
   renderAll();
 }
 
+/** The design with a patch put on a section or bore as is, without checks: the input of a neck or flip. */
+function withPatch(base, sel, patch) {
+  const list = base[LIST[sel.kind]].map((x, k) => (k === sel.index ? { ...x, ...patch } : x));
+  return { ...base, [LIST[sel.kind]]: list };
+}
+
+/** A cylinder (Start Ø = End Ø) changes as a whole: design-edit refuses one end alone, so both ends move. */
+function coupled(base, sel, patch) {
+  if (sel.kind === 'feature' || !('d1' in patch || 'd2' in patch)) return patch;
+  const item = base[LIST[sel.kind]][sel.index];
+  if (!item || item.d1 !== item.d2) return patch;
+  const v = 'd1' in patch ? patch.d1 : patch.d2;
+  return { ...patch, d1: v, d2: v };
+}
+
 function setField(sel, key, value, final) {
-  const patch = { [key]: value };
+  const patch = sel.kind === 'feature' ? { [key]: value } : coupled(design, sel, { [key]: value });
   const r = sel.kind === 'feature' ? setFeature(design, sel.index, patch, LIMITS) : resize(design, sel, patch, LIMITS);
-  if (r.error) { flash(r.error, true); return; }
+  if (r.error) {
+    flash(r.error, true, sel.kind === 'section' && FIXABLE.test(r.error) ? { index: sel.index, design: withPatch(design, sel, patch) } : null);
+    return false;
+  }
   design = r.design;
   if (final) commit();
-  else renderAll();
+  else { note = { text: '', err: false, fix: null }; renderAll(); }
+  return true;
 }
 
 function addSection() {
@@ -188,15 +213,15 @@ function handles() {
       out.push({ b, z: Z[b], d: c.d1, edits: (v, z) => [...lens(b, z), [sec(b), { d1: v }]] });
     }
   }
-  out.push({ b: n, z: Z[n], d: sections[n - 1].d2, edits: (v) => [[sec(n - 1), { d2: v }]] });
+  out.push({ b: n, z: Z[n], d: sections[n - 1].d2, edits: (v, z) => [[sec(n - 1), { len: z - Z[n - 1], d2: v }]] });
   return out;
 }
-/** Applies a list of [sel, patch] to a design in turn. Returns { design } or { error }. */
+/** Applies a list of [sel, patch] to a design in turn. Returns { design } or { error, index, design } (the section refused, and the design as it would be). */
 function applyList(base, list) {
   let d = base;
   for (const [sel, patch] of list) {
-    const r = resize(d, sel, patch, LIMITS);
-    if (r.error) return r;
+    const r = resize(d, sel, coupled(d, sel, patch), LIMITS);
+    if (r.error) return { ...r, index: sel.index, design: withPatch(d, sel, coupled(d, sel, patch)) };
     d = r.design;
   }
   return { design: d };
@@ -310,9 +335,9 @@ svg.addEventListener('pointermove', (e) => {
   const v = clampD(drag.d0 - ((e.clientY - drag.sy) * 2) / g.s);
   const z = h.b ? clampZ(h.b, snap(drag.z0 - (e.clientX - drag.sx) / g.s)) : drag.z0;
   const r = applyList(base, h.edits(v, z));
-  if (r.error) { flash(r.error, true); return; }
+  if (r.error) { flash(r.error, true, FIXABLE.test(r.error) ? { index: r.index, design: r.design } : null); return; }
   design = r.design;
-  note = { text: '', err: false };
+  note = { text: '', err: false, fix: null };
   renderAll();
 });
 function endPointer() {
@@ -324,9 +349,10 @@ function endPointer() {
     return;
   }
   if (tap && geo) {
-    const z = geo.total - (tap.x - geo.x(geo.total)) / geo.s;
+    const { x, y } = tap;
     tap = null;
-    select(selectionAt(design, z, 10 / geo.s));
+    const z = geo.total - (x - geo.x(geo.total)) / geo.s;
+    select(selectionAt(design, z, Math.abs(y - geo.cy) / geo.s));
   }
   tap = null;
 }
@@ -334,8 +360,15 @@ svg.addEventListener('pointerup', endPointer);
 svg.addEventListener('pointercancel', endPointer);
 
 // ---- Chips, problems and the status line -----------------------------------------------------------
+/** The item a problem is about: a section, a feature, the bore (its checks give no index), or null for the whole part. */
+function problemSel(p) {
+  if (p.section != null) return { kind: 'section', index: p.section };
+  if (p.feature != null) return { kind: 'feature', index: p.feature };
+  if (/^Bore/.test(p.message) && design.bore.length) return { kind: 'bore', index: 0 };
+  return null;
+}
 function renderChips() {
-  const bad = (sel) => problems.some((p) => (sel.kind === 'section' ? p.section === sel.index : sel.kind === 'feature' && p.feature === sel.index));
+  const bad = (sel) => problems.some((p) => sameSel(problemSel(p), sel));
   const list = [
     ...design.sections.map((_, i) => ({ kind: 'section', index: i })),
     ...design.bore.map((_, i) => ({ kind: 'bore', index: i })),
@@ -354,16 +387,19 @@ function renderChips() {
 function renderMessages() {
   const nodes = [];
   for (const p of problems.slice(0, 3)) {
-    const sel = p.section != null ? { kind: 'section', index: p.section } : p.feature != null ? { kind: 'feature', index: p.feature } : null;
+    const sel = problemSel(p);
     if (sel) nodes.push(btn(p.message, () => select(sel), 'dz-prob'));
     else nodes.push(Object.assign(document.createElement('p'), { textContent: p.message }));
   }
   if (problems.length > 3) nodes.push(Object.assign(document.createElement('p'), { textContent: t.moreProblems.replace('{n}', problems.length - 3) }));
-  const fix = problems.find((p) => p.section != null && FIXABLE.test(p.message));
-  if (fix) {
+  // A section that gets smaller towards the chuck: design-edit refuses it, so the neck and flip are offered here
+  const fixAt = problems.find((p) => p.section != null && FIXABLE.test(p.message))
+    ? { index: problems.find((p) => p.section != null && FIXABLE.test(p.message)).section, design }
+    : note.fix;
+  if (fixAt && design.sections[fixAt.index]) {
     const row = div('dz-fix');
-    row.append(btn(t.neck, () => apply(toNeck(design, { kind: 'section', index: fix.section }, LIMITS))),
-      btn(t.flip, () => apply(flip(design, LIMITS))));
+    row.append(btn(t.neck, () => apply(toNeck(fixAt.design, { kind: 'section', index: fixAt.index }, LIMITS))),
+      btn(t.flip, () => apply(flip(fixAt.design, LIMITS))));
     nodes.push(row);
   }
   $('design-messages').replaceChildren(...nodes);
@@ -427,6 +463,12 @@ function closeSheet() {
   renderAll();
 }
 
+/** Options for a size that must be a cutter size; a saved value that is not in the list is kept as an option. */
+function sizeOptions(list, current) {
+  const values = list.includes(current) ? list : [...list, current].sort((a, b) => a - b);
+  return values.map((v) => [String(v), String(v)]);
+}
+
 function fieldsFor(sel) {
   if (sel.kind !== 'feature') {
     return [
@@ -440,8 +482,9 @@ function fieldsFor(sel) {
   const out = [];
   if (SIDED.includes(f.type)) out.push({ key: 'side', label: t.side, options: [['out', t.sideNames.out], ['in', t.sideNames.in]] });
   for (const k of FEATURES[f.type]) {
-    if (k === 'pitch') out.push({ key: k, label: t.fields.pitch, options: PITCHES.map((p) => [String(p), String(p)]), num: true });
-    else if (k === 'module') out.push({ key: k, label: t.fields.module, options: MODULES.map((m) => [String(m), String(m)]), num: true });
+    const list = SIZE_LISTS[f.type]?.[k];
+    if (k === 'pitch') out.push({ key: k, label: t.fields.pitch, options: sizeOptions(PITCHES, f.pitch), num: true });
+    else if (list) out.push({ key: k, label: t.fields[k], options: sizeOptions(list, f[k]), num: true });
     else out.push({ key: k, label: t.fields[k], step: STEP[k] ?? 1, int: INTS.includes(k) });
   }
   return out;
@@ -467,6 +510,7 @@ function fieldRow(sel, fd) {
   const bump = (dir) => {
     const v = Math.max(fd.int ? 1 : 0, +(Number(current()) + dir * fd.step).toFixed(2));
     setField(sel, fd.key, fd.int ? Math.round(v) : v, true);
+    input.value = fmt(current());
   };
   const stepper = div('dz-stepper');
   const minus = btn('−', () => bump(-1), 'btn dz-step');
@@ -480,7 +524,9 @@ function fieldRow(sel, fd) {
     if (input.value.trim() === '' || !Number.isFinite(v) || v < 0) return;   // never NaN: the old value stays
     setField(sel, fd.key, fd.int ? Math.round(v) : v, false);
   });
-  input.addEventListener('change', () => commit());
+  input.addEventListener('blur', () => { input.value = fmt(current()); });
+  // Leaving the box re-draws only when the value was taken: a refused value keeps its message and its buttons
+  input.addEventListener('change', () => { if (JSON.stringify(design) !== JSON.stringify(history.current())) commit(); });
   editSyncs.push(() => { if (document.activeElement !== input) input.value = fmt(current()); });
   row.append(stepper);
   return row;
@@ -595,7 +641,6 @@ function setViewMode(mode) {
   viewMode = mode;
   $('design-3d').hidden = mode !== '3d';
   $('design-side').hidden = mode !== 'side';
-  $('design-reset-view').hidden = mode !== '3d';
   $('design-view-3d').setAttribute('aria-pressed', String(mode === '3d'));
   $('design-view-side').setAttribute('aria-pressed', String(mode === 'side'));
   renderView();
@@ -668,7 +713,6 @@ $('design-redo').textContent = t.redo;
 $('design-write').textContent = t.write;
 $('design-view-3d').textContent = t.view3d;
 $('design-view-side').textContent = t.viewSide;
-$('design-reset-view').textContent = t.resetView;
 $('btn-design').textContent = t.button;
 
 $('design-undo').addEventListener('click', () => { if (history.canUndo()) { history.undo(); restoreFromHistory(); } });
@@ -676,7 +720,6 @@ $('design-redo').addEventListener('click', () => { if (history.canRedo()) { hist
 $('design-deselect').addEventListener('click', () => select(null));
 $('design-view-3d').addEventListener('click', () => setViewMode('3d'));
 $('design-view-side').addEventListener('click', () => setViewMode('side'));
-$('design-reset-view').addEventListener('click', () => view?.resetView());
 
 $('btn-design').addEventListener('click', () => {
   if (dialog.open) return;

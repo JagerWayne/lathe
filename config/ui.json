@@ -224,7 +224,6 @@
   "stlFailed": "Could not make a design from that file",
     "view3d": "3D",
     "viewSide": "Side",
-    "resetView": "Reset view",
     "undo": "Undo",
     "redo": "Redo",
     "done": "Done",
