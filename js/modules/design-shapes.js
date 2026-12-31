@@ -13,6 +13,10 @@
 import { geometry, normalise } from './design-common.js';
 import { gearData } from '../sim/gearmath.js';
 import { sectionOf, commit, addSections, splitSection, fixesFor } from './design-edit.js';
+
+// A run-out groove for the threading tool: a little under the thread root, about two pitches wide.
+// Not a DIN 76 relief (no checked table); a standard entry may give its own.
+const reliefOf = (t) => t.relief ?? { width: Math.ceil(2 * t.pitch), dia: Math.round((t.dia - 1.4 * t.pitch) * 10) / 10 };
 import { THREADS, GROOVES, HEADS } from './design-standards.js';
 
 const LEN = 10;          // mm: default length of a new section
@@ -55,7 +59,7 @@ const FORM = {
     const t = THREADS.length ? near(THREADS, 'dia', c.D) : null;
     return [
       pick('size', 'Thread', t?.id ?? null, THREADS.map((x) => [x.id, x.label])),
-      num('len', 'Thread length', Math.max(0, lenOf(c) - (t?.relief.width ?? 0)), 0.1)
+      num('len', 'Thread length', Math.max(0, lenOf(c) - (t ? reliefOf(t).width : 0)), 0.1)
     ];
   },
   groove: (c) => {
@@ -153,14 +157,15 @@ const ITEMS = {
       const t = THREADS.find((x) => x.id === v.size);
       if (!t) return { error: 'Pick a thread size.' };
       if (!(v.len > 0)) return { error: 'The thread length must be above zero.' };
-      const rw = t.relief.width;
+      const relief = reliefOf(t);
+      const rw = relief.width;
       if (v.len + rw > c.s.len + EPS) return { error: `Section ${c.i + 1} is ${fmt(c.s.len)} mm long; the thread and its relief groove need ${fmt(v.len + rw)} mm.` };
       // The section takes the thread's diameter; the thread runs from its start, the relief groove follows it
       const sections = c.design.sections.map((x, k) => (k === c.i ? { len: x.len, d1: t.dia, d2: t.dia, shape: 'line' } : x));
       const at = c.g.s0;
       const feats = [
         { type: 'thread', side: 'out', at: r3(at), len: r3(v.len), pitch: t.pitch },
-        { type: 'groove', side: 'out', at: r3(at + v.len), width: rw, dia: t.relief.dia }
+        { type: 'groove', side: 'out', at: r3(at + v.len), width: rw, dia: relief.dia }
       ];
       return onFeatures(c, { ...c.design, sections }, feats, 0, `Cannot add the ${t.label} thread`);
     }

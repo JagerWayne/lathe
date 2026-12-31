@@ -20,7 +20,6 @@ export const THREADS = [
   { id: 'M24', label: 'M24 x 3', dia: 24, pitch: 3, sides: ['out', 'in'], bore: 21 }
 ];
 export const GROOVES = [
-  { id: 'circlip8', label: 'Circlip DIN 471, shaft 8', kind: 'circlip', forDia: 8, width: 0.9, dia: 7.6 },
   { id: 'circlip10', label: 'Circlip DIN 471, shaft 10', kind: 'circlip', forDia: 10, width: 1.1, dia: 9.6 },
   { id: 'circlip12', label: 'Circlip DIN 471, shaft 12', kind: 'circlip', forDia: 12, width: 1.1, dia: 11.5 },
   { id: 'circlip16', label: 'Circlip DIN 471, shaft 16', kind: 'circlip', forDia: 16, width: 1.1, dia: 15.2 },

@@ -24,12 +24,12 @@ const FIXTURE = {
   HEADS: [{ id: 'hex17', label: '17 mm hex', sides: 6, across: 17 }]
 };
 function withStandards(fn) {
-  const added = Object.keys(FIXTURE).filter((k) => STD[k].length === 0);
-  for (const k of added) STD[k].push(...FIXTURE[k]);
+  // Swap the real lists for fixed ones, so the tests do not move when a size is added
+  const real = Object.fromEntries(Object.keys(FIXTURE).map((k) => [k, STD[k].splice(0, STD[k].length, ...FIXTURE[k])]));
   try {
     fn();
   } finally {
-    for (const k of added) STD[k].length = 0;
+    for (const k of Object.keys(FIXTURE)) STD[k].splice(0, STD[k].length, ...real[k]);
   }
 }
 
