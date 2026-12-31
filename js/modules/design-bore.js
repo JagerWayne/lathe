@@ -38,13 +38,14 @@ export function check(design, limits) {
   let prev = null;
   bore.forEach((s, i) => {
     const n = i + 1;
-    if (!(s.len > 0)) add(`section ${n}: length must be above zero.`);
-    else if (!(s.d1 >= 0 && s.d2 >= 0)) add(`section ${n}: diameter cannot be negative.`);
-    else if (!(Math.max(s.d1, s.d2) > 0)) add(`section ${n}: give it a diameter.`);
+    const addSection = (message) => out.push({ section: null, feature: null, bore: i, message: `Bore: ${message}` });
+    if (!(s.len > 0)) addSection(`section ${n}: length must be above zero.`);
+    else if (!(s.d1 >= 0 && s.d2 >= 0)) addSection(`section ${n}: diameter cannot be negative.`);
+    else if (!(Math.max(s.d1, s.d2) > 0)) addSection(`section ${n}: give it a diameter.`);
     else if (s.d2 > s.d1 + EPS || (prev !== null && s.d1 > prev + EPS)) {
-      add(`section ${n}: the bore gets wider going in. Bores get smaller towards the back.`);
+      addSection(`section ${n}: the bore gets wider going in. Bores get smaller towards the back.`);
     }
-    if (!SHAPES.includes(s.shape)) add(`section ${n}: shape must be line, convex or concave.`);
+    if (!SHAPES.includes(s.shape)) addSection(`section ${n}: shape must be line, convex or concave.`);
     prev = s.d2;
   });
   if (out.length) return out;
