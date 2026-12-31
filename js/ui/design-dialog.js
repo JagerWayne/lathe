@@ -23,7 +23,7 @@ const PAD = 26;                                   // px round the profile: room 
 const HIT = 30;                                   // px: a touch this close to a corner picks it
 const MIN_LEN = 0.5;                              // mm
 const MIN_D = 0;                                  // mm; 0 = a pointed or rounded nose
-const LIMITS = { maxDiaMm: CONFIG.gcode.designProgram.maxBarDiaMm, maxLenMm: CONFIG.machine.stock.length.max * 10, groove: CONFIG.gcode.designProgram.groove, live: CONFIG.tools.liveTools, mill: CONFIG.gcode.designProgram.mill };
+const LIMITS = { maxDiaMm: CONFIG.gcode.designProgram.maxBarDiaMm, maxLenMm: CONFIG.machine.stock.length.max * 10, bore: CONFIG.gcode.designProgram.bore, groove: CONFIG.gcode.designProgram.groove, live: CONFIG.tools.liveTools, mill: CONFIG.gcode.designProgram.mill };
 const SHAPES = Object.keys(t.shapes);
 const TYPES = Object.keys(FEATURES);
 const SIDED = ['groove', 'thread'];               // features with a side: out or in

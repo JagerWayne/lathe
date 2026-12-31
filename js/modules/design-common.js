@@ -63,12 +63,22 @@ export function geometry(sections) {
 
 // One-way arc through both ends: a quarter circle or less, or it would turn back on itself and G71
 // could not rough it. The longer of the two sides (length, radius step) decides where the centre is.
+// A narrowing section (a bore: d2 < d1) gets its centre from the chord instead. "Convex" means the arc
+// lies at a larger diameter than the chord, the same as on the outside.
 export function arcOf(sec) {
   const ds = sec.len;
   const dr = (sec.d2 - sec.d1) / 2;
-  if (sec.shape === 'line' || !(dr > EPS)) return null;
+  if (sec.shape === 'line' || !(Math.abs(dr) > EPS)) return null;
   const convex = sec.shape === 'convex';
-  const R = (ds * ds + dr * dr) / (2 * Math.min(ds, dr));
+  const h = Math.abs(dr);
+  const R = (ds * ds + h * h) / (2 * Math.min(ds, h));
+  if (dr < 0) {
+    const L = Math.hypot(ds, dr);                       // chord length
+    const t = Math.sqrt(R * R - L * L / 4);             // centre's distance from the chord's middle
+    const sigma = convex ? -1 : 1;                      // convex: centre on the smaller-diameter side
+    const ms = (sec.s0 + sec.s1) / 2, mr = (sec.d1 + sec.d2) / 4;
+    return { convex, R, c: { s: ms + sigma * t * (-dr / L), r: mr + sigma * t * (ds / L) } };
+  }
   let c;
   if (convex) c = dr >= ds ? { s: sec.s0 + R, r: sec.d1 / 2 } : { s: sec.s1, r: sec.d2 / 2 - R };
   else c = ds >= dr ? { s: sec.s0, r: sec.d1 / 2 + R } : { s: sec.s1 - R, r: sec.d2 / 2 };
