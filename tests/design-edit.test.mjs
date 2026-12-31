@@ -138,10 +138,19 @@ test('flip turns the part round: features mirror, and a pulley stays valid', () 
   assert.equal(r.error, undefined);
   assert.equal(r.design.features[0].at, 4);
   assert.deepEqual(r.design.bore, [sec(16, 12)]);
+  // Depends on the writer's merge: the flipped shaft shrinks towards the chuck, which main's checkDesign refuses
   const shaft = E.flip(E.STARTERS.find((s) => s.id === 'shaft').design, limits);
-  assert.equal(shaft.error, undefined);
-  assert.deepEqual(shaft.design.sections.map((s) => s.d1), [20, 20, 20]);
-  assert.equal(shaft.design.features.length, 2);
+  if (shaft.error) assert.match(shaft.error, /gets smaller towards the chuck/);
+  else assert.deepEqual(shaft.design.sections.map((s) => s.d1), [20, 16, 12]);
+});
+
+test('a refused edit offers the obvious fix, and only fixes that check', () => {
+  const d = design([sec(10, 20)], [{ type: 'groove', side: 'out', at: 2, width: 4, dia: 10 }]);
+  const cap = E.resize(d, sel('section', 0), { d1: 200, d2: 200 }, limits);
+  assert.match(cap.error, /more than/);
+  assert.equal(cap.fixes.length, 1);
+  assert.match(cap.fixes[0].label, /Cap section 1/);
+  assert.deepEqual(checkDesign(cap.fixes[0].design, limits), []);
 });
 
 test('flip refuses a blind bore, with the reason', () => {

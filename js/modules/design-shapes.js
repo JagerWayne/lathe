@@ -10,4 +10,284 @@
 //     The screen shows the built design (new part selected) as the preview; Add keeps it as one undo step.
 //   fixes(design, problem, limits) -> [{ label, design, selection }]   for a { section, feature, bore, message } problem
 //   ownShape(design, sel) -> entry | null (plain JSON the screen stores); entries also work as build() ids: id 'own', values = entry
-export {};
+import { geometry, normalise } from './design-common.js';
+import { gearData } from '../sim/gearmath.js';
+import { sectionOf, commit, addSections, splitSection, fixesFor } from './design-edit.js';
+import { THREADS, GROOVES, HEADS } from './design-standards.js';
+
+const LEN = 10;          // mm: default length of a new section
+const EPS = 1e-6;
+const r3 = (v) => Math.round(v * 1000) / 1000;
+const fmt = (v) => String(+v.toFixed(2));
+const copy = (v) => JSON.parse(JSON.stringify(v));
+const near = (list, key, v) => list.reduce((a, b) => (Math.abs(b[key] - v) < Math.abs(a[key] - v) ? b : a));
+const nearNum = (list, v) => list.reduce((a, b) => (Math.abs(b - v) < Math.abs(a - v) ? b : a));
+const SHAPE_PLACES = ['before', 'after', 'replace'];
+const EDGE_PLACES = ['start', 'end'];
+
+// The selected section's context: index, geometry and a reference diameter (its largest end; 20 mm if none)
+function context(design, sel, limits) {
+  const i = sectionOf(design, sel);
+  const ok = i !== null && i >= 0;
+  const secs = design.sections ?? [];
+  return {
+    design, sel, limits, i: ok ? i : null, s: ok ? secs[i] : null,
+    g: ok ? geometry(secs)[i] : null, D: ok ? Math.max(secs[i].d1, secs[i].d2) : 20
+  };
+}
+
+const num = (key, label, value, min = 0, step = 0.5, int = false) => ({ key, label, type: 'number', value: r3(value), min, step, int });
+const pick = (key, label, value, options) => ({ key, label, type: 'select', value, options });
+const lenOf = (c) => c.s?.len ?? LEN;
+const sizes = (limits, key) => limits.live?.[key]?.sizes ?? [2];
+
+// The form of each menu item: the fields and their starting values, from the context c
+const FORM = {
+  cylinder: (c) => [num('len', 'Length', LEN, 0.1), num('d1', 'Start Ø', c.D, 0.1), num('d2', 'End Ø', c.D, 0.1)],
+  taper: (c) => [num('len', 'Length', LEN, 0.1), num('d1', 'Start Ø', c.D, 0.1), num('d2', 'End Ø', Math.max(1, c.D - 4), 0.1)],
+  rounded: (c) => [
+    num('len', 'Length', 8, 0.1), num('d1', 'Start Ø', c.D, 0.1), num('d2', 'End Ø', Math.max(1, c.D - 4), 0.1),
+    pick('shape', 'Curve', 'convex', [['convex', 'Bulges out'], ['concave', 'Hollow']])
+  ],
+  ball: (c) => [num('dia', 'Diameter', c.D, 0.1)],
+  neck: (c) => [num('len', 'Length', LEN, 0.1), num('dia', 'Neck Ø', Math.max(1, c.D - 6), 0.1)],
+  thread: (c) => {
+    const t = THREADS.length ? near(THREADS, 'dia', c.D) : null;
+    return [
+      pick('size', 'Thread', t?.id ?? null, THREADS.map((x) => [x.id, x.label])),
+      num('len', 'Thread length', Math.max(0, lenOf(c) - (t?.relief.width ?? 0)), 0.1)
+    ];
+  },
+  groove: (c) => {
+    const p = GROOVES.length ? near(GROOVES, 'forDia', c.D) : null;
+    const w = p?.width ?? 3;
+    return [
+      pick('preset', 'Groove', p?.id ?? 'custom', [['custom', 'Custom'], ...GROOVES.map((x) => [x.id, x.label])]),
+      num('offset', 'From section start', Math.max(0, (lenOf(c) - w) / 2), 0),
+      num('width', 'Width', w, 0.1), num('dia', 'Floor Ø', p?.dia ?? c.D / 2, 0.1)
+    ];
+  },
+  flats: (c) => {
+    const h = HEADS.length ? (HEADS.filter((x) => x.across < c.D).sort((a, b) => b.across - a.across)[0] ?? HEADS[0]) : null;
+    return [
+      pick('head', 'Head', h?.id ?? null, HEADS.map((x) => [x.id, x.label])),
+      num('offset', 'From section start', 0, 0), num('len', 'Length', lenOf(c), 0.1)
+    ];
+  },
+  slot: () => [num('width', 'Slot width', 3, 0.1), num('depth', 'Depth', 2, 0.1), num('count', 'Count', 1, 1, 1, true)],
+  crossHole: (c) => [
+    num('dia', 'Hole Ø', nearNum(sizes(c.limits, 'drillRadial'), c.D / 4), 0.1), num('depth', 'Depth', c.D / 4, 0.1),
+    num('count', 'Count', 1, 1, 1, true), num('pos', 'From section start', lenOf(c) / 2, 0)
+  ],
+  gear: (c) => {
+    const mods = c.limits.live?.gear?.modules ?? [1];
+    // The tooth count whose outside diameter is nearest the blank
+    let teeth = 12;
+    for (let t = 12; t <= 120; t++) if (Math.abs(gearData(mods[0], t).outsideDia - c.D) < Math.abs(gearData(mods[0], teeth).outsideDia - c.D)) teeth = t;
+    return [pick('module', 'Module', mods[0], mods.map((m) => [m, `Module ${m}`])), num('teeth', 'Teeth', teeth, 12, 1, true)];
+  },
+  repeat: () => [num('count', 'Total count', 3, 2, 1, true), num('pitch', 'Spacing', 5, 0.1)],
+  chamfer: () => [num('size', 'Size', 1, 0.1)],
+  fillet: () => [num('radius', 'Radius', 1.5, 0.1)]
+};
+
+// Checks the values against the form; returns { values } or { error }
+function validate(form, values) {
+  const out = {};
+  for (const f of form) {
+    const v = values?.[f.key];
+    if (f.type === 'select') {
+      if (!f.options.some(([o]) => o === v)) return { error: `${f.label}: pick one of the options.` };
+      out[f.key] = v;
+      continue;
+    }
+    const x = typeof v === 'string' && v.trim() !== '' ? Number(v) : v;
+    if (typeof x !== 'number' || !Number.isFinite(x)) return { error: `${f.label} must be a number.` };
+    if (f.int && !Number.isInteger(x)) return { error: `${f.label} must be a whole number.` };
+    if (x < f.min) return { error: `${f.label} must be at least ${f.min}.` };
+    out[f.key] = x;
+  }
+  return { values: out };
+}
+
+// A feature put on the selected section, or appended to the design `base`. main = which of feats is selected.
+function onFeatures(c, base, feats, main, what) {
+  const k = (c.design.features ?? []).length;
+  const next = { ...base, features: [...(c.design.features ?? []), ...feats] };
+  return commit(c.design, next, { kind: 'feature', index: k + main }, c.limits, what);
+}
+
+// A straight section is split at one end: the piece at the edge and the rest keep their diameters.
+const straight = (c) => (c.s.shape === 'line' ? null : 'A chamfer or fillet needs a straight section; this one is curved.');
+const rest = (c, k) => ({ len: r3(c.s.len - k), d1: c.s.d1, d2: c.s.d2, shape: 'line' });
+
+// Items: place is how it goes in (see the header); make(v, c, place) returns { design, selection } or { error, fixes }
+const ITEMS = {
+  cylinder: {
+    label: 'Cylinder', places: SHAPE_PLACES, fields: FORM.cylinder,
+    make: (v, c, place) => addSections(c.design, c.sel, place, [{ len: v.len, d1: v.d1, d2: v.d2, shape: 'line' }], [], c.limits, 'Cannot add a cylinder')
+  },
+  taper: {
+    label: 'Taper', places: SHAPE_PLACES, fields: FORM.taper,
+    make: (v, c, place) => addSections(c.design, c.sel, place, [{ len: v.len, d1: v.d1, d2: v.d2, shape: 'line' }], [], c.limits, 'Cannot add a taper')
+  },
+  rounded: {
+    label: 'Rounded end', places: SHAPE_PLACES, fields: FORM.rounded,
+    make: (v, c, place) => addSections(c.design, c.sel, place, [{ len: v.len, d1: v.d1, d2: v.d2, shape: v.shape }], [], c.limits, 'Cannot add a rounded end')
+  },
+  ball: {
+    label: 'Ball', places: SHAPE_PLACES, fields: FORM.ball,
+    // Two quarter arcs from a point to the full diameter and back: a sphere on the bar
+    make: (v, c, place) => {
+      const R = v.dia / 2;
+      return addSections(c.design, c.sel, place, [{ len: R, d1: 0, d2: v.dia, shape: 'convex' }, { len: R, d1: v.dia, d2: 0, shape: 'convex' }], [], c.limits, 'Cannot add a ball');
+    }
+  },
+  neck: {
+    label: 'Neck', places: SHAPE_PLACES, fields: FORM.neck,
+    make: (v, c, place) => addSections(c.design, c.sel, place, [{ len: v.len, d1: v.dia, d2: v.dia, shape: 'line' }], [], c.limits, 'Cannot add a neck')
+  },
+  thread: {
+    label: 'Thread', places: ['on'], fields: FORM.thread,
+    make: (v, c) => {
+      const t = THREADS.find((x) => x.id === v.size);
+      if (!t) return { error: 'Pick a thread size.' };
+      if (!(v.len > 0)) return { error: 'The thread length must be above zero.' };
+      const rw = t.relief.width;
+      if (v.len + rw > c.s.len + EPS) return { error: `Section ${c.i + 1} is ${fmt(c.s.len)} mm long; the thread and its relief groove need ${fmt(v.len + rw)} mm.` };
+      // The section takes the thread's diameter; the thread runs from its start, the relief groove follows it
+      const sections = c.design.sections.map((x, k) => (k === c.i ? { len: x.len, d1: t.dia, d2: t.dia, shape: 'line' } : x));
+      const at = c.g.s0;
+      const feats = [
+        { type: 'thread', side: 'out', at: r3(at), len: r3(v.len), pitch: t.pitch },
+        { type: 'groove', side: 'out', at: r3(at + v.len), width: rw, dia: t.relief.dia }
+      ];
+      return onFeatures(c, { ...c.design, sections }, feats, 0, `Cannot add the ${t.label} thread`);
+    }
+  },
+  groove: {
+    label: 'Groove', places: ['on'], fields: FORM.groove,
+    make: (v, c) => onFeatures(c, c.design, [{ type: 'groove', side: 'out', at: r3(c.g.s0 + v.offset), width: v.width, dia: v.dia }], 0, 'Cannot add the groove')
+  },
+  flats: {
+    label: 'Hex or square head', places: ['on'], fields: FORM.flats,
+    make: (v, c) => {
+      const h = HEADS.find((x) => x.id === v.head);
+      if (!h) return { error: 'Pick a head size.' };
+      return onFeatures(c, c.design, [{ type: 'flats', at: r3(c.g.s0 + v.offset), len: r3(v.len), sides: h.sides, across: h.across }], 0, `Cannot add the ${h.label}`);
+    }
+  },
+  slot: {
+    label: 'Slot', places: ['on'], fields: FORM.slot,
+    make: (v, c) => onFeatures(c, c.design, [{ type: 'slot', at: r3(c.g.s0), len: r3(c.s.len), width: v.width, depth: v.depth, count: v.count }], 0, 'Cannot add a slot')
+  },
+  crossHole: {
+    label: 'Cross hole', places: ['on'], fields: FORM.crossHole,
+    make: (v, c) => onFeatures(c, c.design, [{ type: 'crossHole', at: r3(c.g.s0 + v.pos), dia: v.dia, depth: v.depth, count: v.count }], 0, 'Cannot add a cross hole')
+  },
+  gear: {
+    label: 'Gear', places: ['on'], fields: FORM.gear,
+    make: (v, c) => onFeatures(c, c.design, [{ type: 'gear', at: r3(c.g.s0), width: r3(c.s.len), module: v.module, teeth: v.teeth }], 0, 'Cannot add a gear')
+  },
+  repeat: {
+    label: 'Repeat', places: ['on'], fields: FORM.repeat,
+    // Copies of the selected groove or cross hole, evenly spaced along the part, as one step
+    make: (v, c) => {
+      const f = c.sel?.kind === 'feature' ? c.design.features[c.sel.index] : null;
+      if (!f || (f.type !== 'groove' && f.type !== 'crossHole')) return { error: 'Select a groove or cross hole to repeat.' };
+      const copies = [];
+      for (let k = 1; k < v.count; k++) copies.push({ ...f, at: r3(f.at + k * v.pitch) });
+      return commit(c.design, { ...c.design, features: [...c.design.features, ...copies] }, c.sel, c.limits, `Cannot repeat the ${f.type}`);
+    }
+  },
+  chamfer: {
+    label: 'Chamfer', places: ['edge'], fields: FORM.chamfer,
+    make: (v, c, place) => {
+      const bad = straight(c);
+      if (bad) return { error: bad };
+      if (!(v.size < c.s.len)) return { error: `The chamfer (${fmt(v.size)} mm) must be shorter than section ${c.i + 1} (${fmt(c.s.len)} mm).` };
+      const k = v.size;
+      const cut = { len: k, d1: 0, d2: 0, shape: 'line' };
+      if (place === 'start') {
+        return splitSection(c.design, c.sel, [{ ...cut, d1: c.s.d1 - 2 * k, d2: c.s.d1 }, rest(c, k)], 0, c.limits, 'Cannot chamfer');
+      }
+      return splitSection(c.design, c.sel, [rest(c, k), { ...cut, d1: c.s.d2, d2: c.s.d2 - 2 * k }], 1, c.limits, 'Cannot chamfer');
+    }
+  },
+  fillet: {
+    label: 'Fillet', places: ['edge'], fields: FORM.fillet,
+    // The fillet is a quarter arc of radius r at the edge: convex, so it bulges out
+    make: (v, c, place) => {
+      const bad = straight(c);
+      if (bad) return { error: bad };
+      if (!(v.radius < c.s.len)) return { error: `The fillet (${fmt(v.radius)} mm) must be shorter than section ${c.i + 1} (${fmt(c.s.len)} mm).` };
+      const r = v.radius;
+      if (place === 'start') {
+        return splitSection(c.design, c.sel, [{ len: r, d1: c.s.d1 - 2 * r, d2: c.s.d1, shape: 'convex' }, rest(c, r)], 0, c.limits, 'Cannot fillet');
+      }
+      return splitSection(c.design, c.sel, [rest(c, r), { len: r, d1: c.s.d2, d2: c.s.d2 - 2 * r, shape: 'convex' }], 1, c.limits, 'Cannot fillet');
+    }
+  }
+};
+
+// The menu: thread and head items show only once the standards table has sizes for them
+const item = (id) => ({ id, label: ITEMS[id].label, places: ITEMS[id].places });
+export const MENU = [
+  { group: 'Shapes', items: ['cylinder', 'taper', 'rounded', 'ball', 'neck'].map(item) },
+  {
+    group: 'Features',
+    items: [...(THREADS.length ? ['thread'] : []), 'groove', ...(HEADS.length ? ['flats'] : []), 'slot', 'crossHole', 'gear', 'repeat'].map(item)
+  },
+  { group: 'Edges', items: ['chamfer', 'fillet'].map(item) }
+];
+
+/** The dialog's fields for menu item id at the selection, already filled with values that work there. */
+export function fields(id, design, sel, limits) {
+  const it = ITEMS[id];
+  return it ? it.fields(context(design, sel, limits)) : [];
+}
+
+/** Builds menu item id (or 'own', with a saved entry as values) at the selection, placed as `place`. */
+export function build(id, values, design, sel, place, limits) {
+  const c = context(design, sel, limits);
+  if (c.i === null) return { error: 'Select a section or feature first.' };
+  if (id === 'own') return buildOwn(values, c, place);
+  const it = ITEMS[id];
+  if (!it) return { error: `There is no ${id} on the menu.` };
+  const edge = it.places.includes('edge') && EDGE_PLACES.includes(place);
+  if (!edge && !it.places.includes(place)) return { error: `${it.label} cannot go ${place}.` };
+  const v = validate(it.fields(c), values);
+  if (v.error) return { error: v.error };
+  return it.make(v.values, c, place);
+}
+
+// A saved shape: its sections and features go in before, after or in place of the selected section
+function buildOwn(entry, c, place) {
+  if (!SHAPE_PLACES.includes(place)) return { error: 'A saved shape goes before, after or in place of a section.' };
+  const n = normalise({ sections: entry?.sections, features: entry?.features ?? [] }, { materials: [], defaultMaterial: '' });
+  if (!n) return { error: 'That saved shape is not valid.' };
+  return addSections(c.design, c.sel, place, n.sections, n.features, c.limits, 'Cannot add the saved shape');
+}
+
+/** Ways out of one checkDesign problem. */
+export function fixes(design, problem, limits) {
+  return fixesFor(design, problem, limits);
+}
+
+// A feature's span along the part (a hole's centre is its at)
+const spanOf = (f) => (f.type === 'crossHole' ? [f.at - f.dia / 2, f.at + f.dia / 2] : [f.at, f.at + (f.len ?? f.width ?? 0)]);
+
+/** The selected section as a plain entry: its one section, and the features wholly inside it (at from its start). */
+export function ownShape(design, sel) {
+  const i = sectionOf(design, sel);
+  if (i === null || i < 0) return null;
+  const g = geometry(design.sections)[i];
+  const features = (design.features ?? [])
+    .filter((f) => {
+      const [a, b] = spanOf(f);
+      return a >= g.s0 - EPS && b <= g.s1 + EPS;
+    })
+    .map((f) => ({ ...copy(f), at: r3(f.at - g.s0) }));
+  const s = design.sections[i];
+  return { label: `Section ${i + 1}`, sections: [{ len: s.len, d1: s.d1, d2: s.d2, shape: s.shape }], features };
+}
