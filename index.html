@@ -49,7 +49,7 @@
 // tests/loader.test.mjs checks FILES against the folders.
 (function () {
   var FILES = [
-      'css/gcode.css', 'css/landscape.css', 'css/picker.css', 'css/styles.css', 'config/appearance.json',
+      'css/design.css', 'css/gcode.css', 'css/landscape.css', 'css/picker.css', 'css/styles.css', 'config/appearance.json',
       'config/audio.json', 'config/blueprints.json', 'config/gcode.json', 'config/machine.json',
       'config/materials.json', 'config/physics.json', 'config/tools.json', 'config/ui.json',
       'config/version.json', 'config/view.json', 'js/config.js', 'js/constants.js', 'js/events.js',
@@ -66,7 +66,7 @@
       'js/sim/feed.js', 'js/sim/gearmath.js', 'js/sim/history.js', 'js/sim/live.js', 'js/sim/load.js',
       'js/sim/machine-control.js', 'js/sim/milling.js',
       'js/sim/tools.js', 'js/sim/update.js', 'js/sound.js', 'js/state.js', 'js/ui/cut-part.js',
-      'js/ui/ask.js', 'js/ui/dro.js', 'js/ui/drawing.js', 'js/ui/gcode-editor.js', 'js/ui/gcode-settings.js',
+      'js/ui/ask.js', 'js/ui/design-dialog.js', 'js/ui/dro.js', 'js/ui/drawing.js', 'js/ui/gcode-editor.js', 'js/ui/gcode-settings.js',
       'js/ui/gcode-tab.js', 'js/ui/gcode-run.js', 'js/ui/gcode-view.js', 'js/ui/gcode-widgets.js', 'js/ui/gcode-words.js',
       'js/ui/help.js', 'js/ui/hud.js', 'js/ui/immersive.js', 'js/ui/milling.js', 'js/ui/offline.js', 'js/ui/panels.js', 'js/ui/parts-list.js', 'js/ui/photo.js', 'js/ui/pip-zoom.js', 'js/ui/pip.js', 'js/ui/project.js', 'js/ui/sheet.js', 'js/ui/stl-import-dialog.js',
       'js/ui/problems.js', 'js/ui/samples.js', 'js/ui/settings.js', 'js/ui/sidebar.js', 'js/ui/splash.js', 'js/ui/toast.js', 'js/ui/tool-picker.js', 'js/ui/whats-new.js',
@@ -180,6 +180,7 @@
   </script>
   <link rel="stylesheet" href="css/styles.css" />
   <link rel="stylesheet" href="css/picker.css" />
+  <link rel="stylesheet" href="css/design.css" />
   <link rel="stylesheet" href="css/gcode.css" />
   <link rel="stylesheet" href="css/landscape.css" />
   <div id="splash">
@@ -346,6 +347,31 @@
     <div class="row">
       <button class="btn primary" type="button" id="drawing-save"></button>
       <button class="btn" type="button" id="drawing-close" autofocus></button>
+    </div>
+  </dialog>
+
+  <dialog id="design-dialog" class="design-dialog" aria-labelledby="design-title">
+    <div class="design-head"><h2 id="design-title"></h2><button class="btn" type="button" id="design-close"></button></div>
+    <div class="design-body">
+      <p class="design-hint" id="design-hint"></p>
+      <div class="design-preview" id="design-preview"></div>
+      <div class="design-editor"><svg id="design-svg" role="img" aria-label="Side profile of the part"></svg></div>
+      <div id="design-messages" class="design-messages" role="alert"></div>
+      <h3 class="design-h" id="design-sections-title"></h3>
+      <div id="design-rows"></div>
+      <button class="btn" type="button" id="design-add"></button>
+      <div class="design-card">
+        <label class="design-field"><span id="design-material-label"></span><select id="design-material"></select></label>
+        <label class="design-check"><input type="checkbox" id="design-partoff" /><span id="design-partoff-label"></span></label>
+      </div>
+      <div class="design-card">
+        <input type="text" id="design-name" maxlength="40" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" aria-label="Design name" />
+        <div class="row"><button class="btn primary" type="button" id="design-save"></button><button class="btn" type="button" id="design-delete"></button></div>
+        <div class="chip-row" id="design-saved"></div>
+        <p class="design-hint" id="design-empty" hidden></p>
+      </div>
+      <p id="design-status" class="design-status" role="status"></p>
+      <div class="row"><button class="btn primary" type="button" id="design-write" disabled></button></div>
     </div>
   </dialog>
 
@@ -830,6 +856,10 @@
           <div class="card-title"><span id="parts-title"></span></div>
           <div class="hint" id="parts-hint"></div>
           <ul class="parts-list" id="parts-list"></ul>
+        </div>
+        <div class="card">
+          <div class="card-title"><span>Design</span></div>
+          <button class="btn primary" id="btn-design"></button>
         </div>
         <div class="card">
           <div class="card-title"><span>Files</span></div>

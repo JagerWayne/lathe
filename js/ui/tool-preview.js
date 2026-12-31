@@ -74,6 +74,23 @@ const builders = {
     model.visible = true;
     return { model, tip: new THREE.Vector3(-3.2, 0, 0), reach: 3.4, dims: [['Point', '60°']], shared: true };
   },
+  // A turned part from the design dialog: points {z, d} in mm, z from the free end (Y is the lathe axis)
+  part({ points, total, maxDia }) {
+    const pts = [new THREE.Vector2(0, 0), ...points.map((p) => new THREE.Vector2(p.d / 20, p.z / 10)), new THREE.Vector2(0, total / 10)];
+    const material = new THREE.MeshStandardMaterial({ color: '#c9a46a', roughness: 0.55, side: THREE.DoubleSide });
+    material.userData.owned = true;   // freed with the geometry by disposeHardware
+    const mesh = new THREE.Mesh(new THREE.LatheGeometry(pts, 48), material);
+    mesh.rotation.z = -Math.PI / 2;   // the lathe axis lies along X, free end to the right
+    mesh.position.x = -total / 20;
+    const model = new THREE.Group();
+    model.add(mesh);
+    return {
+      model,
+      tip: new THREE.Vector3(),
+      reach: 100,                       // frame the whole part
+      dims: [['Length', mm(total)], ['Max Ø', mm(maxDia)]]
+    };
+  },
   chisel({ key, widthMm }) {
     const def = CONFIG.tools.manualTools[key];
     const width = widthMm ?? def.widthMm;

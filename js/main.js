@@ -38,6 +38,7 @@ import { quality, updateQuality } from './scene/quality.js';
 import { batchMachine } from './machine/batch.js';
 import { updateMeasure, measureAt } from './input/measure.js';
 import './ui/drawing.js';
+import './ui/design-dialog.js';
 import './input/handwheels.js';
 import './input/keyboard.js';
 import * as executor from './sim/executor.js';

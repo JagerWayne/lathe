@@ -448,6 +448,7 @@ dialog.addEventListener('keydown', (e) => {
 $('btn-tool-picker')?.addEventListener('click', () => {
   if (dialog.open) return;
   path = [];
+  body.prepend(previewElement);   // the design dialog may have taken it
   dialog.showModal();
   render();
 });
