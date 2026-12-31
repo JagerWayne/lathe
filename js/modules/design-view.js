@@ -1,8 +1,18 @@
 // Part designer: the 3D view the user taps. See design-common.js for the format.
 //
-//   createView(container, { onSelect(selection), onInsert(sectionIndex, 'before'|'after') })
-//     -> { show(design, selection), resetView(), dispose() }
+//   createView(container, { onSelect(selection), onInsert(sectionIndex, 'before'|'after'),
+//                           onDim(key 'len'|'d1'|'d2'),
+//                           onDrag(sectionIndex, 'start'|'end', {len, d}, done),
+//                           onEdge(sectionIndex, 'start'|'end') })
+//     -> { show(design, selection, { mode }), resetView(), dispose() }
 // selection = null | { kind: 'section'|'bore'|'feature', index }
+// mode 'select' (default): + markers add a section before/after the selected one.
+// mode 'edit': a handle at each end of the selected section instead. Dragging it along the axis sets len,
+//   dragging it radially sets that end's diameter (0.5 mm steps). onDrag reports the whole pair {len, d}
+//   (the one not dragged is unchanged) with done=false while dragging and done=true at release; the caller
+//   applies it and calls show again. The view never edits the design. A tap near an end ring of any section
+//   calls onEdge. The selected section's size labels (length, Start, End diameter) are tappable: onDim(key).
+// The design's diameters may get smaller towards the chuck (balls, necks): nothing here assumes they grow.
 import * as THREE from 'three';
 import { shapeAt, geometry as spans, profilePoints, lengthOf } from './design-common.js';
 
@@ -10,12 +20,15 @@ const FOV = 30;
 const BASE_ANGLES = 48;
 const GEAR_ANGLES = 120;           // teeth need more angle samples; only a gear pays for them
 const TAP_PX = 8;                  // moved further than this, it is an orbit, not a tap
+const REACH = 28;                  // px: how near a tap must be to a handle or an end ring
+const STEP = 0.5;                  // mm: edit drags snap to this
 const ZOOM = [0.3, 6];
 const EPS = 1e-6;
 const COLOUR = { body: 0xc9a46a, bore: 0x9c7a52, thread: 0x4fc3b8, picked: 0xff5c8a };
 const BACKGROUND = 0x1b212c;
 
 const clamp = THREE.MathUtils.clamp;
+const fmt = (v) => String(+v.toFixed(2));
 const cm = (mm) => mm / 10;        // the scene is in cm, as the other tools
 
 const CSS = `
@@ -33,6 +46,10 @@ border:2px solid #fff;background:#2f6fd6;color:#fff;font-size:30px;line-height:1
 box-shadow:0 2px 8px rgba(0,0,0,.5)}
 .dv-label{position:absolute;transform:translate(-50%,0);padding:2px 6px;border-radius:6px;background:rgba(20,24,32,.75);
 color:#dfe5ef;font-size:12px;white-space:nowrap;pointer-events:none}
+.dv-ui .dv-dim{position:absolute;min-width:0;min-height:34px;padding:0 8px;font-size:13px;background:rgba(20,24,32,.82);
+transform:translate(-50%,-50%);white-space:nowrap}
+.dv-handle{position:absolute;width:30px;height:30px;border-radius:50%;box-sizing:border-box;border:3px solid #ffd166;
+background:rgba(47,111,214,.85);transform:translate(-50%,-50%);pointer-events:none;box-shadow:0 2px 6px rgba(0,0,0,.5)}
 .dv-note{margin:1rem;font:14px system-ui,sans-serif}`;
 
 let styled = false;
@@ -146,7 +163,9 @@ function classify(design, z, r, theta) {
 }
 
 /** The 3D view inside `container` (give it a height). One WebGL context: call dispose() when the dialog closes. */
-export function createView(container, { onSelect = () => {}, onInsert = () => {} } = {}) {
+export function createView(container, {
+  onSelect = () => {}, onInsert = () => {}, onDim = () => {}, onDrag = () => {}, onEdge = () => {}
+} = {}) {
   addStyle();
   if (getComputedStyle(container).position === 'static') container.style.position = 'relative';
   let renderer;
@@ -214,13 +233,31 @@ export function createView(container, { onSelect = () => {}, onInsert = () => {}
   };
   const freeLabel = label('Free end');
   const chuckLabel = label('Chuck');
-  ui.append(tools, before, after, freeLabel, chuckLabel);
+  // The selected section's sizes: tappable, so the caller can ask for a number to type in
+  const dim = (k) => {
+    const b = button('');
+    b.className = 'dv-dim';
+    b.hidden = true;
+    b.addEventListener('click', () => onDim(k));
+    return b;
+  };
+  const dims = { len: dim('len'), d1: dim('d1'), d2: dim('d2') };
+  const handleEl = {};
+  for (const end of ['start', 'end']) {
+    handleEl[end] = document.createElement('div');
+    handleEl[end].className = 'dv-handle';
+    handleEl[end].hidden = true;
+    handleEl[end].setAttribute('aria-hidden', 'true');
+  }
+  ui.append(tools, before, after, freeLabel, chuckLabel, dims.len, dims.d1, dims.d2, handleEl.start, handleEl.end);
   container.append(canvas, ui);
 
   let part = null;                 // {mesh, geo, base, colAttr, zOf, inOf, total, maxR}
   let design = null;
   let key = '';
   let selection = null;
+  let mode = 'select';             // 'select' | 'edit'
+  let drag = null;                 // an edit drag in progress: see onDown
   let cut = false;
   let pending = false;             // a new design waits for the next frame
   let yaw = 0.3, pitch = 0.3, zoom = 1;
@@ -289,7 +326,7 @@ export function createView(container, { onSelect = () => {}, onInsert = () => {}
   }
 
   /** The design (and the selection) to show. A changed design is rebuilt once, on the next frame. */
-  function show(next, sel = null) {
+  function show(next, sel = null, opts = {}) {
     if (disposed) return;
     const k = next ? JSON.stringify(next) : '';
     if (k !== key) {
@@ -298,6 +335,7 @@ export function createView(container, { onSelect = () => {}, onInsert = () => {}
       pending = true;
     }
     selection = sel ?? null;
+    mode = opts.mode === 'edit' ? 'edit' : 'select';
     if (!pending) paint();
     invalidate();
   }
@@ -307,6 +345,89 @@ export function createView(container, { onSelect = () => {}, onInsert = () => {}
     pitch = 0.3;
     zoom = 1;
     invalidate();
+  }
+
+  // Screen position (CSS px, from the container's top left) of a scene point (cm)
+  function project(x, y, z) {
+    const v = new THREE.Vector3(x, y, z).project(camera);
+    return { x: ((v.x + 1) / 2) * container.clientWidth, y: ((1 - v.y) / 2) * container.clientHeight };
+  }
+
+  // The end ring of section index at one end: the centre's x (cm), the radius (cm) and the diameter (mm)
+  function ringOf(index, end) {
+    const g = spans(design.sections)[index];
+    const sec = design.sections[index];
+    const start = end === 'start';
+    return { zc: (start ? g.s0 : g.s1) / 10, r: (start ? sec.d1 : sec.d2) / 20, d: start ? sec.d1 : sec.d2, len: sec.len, start };
+  }
+
+  // The handle of the selected section's end: on the top silhouette of its ring, 90 degrees round from the
+  // camera. (A point facing the camera would put the axis and the radius on one screen line: no drag could
+  // split them.) Returns its screen position and the screen steps per cm outward along the axis and across
+  // the radius.
+  function handleAt(index, end) {
+    const { zc, r, d, len } = ringOf(index, end);
+    const off = camera.position.clone().sub(target);
+    const base = Math.atan2(off.z, off.y);
+    const top = (th) => project(zc, r * Math.cos(th), r * Math.sin(th));
+    const th = top(base + Math.PI / 2).y <= top(base - Math.PI / 2).y ? base + Math.PI / 2 : base - Math.PI / 2;
+    const uy = Math.cos(th), uz = Math.sin(th);
+    const outward = end === 'start' ? -1 : 1;                 // along the axis: the start end's outside is the free end
+    const p = project(zc, r * uy, r * uz);
+    const pa = project(zc + outward * 0.1, r * uy, r * uz);
+    const pr = project(zc, (r + 0.1) * uy, (r + 0.1) * uz);
+    const sA = { x: (pa.x - p.x) / 0.1, y: (pa.y - p.y) / 0.1 };
+    const sR = { x: (pr.x - p.x) / 0.1, y: (pr.y - p.y) / 0.1 };
+    return { index, end, x: p.x, y: p.y, sA, sR, len0: len, d0: d };
+  }
+
+  function handleHit(x, y) {
+    if (mode !== 'edit' || !part || selection?.kind !== 'section' || !design.sections[selection.index]) return null;
+    let best = null;
+    for (const end of ['start', 'end']) {
+      const h = handleAt(selection.index, end);
+      const dd = Math.hypot(h.x - x, h.y - y);
+      if (dd <= REACH && (!best || dd < best.dd)) best = { ...h, dd };
+    }
+    return best;
+  }
+
+  // The nearest end ring (any section) a tap is within reach of, sampled at 24 points
+  function ringHit(x, y) {
+    if (!part) return null;
+    let best = null;
+    design.sections.forEach((_, index) => {
+      for (const end of ['start', 'end']) {
+        const { zc, r } = ringOf(index, end);
+        for (let i = 0; i < 24; i++) {
+          const t = (2 * Math.PI * i) / 24;
+          const p = project(zc, r * Math.cos(t), r * Math.sin(t));
+          const dd = Math.hypot(p.x - x, p.y - y);
+          if (dd <= REACH && (!best || dd < best.dd)) best = { index, end, dd };
+        }
+      }
+    });
+    return best;
+  }
+
+  // Lengths (mm) and diameters (mm) after a drag: a and b are the cm moved outward (away from the section) along
+  // the axis and radially. Outward at either end makes the section longer or wider.
+  const snap = (v) => Math.max(STEP, Math.round(v / STEP) * STEP);
+  function dragValues(dr, a, b) {
+    return {
+      len: dr.lock === 'len' ? snap(dr.len0 + a * 10) : dr.len0,
+      d: dr.lock === 'd' ? snap(dr.d0 + 2 * b * 10) : dr.d0
+    };
+  }
+
+  // Splits a screen move (px) into cm along the axis (a) and across the radius (b) at the handle
+  function splitMove(dr, dx, dy) {
+    const det = dr.sA.x * dr.sR.y - dr.sR.x * dr.sA.y;
+    if (Math.abs(det) < 1e-9) return { a: 0, b: 0 };
+    return {
+      a: (dx * dr.sR.y - dr.sR.x * dy) / det,
+      b: (dr.sA.x * dy - dr.sA.y * dx) / det
+    };
   }
 
   function pickAt(x, y) {
@@ -324,23 +445,47 @@ export function createView(container, { onSelect = () => {}, onInsert = () => {}
   function placeOverlay(w, h) {
     const sec = selection?.kind === 'section' ? design?.sections?.[selection.index] : null;
     const g = sec ? spans(design.sections)[selection.index] : null;
-    if (!part) {
-      for (const el of [before, after, freeLabel, chuckLabel]) el.hidden = true;
-      return;
-    }
-    const at = (x, y, z) => {
-      const v = new THREE.Vector3(x, y, z).project(camera);
-      return { x: ((v.x + 1) / 2) * w, y: ((1 - v.y) / 2) * h };
+    const edit = mode === 'edit' && !!g;
+    const hideAll = () => {
+      for (const el of [before, after, freeLabel, chuckLabel, dims.len, dims.d1, dims.d2, handleEl.start, handleEl.end]) {
+        el.hidden = true;
+      }
     };
+    if (!part) return hideAll();
+    const at = (x, y, z) => project(x, y, z);
     const place = (el, p) => {
       el.hidden = false;
       el.style.left = `${p.x}px`;
       el.style.top = `${p.y}px`;
     };
-    const below = -(part.maxR / 10) - 0.8;
-    place(freeLabel, at(0, below, 0));
-    place(chuckLabel, at(part.total / 10, below, 0));
+    // The end tags sit beyond the ends on the axis, clear of the sizes
+    const tag = (p) => ({ x: clamp(p.x, 48, w - 48), y: p.y });   // a long part runs to the edge of a phone
+    place(freeLabel, tag(at(-0.9, 0, 0)));
+    place(chuckLabel, tag(at(part.total / 10 + 0.9, 0, 0)));
+    // The selected section's length above it, its Start and End diameters below each end
+    const GAP = 0.6;   // cm
     if (g) {
+      place(dims.len, at((g.s0 + g.s1) / 20, Math.max(sec.d1, sec.d2) / 20 + GAP, 0));
+      const p1 = at(g.s0 / 10, -sec.d1 / 20 - GAP, 0);
+      const p2 = at(g.s1 / 10, -sec.d2 / 20 - GAP, 0);
+      if (Math.abs(p1.x - p2.x) < 110 && Math.abs(p1.y - p2.y) < 40) p2.y = p1.y + 40;   // a short section: stagger them
+      place(dims.d1, p1);
+      place(dims.d2, p2);
+      dims.len.textContent = `${fmt(sec.len)} mm`;
+      dims.d1.textContent = `Start Ø ${fmt(sec.d1)}`;
+      dims.d2.textContent = `End Ø ${fmt(sec.d2)}`;
+    } else {
+      dims.len.hidden = dims.d1.hidden = dims.d2.hidden = true;
+    }
+    for (const end of ['start', 'end']) {
+      if (!edit) {
+        handleEl[end].hidden = true;
+        continue;
+      }
+      const hd = handleAt(selection.index, end);
+      place(handleEl[end], hd);
+    }
+    if (g && !edit) {
       // Each marker sits beyond its end, pushed away from the section's middle, so the two stay apart on screen
       const b = at(g.s0 / 10, sec.d1 / 20, 0);
       const a = at(g.s1 / 10, sec.d2 / 20, 0);
@@ -389,18 +534,45 @@ export function createView(container, { onSelect = () => {}, onInsert = () => {}
     const [a, b] = [...pts.values()];
     return Math.hypot(a.x - b.x, a.y - b.y);
   };
+  // A drag that has moved reports its last values as done; a drag that did not move was a tap on a handle
+  function endDrag(done) {
+    const dr = drag;
+    drag = null;
+    if (dr?.moved) onDrag(dr.index, dr.end, dr.v, done);
+    return dr;
+  }
   function onDown(e) {
+    const r = canvas.getBoundingClientRect();
     canvas.setPointerCapture(e.pointerId);
     pts.set(e.pointerId, { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, moved: false });
     if (pts.size > 1) {
+      endDrag(true);
       multi = true;
       spread0 = spread();
       zoom0 = zoom;
+      return;
     }
+    const h = handleHit(e.clientX - r.left, e.clientY - r.top);
+    if (h) drag = { ...h, id: e.pointerId, x0: e.clientX, y0: e.clientY, moved: false, lock: null, v: null };
   }
   function onMove(e) {
     const p = pts.get(e.pointerId);
     if (!p) return;
+    if (drag && drag.id === e.pointerId && pts.size === 1) {
+      const dx = e.clientX - drag.x0;
+      const dy = e.clientY - drag.y0;
+      if (!drag.moved) {
+        if (Math.hypot(dx, dy) < TAP_PX) return;
+        drag.moved = true;
+      }
+      const { a, b } = splitMove(drag, dx, dy);
+      if (!drag.lock) drag.lock = Math.abs(a) * Math.hypot(drag.sA.x, drag.sA.y) >= Math.abs(b) * Math.hypot(drag.sR.x, drag.sR.y) ? 'len' : 'd';
+      const v = dragValues(drag, a, b);
+      const sent = drag.v;
+      drag.v = v;
+      if (!sent || sent.len !== v.len || sent.d !== v.d) onDrag(drag.index, drag.end, v, false);
+      return;
+    }
     if (pts.size > 1) {
       p.x = e.clientX;
       p.y = e.clientY;
@@ -420,13 +592,24 @@ export function createView(container, { onSelect = () => {}, onInsert = () => {}
   function onUp(e) {
     const p = pts.get(e.pointerId);
     pts.delete(e.pointerId);
+    if (drag && drag.id === e.pointerId) {
+      const dr = endDrag(true);
+      if (!dr.moved) onEdge(dr.index, dr.end);
+      if (pts.size === 0) multi = false;
+      return;
+    }
     if (!p) return;
     const tap = pts.size === 0 && !multi && !p.moved;
     if (pts.size === 0) multi = false;
-    if (tap) choose(pickAt(e.clientX, e.clientY));
+    if (!tap) return;
+    const r = canvas.getBoundingClientRect();
+    const hit = mode === 'edit' ? ringHit(e.clientX - r.left, e.clientY - r.top) : null;
+    if (hit) onEdge(hit.index, hit.end);
+    else choose(pickAt(e.clientX, e.clientY));
   }
   function onCancel(e) {
     pts.delete(e.pointerId);
+    if (drag && drag.id === e.pointerId) endDrag(true);
     if (pts.size === 0) multi = false;
   }
   function onWheel(e) {
