@@ -5,10 +5,12 @@ import { readFileSync } from 'node:fs';
 import { compile } from '../js/gcode/interpreter.js';
 import { arcPoints } from '../js/gcode/arcs.js';
 import { checkDesign, blankFor, profilePoints, designProgram, BLANK } from '../js/modules/design-program.js';
+import { envelopeOf } from '../js/modules/design-common.js';
+import { bladeFor } from '../js/modules/design-groove.js';
 
 const config = JSON.parse(readFileSync(new URL('../config/gcode.json', import.meta.url)));
-const limits = { maxDiaMm: config.designProgram.maxBarDiaMm, maxLenMm: 200 };
 const cfg = config.designProgram;
+const limits = { maxDiaMm: cfg.maxBarDiaMm, maxLenMm: 200, groove: cfg.groove };
 const near = (a, b, tol = 1e-6) => assert.ok(Math.abs(a - b) <= tol, `${a} != ${b}`);
 const sec = (len, d1, d2, shape = 'line') => ({ len, d1, d2, shape });
 const design = (sections, extra = {}) => ({ material: 'maple', partOff: false, sections, ...extra });
@@ -18,7 +20,7 @@ const total = (d) => d.sections.reduce((t, s) => t + s.len, 0);
 function compileDesign(d) {
   const p = designProgram(d, { tools: config.tools, cfg, faceZ: config.facingAllowanceMm });
   const b = blankFor(d, limits);
-  const r = compile(p.text, { ...config, workOffsets: { G54: { x: 0, z: b.lenMm - config.facingAllowanceMm } }, start: { x: 150, z: 50 } });
+  const r = compile(p.text, { ...config, tools: { ...config.tools, ...p.toolsToAdd }, workOffsets: { G54: { x: 0, z: b.lenMm - config.facingAllowanceMm } }, start: { x: 150, z: 50 } });
   return { p, r, b };
 }
 
@@ -31,6 +33,9 @@ const CASES = {
   fullBar: design([sec(10, 90, limits.maxDiaMm - BLANK.allowMm)]),
   tinyPart: design([sec(3, 6, 6)], { material: 'al6061' }),
   overForty: design([sec(20, 44, 44)], { partOff: true }),
+  ball: design([sec(6, 6, 6), sec(7, 6, 20, 'convex'), sec(7, 20, 6, 'convex'), sec(6, 6, 6)], { material: 'al6061' }),
+  doubleTaper: design([sec(10, 10, 20), sec(10, 20, 10), sec(10, 10, 20)]),
+  neck: design([sec(20, 20, 20), sec(10, 12, 12), sec(10, 20, 20)]),
   partOffSteps: design([sec(10, 16, 16), sec(15, 24, 24), sec(10, 30, 30)], { partOff: true }),
 };
 
@@ -40,10 +45,16 @@ test('checkDesign passes a valid part and names the rule that fails', () => {
   assert.deepEqual(checkDesign(CASES.convexArc, limits), []);
   assert.deepEqual(checkDesign(design([sec(5, 20, 20, 'convex')]), limits), []);   // dr = 0 is a plain line
   assert.equal(checkDesign(design([]), limits)[0].message, 'Draw at least one section.');
-  const shrink = checkDesign(design([sec(10, 20, 20), sec(5, 12, 12)]), limits);
-  assert.deepEqual(shrink.map((p) => p.section), [1]);
-  assert.match(shrink[0].message, /Use a groove for a neck/);
-  assert.match(checkDesign(design([sec(10, 20, 12)]), limits)[0].message, /Use a groove for a neck/);
+  // A neck or a ball may shrink towards the chuck: the blade cuts the dip, if it can reach and fit it
+  assert.deepEqual(checkDesign(design([sec(10, 20, 20), sec(5, 12, 12)]), limits), []);
+  assert.deepEqual(checkDesign(design([sec(10, 20, 12)]), limits), []);
+  const thin = checkDesign(design([sec(10, 20, 20), sec(0.5, 12, 12)]), limits);
+  assert.deepEqual(thin.map((p) => p.section), [1]);
+  assert.match(thin[0].message, /Section 2: the diameter drops over 0\.5 mm, narrower than the 1 mm parting blade/);
+  const shallow = { ...limits, groove: { ...cfg.groove, reachMm: 3 } };
+  const deep = checkDesign(design([sec(10, 20, 20), sec(5, 6, 6)]), shallow);
+  assert.deepEqual(deep.map((p) => p.section), [1]);
+  assert.match(deep[0].message, /Section 2: the diameter drops 7\.0 mm, deeper than the parting blade reaches \(3 mm\)/);
   assert.equal(checkDesign(design([sec(0, 20, 20)]), limits)[0].section, 0);
   assert.match(checkDesign(design([sec(10, 20, 20, 'wavy')]), limits)[0].message, /shape must be/);
   assert.match(checkDesign(design([sec(10, 20, 200)]), limits)[0].message, /more than/);
@@ -66,6 +77,33 @@ test('profilePoints: a step is two points at one z; arcs bulge the right way', (
   assert.ok(mid(concave).d < chord(4, 24, mid(concave).z) - 5, 'concave cuts inward');
   // Far end of a rounded nose from diameter 0 sits on the axis at z = 0
   assert.equal(profilePoints(CASES.roundNoseFromZero)[0].d, 0);
+});
+
+test('envelopeOf: the running maximum is cut by G71, the parts under it are dips', () => {
+  // A ball: rising to 20 at z = 13, falling back to 6 at z = 20, then the stem. The falling side and the stem are one dip.
+  assert.deepEqual(envelopeOf(CASES.ball.sections).dips.map((d) => [d.a, d.b, d.top, d.low, d.section]), [[13, 26, 20, 6, 2]]);
+  // A double taper: the second and third sections sit under the first one's 20 mm, so one dip from 10 to 30
+  assert.deepEqual(envelopeOf(CASES.doubleTaper.sections).dips.map((d) => [d.a, d.b, d.top, d.low, d.section]), [[10, 30, 20, 10, 1]]);
+  // The envelope is never smaller than the one before it, and a rising section is split where it crosses the maximum
+  let top = 0;
+  for (const p of envelopeOf(CASES.doubleTaper.sections).pieces) {
+    assert.ok(p.d0 >= top - 1e-9 && p.d1 >= top - 1e-9, 'envelope never gets smaller');
+    top = Math.max(top, p.d1);
+  }
+  const split = envelopeOf([sec(10, 10, 30)]).pieces;   // rising through 20 at z = 5: flat-free, one line, no dip
+  assert.equal(split.length, 1);
+  assert.deepEqual(envelopeOf([sec(10, 20, 20), sec(10, 10, 30)]).dips.map((d) => [d.a, d.b]), [[10, 15]]);   // flat dip to the crossing
+  // An arc that rises through the maximum keeps its centre: the split piece is the same arc
+  const arc = envelopeOf([sec(10, 20, 20), sec(10, 6, 30, 'convex')]).pieces.at(-1);
+  assert.ok(arc.arc && arc.arc.convex && Math.abs(arc.d0 - 20) < 1e-6);
+});
+
+test('bladeFor: the widest blade that fits the cut; none under 1 mm', () => {
+  const cfg = config.designProgram.groove;
+  assert.equal(bladeFor(1, cfg), 1);
+  assert.equal(bladeFor(2.5, cfg), 2);
+  assert.equal(bladeFor(6, cfg), 6);
+  assert.equal(bladeFor(0.9, cfg), null);
 });
 
 test('G03 is the convex arc, G02 the concave one, in the app interpreter', () => {
