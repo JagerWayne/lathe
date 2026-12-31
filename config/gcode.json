@@ -33,6 +33,26 @@
     "flat": { "rpm": 1500, "approachFeed": 60, "cutFeed": 120, "approachMm": 6, "clearanceMm": 10, "endMarginMm": 2 },
     "gear": { "rpm": 300, "feed": 60, "retractMm": 10, "clearanceMm": 1.5 }
   },
+  "designProgram": {
+    "_about": "The part designer's program (js/modules/design-program.js). Speeds are constant surface speed (G96, m/min), feeds mm/rev, depths and allowances mm, parkX/parkZ the clear point. maxBarDiaMm: largest bar the screen may pass as limits.maxDiaMm; the simulator's toolpost hits a bigger bar when it faces (about 102 mm measured). partOffMaxDiaMm: largest bar the parting blade is used on.",
+    "startZ": 2,
+    "parkX": 150,
+    "parkZ": 50,
+    "faceCss": 180,
+    "faceFeed": 0.12,
+    "roughCss": 180,
+    "roughDepthMm": 1.5,
+    "roughRetractMm": 0.5,
+    "roughFeed": 0.2,
+    "finishCss": 220,
+    "finishFeed": 0.1,
+    "finishUMm": 0.4,
+    "finishWMm": 0.1,
+    "partOffRpm": 800,
+    "partOffFeed": 0.06,
+    "partOffMaxDiaMm": 40,
+    "maxBarDiaMm": 102
+  },
   "home": {
     "x": 200,
     "z": 240
