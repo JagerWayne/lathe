@@ -68,7 +68,7 @@ export function updateChuckJaws() {
     env.bodyRadius = jawCfg.bodyRadius + 0.1;
     return;
   }
-  const grip = Math.max(0.2, gripRadius(0, 1));
+  const grip = Math.max(0.05, gripRadius(0, 1));
   if (type === 'faceplate') {
     screws.userData.setStockRadius(stock.dia * 0.5);
     Object.assign(env, { reach: 0, radius: faceplateRadius + 0.2, bodyRadius: faceplateRadius + 0.2 });

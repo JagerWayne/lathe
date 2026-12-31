@@ -1020,7 +1020,7 @@ export function createHardware(config, { materials = {} } = {}) {
     g.userData.setStockRadius = (radii) => {
       let outer = R + 0.1;
       jaws.forEach((j, i) => {
-        const r = Math.max(0.15, Array.isArray(radii) ? radii[i % radii.length] : radii);
+        const r = Math.max(0.05, Array.isArray(radii) ? radii[i % radii.length] : radii);
         const h = THREE.MathUtils.clamp(c.maxSwingRadius - r, c.minJawHeight, c.jawHeight);
         j.jaw.position.y = r;
         j.body.scale.y = h;
