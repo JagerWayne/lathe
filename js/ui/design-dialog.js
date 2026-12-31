@@ -1,17 +1,19 @@
-// Part designer: a turned part as a side profile (drag the corners), a 3D view, typed values for the outside,
-// the bore and the features, and a part made from an STL file. The design is kept as a draft on this phone and
-// can be saved under a name. Writing the G-code follows the milling card (js/ui/milling.js): tools go to the
-// tool table, then the program opens on the G-code tab.
+// Part designer screen. The part is picked by tapping the 3D view or a chip; the bottom bar, the sheets and the
+// Edit sheet change it, and every change goes through js/modules/design-edit.js. The side profile (corner drag)
+// can replace the 3D view. Draft autosave, saved designs, From STL and Write G-code are as before.
+// The design is kept as a draft on this phone and can be saved under a name. Writing the G-code follows the
+// milling card (js/ui/milling.js): tools go to the tool table, then the program opens on the G-code tab.
 // Texts: config/ui.json "designer". Design rules: js/modules/design-program.js.
 import { CONFIG } from '../config.js';
 import { lock } from '../sim/machine-control.js';
 import { getSettings, setSettings } from '../sim/executor.js';
 import { loadWrittenProgram } from './gcode-tab.js';
 import { checkDesign, profilePoints, designProgram } from '../modules/design-program.js';
-import { normalise, shapeAt, FEATURES } from '../modules/design-common.js';
+import { normalise, FEATURES } from '../modules/design-common.js';
 import * as thread from '../modules/design-thread.js';
 import { designFromStl } from '../modules/design-from-stl.js';
-import { showPreview, closePreview, previewElement } from './tool-preview.js';
+import { insert, remove, duplicate, resize, setFeature, addFeature, addBore, toNeck, flip, createHistory, STARTERS, selectionAt } from '../modules/design-edit.js';
+import { createView } from '../modules/design-view.js';
 import { ask } from './ask.js';
 
 const t = CONFIG.ui.designer;
@@ -29,15 +31,29 @@ const TYPES = Object.keys(FEATURES);
 const SIDED = ['groove', 'thread'];               // features with a side: out or in
 const INTS = ['sides', 'count', 'teeth'];         // typed as whole numbers
 const PITCHES = thread.PITCHES ?? [1, 1.5, 2, 3, 4, 6];
+const LIVE = CONFIG.tools.liveTools;               // cutter sizes: the end mills, drills and gear cutters on the post
+const STEP = { len: 1, at: 1, width: 0.5, dia: 0.5, d1: 0.5, d2: 0.5, depth: 0.5, across: 0.5, module: 0.25 };
+const FIXABLE = /smaller|give it a diameter/;      // a problem a neck or a flip can cure
+const SIZE_LISTS = {                              // the typed size of a feature that must be a cutter size
+  slot: { width: LIVE.endRadial.sizes },
+  crossHole: { dia: LIVE.drillRadial.sizes },
+  gear: { module: LIVE.gear.modules }
+};
+const LIST = { section: 'sections', bore: 'bore', feature: 'features' };
 const DRAFT = 'lathe-design-draft';               // kept while the page is open and after a reload
 const SAVED = 'lathe-designs';                    // named designs on this phone
 
 const clone = (v) => JSON.parse(JSON.stringify(v));
 const snap = (v) => Math.round(v * 2) / 2;
 const clampD = (v) => Math.min(LIMITS.maxDiaMm, Math.max(MIN_D, snap(v)));
-const fmt = (v) => (Number.isFinite(v) ? String(+v.toFixed(2)) : '');   // a row can outlive its value after a rebuild
+const fmt = (v) => (Number.isFinite(v) ? String(+v.toFixed(2)) : '');   // a value may be missing after a rebuild
 const read = (key) => { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } };
 const div = (cls) => Object.assign(document.createElement('div'), { className: cls });
+const btn = (label, onClick, cls = 'btn') => {
+  const b = Object.assign(document.createElement('button'), { type: 'button', className: cls, textContent: label });
+  b.addEventListener('click', onClick);
+  return b;
+};
 
 const readDesign = (raw) => normalise(raw, {
   materials: CONFIG.materials.materials.map((m) => m.id), defaultMaterial: CONFIG.materials.defaultMaterial
@@ -51,89 +67,179 @@ const DEFAULT = {                                  // a two-step shaft: 10 mm, t
   features: []
 };
 let design = readDesign(read(DRAFT)) ?? clone(DEFAULT);
+const history = createHistory(design);
 
-// Values a new feature starts with; at is the mid point of the part unless given
-const FEATURE_DEFAULTS = {
-  groove: { width: 2, dia: 0, side: 'out' },
-  thread: { len: 10, pitch: PITCHES[1] ?? PITCHES[0], side: 'out' },
-  flats: { len: 10, sides: 2, across: 8 },
-  slot: { len: 6, width: 2, depth: 1, count: 1 },
-  crossHole: { dia: 3, depth: 6, count: 1 },
-  gear: { width: 6, module: 1, teeth: 20 }
-};
-function newFeature(type, at = snap(cumulative().at(-1) / 2)) {
-  const f = { type, at, ...FEATURE_DEFAULTS[type] };
-  if (type === 'groove') f.dia = snap(0.8 * 2 * shapeAt(design, at).outer);   // 80% of the diameter there
-  return f;
-}
+let selection = null;                             // null | { kind, index }
+let problems = [];                                // checkDesign result for the design on screen
+let note = { text: '', err: false, fix: null };   // a message for the status line; fix: { index, design } when a neck or flip can cure it
+let panelMode = null;                             // null (the bar) | 'edit' (the Edit sheet) | 'sheet'
+let editSyncs = [];                               // the Edit sheet's boxes: refreshed after each change
+let viewMode = '3d';                              // '3d' or 'side': one at a time
+let view = null;                                  // the 3D view, made when the screen opens
+let drag = null;                                  // a corner moved in the side view
+let tap = null;                                   // a touch in the side view that may pick a section
+let geo = null;                                   // the side view's frame last drawn
+let name = '';                                    // the name typed for a saved design
 
-function keepDraft() {
+const keepDraft = () => {
   try { localStorage.setItem(DRAFT, JSON.stringify(design)); } catch { /* storage blocked: the draft is lost at reload */ }
-}
+};
 
 function savedList() {
   const list = read(SAVED);
   if (!Array.isArray(list)) return [];
   return list.flatMap((e) => {
-    const name = typeof e?.name === 'string' ? e.name.trim().slice(0, 40) : '';
+    const n = typeof e?.name === 'string' ? e.name.trim().slice(0, 40) : '';
     const saved = readDesign(e?.design);
-    return name && saved ? [{ name, design: saved }] : [];
+    return n && saved ? [{ name: n, design: saved }] : [];
   });
 }
 function storeSaved(list) {
   try { localStorage.setItem(SAVED, JSON.stringify(list)); return true; } catch { return false; }
 }
+/** True when the design on screen is the same as a saved one. */
+const isKept = () => savedList().some((e) => JSON.stringify(e.design) === JSON.stringify(design));
 
-// ---- Geometry: sections run from the free end (z = 0) towards the chuck --------------------
+// ---- Selection and names ----------------------------------------------------------------------
 const cumulative = () => {
   const Z = [0];
   for (const s of design.sections) Z.push(Z[Z.length - 1] + s.len);
   return Z;
 };
 const maxDia = () => Math.max(...design.sections.flatMap((s) => [s.d1, s.d2]));
+const itemAt = (sel) => design[LIST[sel.kind]][sel.index];
+const validSel = (sel) => (sel && itemAt(sel) ? sel : null);
+const sameSel = (a, b) => !!a && !!b && a.kind === b.kind && a.index === b.index;
 
-/**
- * Corner handles. Boundary b sits between section b-1 and section b (b = 0 is the free end, b = n the chuck end).
- * Where the diameters meet there is one handle that moves both; at a step there is one for each side.
- */
+function itemName(sel) {
+  if (sel.kind === 'section') return `${t.sectionChip} ${sel.index + 1}`;
+  if (sel.kind === 'bore') return `${t.boreChip} ${sel.index + 1}`;
+  return `${t.types[design.features[sel.index].type]} ${sel.index + 1}`;
+}
+function summary(sel) {
+  const item = itemAt(sel);
+  if (sel.kind !== 'feature') return t.summary.replace('{start}', fmt(item.d1)).replace('{end}', fmt(item.d2)).replace('{len}', fmt(item.len));
+  return t.featureSummary.replace('{type}', t.types[item.type]).replace('{at}', fmt(item.at));
+}
+
+// ---- Edits: every change goes through design-edit.js; an error is shown plainly -----------------
+function flash(text, err = false, fix = null) {   // fix: { index, design } = the section, and the design with the refused edit in it
+  note = { text, err, fix };
+  renderHeader();
+  renderMessages();
+}
+/** Takes a result of design-edit.js: { design, selection } or { error }. Returns true when it was applied. */
+function apply(result) {
+  if (result?.error) { flash(result.error, true); return false; }
+  if (!result?.design) return false;
+  design = result.design;
+  if ('selection' in result) selection = validSel(result.selection);
+  panelMode = null;
+  editSyncs = [];
+  commit();
+  return true;
+}
+/** Keeps the design as a step in the undo history (only when it changed) and redraws. */
+function commit() {
+  note = { text: '', err: false, fix: null };
+  if (JSON.stringify(design) !== JSON.stringify(history.current())) history.push(clone(design));
+  renderAll();
+}
+function select(sel) {
+  selection = validSel(sel);
+  panelMode = null;
+  editSyncs = [];
+  renderAll();
+}
+function restoreFromHistory() {
+  design = clone(history.current());
+  selection = validSel(selection);
+  panelMode = null;
+  editSyncs = [];
+  note = { text: '', err: false, fix: null };
+  renderAll();
+}
+
+/** The design with a patch put on a section or bore as is, without checks: the input of a neck or flip. */
+function withPatch(base, sel, patch) {
+  const list = base[LIST[sel.kind]].map((x, k) => (k === sel.index ? { ...x, ...patch } : x));
+  return { ...base, [LIST[sel.kind]]: list };
+}
+
+/** A cylinder (Start Ø = End Ø) changes as a whole: design-edit refuses one end alone, so both ends move. */
+function coupled(base, sel, patch) {
+  if (sel.kind === 'feature' || !('d1' in patch || 'd2' in patch)) return patch;
+  const item = base[LIST[sel.kind]][sel.index];
+  if (!item || item.d1 !== item.d2) return patch;
+  const v = 'd1' in patch ? patch.d1 : patch.d2;
+  return { ...patch, d1: v, d2: v };
+}
+
+function setField(sel, key, value, final) {
+  const patch = sel.kind === 'feature' ? { [key]: value } : coupled(design, sel, { [key]: value });
+  const r = sel.kind === 'feature' ? setFeature(design, sel.index, patch, LIMITS) : resize(design, sel, patch, LIMITS);
+  if (r.error) {
+    flash(r.error, true, sel.kind === 'section' && FIXABLE.test(r.error) ? { index: sel.index, design: withPatch(design, sel, patch) } : null);
+    return false;
+  }
+  design = r.design;
+  if (final) commit();
+  else { note = { text: '', err: false, fix: null }; renderAll(); }
+  return true;
+}
+
+function addSection() {
+  apply(insert(design, { kind: 'section', index: design.sections.length - 1 }, 'after', LIMITS));
+}
+function addBoreSection() { apply(addBore(design, LIMITS)); }
+function insertAt(sel, side) { apply(insert(design, sel, side, LIMITS)); }
+function duplicateSel() { apply(duplicate(design, selection, LIMITS)); }
+function deleteSel() { apply(remove(design, selection, LIMITS)); }
+
+/** Corner handles in the side view. Each one knows which section patches move it (edits(v, z)). */
 function handles() {
   const { sections } = design;
   const Z = cumulative();
   const n = sections.length;
-  const out = [{ b: 0, z: 0, d: sections[0].d1, set: (v) => { sections[0].d1 = v; } }];
+  const sec = (i) => ({ kind: 'section', index: i });
+  const out = [{ b: 0, z: 0, d: sections[0].d1, edits: (v) => [[sec(0), { d1: v }]] }];
+  const lens = (b, z) => [[sec(b - 1), { len: z - Z[b - 1] }], [sec(b), { len: Z[b + 1] - z }]];
   for (let b = 1; b < n; b++) {
     const a = sections[b - 1];
     const c = sections[b];
-    if (a.d2 === c.d1) out.push({ b, z: Z[b], d: a.d2, set: (v) => { a.d2 = v; c.d1 = v; } });
+    if (a.d2 === c.d1) out.push({ b, z: Z[b], d: a.d2, edits: (v, z) => [...lens(b, z), [sec(b - 1), { d2: v }], [sec(b), { d1: v }]] });
     else {
-      out.push({ b, z: Z[b], d: a.d2, set: (v) => { a.d2 = v; } });
-      out.push({ b, z: Z[b], d: c.d1, set: (v) => { c.d1 = v; } });
+      out.push({ b, z: Z[b], d: a.d2, edits: (v, z) => [...lens(b, z), [sec(b - 1), { d2: v }]] });
+      out.push({ b, z: Z[b], d: c.d1, edits: (v, z) => [...lens(b, z), [sec(b), { d1: v }]] });
     }
   }
-  out.push({ b: n, z: Z[n], d: sections[n - 1].d2, set: (v) => { sections[n - 1].d2 = v; } });
+  out.push({ b: n, z: Z[n], d: sections[n - 1].d2, edits: (v, z) => [[sec(n - 1), { len: z - Z[n - 1], d2: v }]] });
   return out;
 }
-
-/** Moves boundary b to z (mm from the free end), keeping the neighbouring sections at least MIN_LEN long. */
-function moveBoundary(b, z) {
+/** Applies a list of [sel, patch] to a design in turn. Returns { design } or { error, index, design } (the section refused, and the design as it would be). */
+function applyList(base, list) {
+  let d = base;
+  for (const [sel, patch] of list) {
+    const r = resize(d, sel, coupled(d, sel, patch), LIMITS);
+    if (r.error) return { ...r, index: sel.index, design: withPatch(d, sel, coupled(d, sel, patch)) };
+    d = r.design;
+  }
+  return { design: d };
+}
+function clampZ(b, z) {
   const Z = cumulative();
   const n = design.sections.length;
   const lo = Z[b - 1] + MIN_LEN;
   const hi = b < n ? Z[b + 1] - MIN_LEN : Infinity;
-  const at = Math.min(Math.max(z, lo), hi);
-  design.sections[b - 1].len = at - Z[b - 1];
-  if (b < n) design.sections[b].len = Z[b + 1] - at;
+  return Math.min(Math.max(z, lo), hi);
 }
 
-// ---- 2D side view ---------------------------------------------------------------------------
-let geo = null;    // the frame last drawn: scale s and the mapping of z and d to pixels
-let drag = null;   // {h, g, sx, sy, z0, d0} while a corner is moved; the frame stays as it was at touch
-
+// ---- Side view (corner drag) -------------------------------------------------------------------
 function frame(W, H, total, top) {
   const s = Math.min((W - 2 * PAD) / Math.max(total, 1), (H - 2 * PAD) / Math.max(top, 1));
   const cy = H / 2;
   const xOff = (W - total * s) / 2;
-  return { W, H, s, x: (z) => xOff + (total - z) * s, y: (d) => cy - (d / 2) * s, cy, total };
+  return { W, H, s, total, x: (z) => xOff + (total - z) * s, y: (d) => cy - (d / 2) * s, cy };
 }
 
 function el(name, attrs, text) {
@@ -150,7 +256,7 @@ const mirrorPoints = (g, pts) => pts.map((p) => `${g.x(p.z).toFixed(1)},${(2 * g
 function drawEditor() {
   const W = Math.round(svg.clientWidth);
   const H = Math.round(svg.clientHeight);
-  if (W < 40 || H < 40) return;                  // dialog not shown yet
+  if (W < 40 || H < 40) return;                  // hidden or not laid out yet
   const Z = cumulative();
   const total = Z.at(-1);
   const g = drag ? drag.g : frame(W, H, total, maxDia());
@@ -163,6 +269,10 @@ function drawEditor() {
     el('line', { x1: g.x(total) - 12, x2: g.x(0) + 12, y1: g.cy, y2: g.cy, class: 'dz-axis' }),
     el('polygon', { points: [...halfPoints(g, profile), ...mirrorPoints(g, profile)].join(' '), class: 'dz-body' })
   ];
+  if (selection?.kind === 'section') {
+    const i = selection.index;
+    nodes.push(el('rect', { x: g.x(Z[i + 1]), y: g.y(outer) - 4, width: g.x(Z[i]) - g.x(Z[i + 1]), height: bottom(outer) - g.y(outer) + 8, class: 'dz-sel' }));
+  }
   // Grooves: outside, the metal above the groove bottom is cut away; inside, the centre is hollowed out
   for (const f of design.features) {
     if (f.type !== 'groove') continue;
@@ -197,7 +307,7 @@ function drawEditor() {
   svg.replaceChildren(...nodes);
 }
 
-// Dragging moves the corner you touched, relative to where the touch started (no jump)
+// A corner is moved relative to where the touch started (no jump); a touch that does not move picks a section
 svg.addEventListener('pointerdown', (e) => {
   if (!geo || drag) return;
   const r = svg.getBoundingClientRect();
@@ -209,282 +319,352 @@ svg.addEventListener('pointerdown', (e) => {
     const dist = Math.hypot(x - geo.x(h.z), y - geo.y(h.d));
     if (dist <= bestDist) { best = h; bestDist = dist; }
   }
-  if (!best) return;
-  svg.setPointerCapture(e.pointerId);
-  drag = { h: best, g: geo, sx: e.clientX, sy: e.clientY, z0: best.z, d0: best.d };
-  e.preventDefault();
+  if (best) {
+    svg.setPointerCapture(e.pointerId);
+    drag = { h: best, g: geo, sx: e.clientX, sy: e.clientY, z0: best.z, d0: best.d, base: design };
+    tap = null;
+    e.preventDefault();
+    return;
+  }
+  tap = { x, y, sx: e.clientX, sy: e.clientY };
 });
 svg.addEventListener('pointermove', (e) => {
+  if (tap && Math.hypot(e.clientX - tap.sx, e.clientY - tap.sy) > 8) tap = null;
   if (!drag) return;
-  const { h, g } = drag;
-  if (h.b) moveBoundary(h.b, snap(drag.z0 - (e.clientX - drag.sx) / g.s));
-  h.set(clampD(drag.d0 - ((e.clientY - drag.sy) * 2) / g.s));   // moveBoundary changes lengths only, so h.set still holds
-  update();
+  const { h, g, base } = drag;
+  const v = clampD(drag.d0 - ((e.clientY - drag.sy) * 2) / g.s);
+  const z = h.b ? clampZ(h.b, snap(drag.z0 - (e.clientX - drag.sx) / g.s)) : drag.z0;
+  const r = applyList(base, h.edits(v, z));
+  if (r.error) { flash(r.error, true, FIXABLE.test(r.error) ? { index: r.index, design: r.design } : null); return; }
+  design = r.design;
+  note = { text: '', err: false, fix: null };
+  renderAll();
 });
-function endDrag() {
-  if (!drag) return;
-  drag = null;
-  update();   // the view fits the part again now the finger is up
-}
-svg.addEventListener('pointerup', endDrag);
-svg.addEventListener('pointercancel', endDrag);
-
-// ---- Values: outside sections, bore sections and features ------------------------------------
-const boxes = { sections: $('design-rows'), bore: $('design-bore-rows'), features: $('design-feature-rows') };
-const rowSets = { sections: [], bore: [], features: [] };   // each row: {box, msg, syncs: [fn]}
-
-/** A typed number for a value of the design. Text that is not a number, or a value below the limit, is ignored. */
-function numberBox(label, get, set, { integer = false, positive = false } = {}) {
-  const wrap = document.createElement('label');
-  const input = Object.assign(document.createElement('input'), { type: 'number', inputMode: 'decimal', step: integer ? '1' : '0.5', min: '0' });
-  input.addEventListener('input', () => {
-    const v = Number(input.value);
-    if (input.value.trim() === '' || !Number.isFinite(v) || v < 0 || (positive && v === 0)) return;   // never NaN: the old value stays
-    set(integer ? Math.round(v) : v);
-    update();
-  });
-  input.addEventListener('blur', () => { input.value = fmt(get()); });
-  wrap.append(label, input);
-  return { wrap, sync: () => { if (document.activeElement !== input) input.value = fmt(get()); } };
-}
-
-/** Rows for design.sections (outside) or design.bore (inside): length, start and end diameter, shape. */
-function sectionRows(key) {
-  rowSets[key] = design[key].map((_, i) => {
-    const sec = () => design[key][i];
-    const box = div('dz-row');
-    const head = div('dz-row-head');
-    head.append(Object.assign(document.createElement('b'), { textContent: `${i + 1}` }));
-    const remove = Object.assign(document.createElement('button'), { className: 'btn', type: 'button', textContent: t.remove });
-    remove.addEventListener('click', () => {
-      design[key].splice(i, 1);
-      sectionRows(key);
-      update();
-    });
-    head.append(remove);
-    const grid = div('dz-grid');
-    const syncs = [];
-    const shapeWrap = document.createElement('label');
-    const shape = document.createElement('select');
-    for (const id of SHAPES) shape.append(new Option(t.shapes[id], id));
-    shape.addEventListener('change', () => { sec().shape = shape.value; update(); });
-    shapeWrap.append(t.shape, shape);
-    for (const [label, k] of [[t.length, 'len'], [null, 'shape'], [t.start, 'd1'], [t.end, 'd2']]) {
-      if (k === 'shape') { grid.append(shapeWrap); continue; }
-      const box2 = numberBox(label, () => sec()?.[k], (v) => { sec()[k] = v; }, { positive: true });
-      grid.append(box2.wrap);
-      syncs.push(box2.sync);
-    }
-    syncs.push(() => { shape.value = sec()?.shape ?? ''; remove.disabled = key === 'sections' && design[key].length < 2; });
-    const msg = Object.assign(document.createElement('p'), { className: 'dz-msg' });
-    box.append(head, grid, msg);
-    return { box, msg, syncs };
-  });
-  boxes[key].replaceChildren(...rowSets[key].map((r) => r.box));
-  syncRows();
-}
-
-/** Rows for design.features: type, side (groove, thread) and the values of the type. */
-function featureRows() {
-  rowSets.features = design.features.map((f, i) => {
-    const feat = () => design.features[i];
-    const box = div('dz-row');
-    const head = div('dz-row-head');
-    head.append(Object.assign(document.createElement('b'), { textContent: `${i + 1}` }));
-    const type = document.createElement('select');
-    for (const id of TYPES) type.append(new Option(t.types[id], id));
-    type.value = f.type;
-    type.addEventListener('change', () => {
-      design.features[i] = newFeature(type.value, feat().at);
-      featureRows();
-      update();
-    });
-    const remove = Object.assign(document.createElement('button'), { className: 'btn', type: 'button', textContent: t.remove });
-    remove.addEventListener('click', () => {
-      design.features.splice(i, 1);
-      featureRows();
-      update();
-    });
-    head.append(type, remove);
-    const grid = div('dz-grid');
-    const syncs = [];
-    if (SIDED.includes(f.type)) {
-      const wrap = document.createElement('label');
-      const side = document.createElement('select');
-      for (const id of ['out', 'in']) side.append(new Option(t.sideNames[id], id));
-      side.addEventListener('change', () => { feat().side = side.value; update(); });
-      wrap.append(t.side, side);
-      grid.append(wrap);
-      syncs.push(() => { side.value = feat()?.side ?? ''; });
-    }
-    for (const k of FEATURES[f.type]) {
-      if (k === 'pitch') {
-        const wrap = document.createElement('label');
-        const pitch = document.createElement('select');
-        for (const p of PITCHES) pitch.append(new Option(String(p), String(p)));
-        pitch.addEventListener('change', () => { feat().pitch = Number(pitch.value); update(); });
-        wrap.append(t.fields.pitch, pitch);
-        grid.append(wrap);
-        syncs.push(() => { pitch.value = String(feat()?.pitch); });
-      } else {
-        const box2 = numberBox(t.fields[k], () => feat()?.[k], (v) => { feat()[k] = v; }, { integer: INTS.includes(k) });
-        grid.append(box2.wrap);
-        syncs.push(box2.sync);
-      }
-    }
-    const msg = Object.assign(document.createElement('p'), { className: 'dz-msg' });
-    box.append(head, grid, msg);
-    return { box, msg, syncs };
-  });
-  boxes.features.replaceChildren(...rowSets.features.map((r) => r.box));
-  syncRows();
-}
-
-function buildRows() {
-  sectionRows('sections');
-  sectionRows('bore');
-  featureRows();
-}
-
-/** Puts the design's values into the boxes, except the one being typed in. */
-function syncRows() {
-  for (const key of Object.keys(rowSets)) rowSets[key].forEach((r) => r.syncs.forEach((sync) => sync()));
-}
-
-$('design-add').textContent = t.add;
-$('design-add').addEventListener('click', () => {
-  const last = design.sections.at(-1);
-  design.sections.push({ len: 10, d1: last.d2, d2: last.d2, shape: 'line' });
-  sectionRows('sections');
-  update();
-});
-
-$('design-bore-add').textContent = t.addBore;
-$('design-bore-add').addEventListener('click', () => {
-  const last = design.bore.at(-1);
-  const d = last ? last.d2 : 6;                    // the first bore section starts at 6 mm
-  design.bore.push({ len: 10, d1: d, d2: d, shape: 'line' });
-  sectionRows('bore');
-  update();
-});
-
-$('design-feature-add').textContent = t.addFeature;
-$('design-feature-type').replaceChildren(...TYPES.map((id) => new Option(t.types[id], id)));
-$('design-feature-add').addEventListener('click', () => {
-  design.features.push(newFeature($('design-feature-type').value));
-  featureRows();
-  update();
-});
-
-// ---- Messages, preview, draft -------------------------------------------------------------
-const globalBox = $('design-messages');
-
-/** A problem sits at its section, bore section or feature when it says which; the rest go to the top. */
-function showProblems() {
-  const problems = checkDesign(design, LIMITS);
-  const placed = new Set();
-  const where = { sections: 'section', bore: 'bore', features: 'feature' };
-  for (const key of Object.keys(rowSets)) {
-    rowSets[key].forEach((r, i) => {
-      const mine = problems.filter((p) => p[where[key]] === i);
-      mine.forEach((p) => placed.add(p));
-      r.msg.textContent = mine.map((p) => p.message).join(' ');
-      r.msg.hidden = !r.msg.textContent;
-    });
+function endPointer() {
+  if (drag) {
+    const { base } = drag;
+    drag = null;
+    if (JSON.stringify(design) !== JSON.stringify(base)) commit();
+    else renderAll();                              // the view fits the part again now the finger is up
+    return;
   }
-  globalBox.replaceChildren(...problems.filter((p) => !placed.has(p)).map((p) => Object.assign(document.createElement('p'), { textContent: p.message })));
-  $('design-write').disabled = problems.length > 0;
+  if (tap && geo) {
+    const { x, y } = tap;
+    tap = null;
+    const z = geo.total - (x - geo.x(geo.total)) / geo.s;
+    select(selectionAt(design, z, Math.abs(y - geo.cy) / geo.s));
+  }
+  tap = null;
 }
+svg.addEventListener('pointerup', endPointer);
+svg.addEventListener('pointercancel', endPointer);
 
-function showPreviewNow() {
-  showPreview({ kind: 'part', design, total: cumulative().at(-1), maxDia: maxDia() }, t.title, '');
+// ---- Chips, problems and the status line -----------------------------------------------------------
+/** The item a problem is about: a section, a feature, the bore (its checks give no index), or null for the whole part. */
+function problemSel(p) {
+  if (p.section != null) return { kind: 'section', index: p.section };
+  if (p.feature != null) return { kind: 'feature', index: p.feature };
+  if (/^Bore/.test(p.message) && design.bore.length) return { kind: 'bore', index: 0 };
+  return null;
 }
-
-/** After any change: the draft is kept, and the view, the preview and the messages follow. */
-function update() {
-  keepDraft();
-  syncRows();
-  drawEditor();
-  showPreviewNow();
-  showProblems();
-}
-
-function rebuildAll() {
-  $('design-material').value = design.material;
-  $('design-partoff').checked = design.partOff;
-  buildRows();
-  drawSaved();
-  update();
-}
-
-$('design-material').replaceChildren(...CONFIG.materials.materials.map((m) => new Option(m.label, m.id)));
-$('design-material').addEventListener('change', () => { design.material = $('design-material').value; update(); });
-$('design-partoff').addEventListener('change', () => { design.partOff = $('design-partoff').checked; update(); });
-
-// ---- Saved designs ---------------------------------------------------------------------------
-function setStatus(text) { $('design-status').textContent = text; }
-
-function drawSaved() {
-  const list = savedList();
-  $('design-empty').hidden = list.length > 0;
-  $('design-saved').replaceChildren(...list.map((e) => {
-    const chip = Object.assign(document.createElement('button'), { type: 'button', className: 'chip', textContent: e.name });
-    chip.addEventListener('click', () => openSaved(e.name));
-    return chip;
+function renderChips() {
+  const bad = (sel) => problems.some((p) => sameSel(problemSel(p), sel));
+  const list = [
+    ...design.sections.map((_, i) => ({ kind: 'section', index: i })),
+    ...design.bore.map((_, i) => ({ kind: 'bore', index: i })),
+    ...design.features.map((_, i) => ({ kind: 'feature', index: i }))
+  ];
+  $('design-chips').replaceChildren(...list.map((sel) => {
+    const on = sameSel(sel, selection);
+    const b = btn(`${bad(sel) ? '! ' : ''}${itemName(sel)}`, () => select(on ? null : sel), 'dz-chip');
+    b.setAttribute('aria-pressed', String(on));
+    if (bad(sel)) { b.classList.add('bad'); b.setAttribute('aria-label', `${itemName(sel)}, needs a fix`); }
+    return b;
   }));
 }
 
-/** True when the design on screen is the same as a saved one. */
-function isKept() {
-  const now = JSON.stringify(design);
-  return savedList().some((e) => JSON.stringify(e.design) === now);
+/** The problems, each one tapped to pick the item at fault. A diameter problem also offers a neck or a flip. */
+function renderMessages() {
+  const nodes = [];
+  for (const p of problems.slice(0, 3)) {
+    const sel = problemSel(p);
+    if (sel) nodes.push(btn(p.message, () => select(sel), 'dz-prob'));
+    else nodes.push(Object.assign(document.createElement('p'), { textContent: p.message }));
+  }
+  if (problems.length > 3) nodes.push(Object.assign(document.createElement('p'), { textContent: t.moreProblems.replace('{n}', problems.length - 3) }));
+  // A section that gets smaller towards the chuck: design-edit refuses it, so the neck and flip are offered here
+  const fixAt = problems.find((p) => p.section != null && FIXABLE.test(p.message))
+    ? { index: problems.find((p) => p.section != null && FIXABLE.test(p.message)).section, design }
+    : note.fix;
+  if (fixAt && design.sections[fixAt.index]) {
+    const row = div('dz-fix');
+    row.append(btn(t.neck, () => apply(toNeck(fixAt.design, { kind: 'section', index: fixAt.index }, LIMITS))),
+      btn(t.flip, () => apply(flip(fixAt.design, LIMITS))));
+    nodes.push(row);
+  }
+  $('design-messages').replaceChildren(...nodes);
 }
 
-async function openSaved(name) {
-  const entry = savedList().find((e) => e.name === name);
-  if (!entry) return;
-  if (!isKept() && (await ask(t.askTitle, t.askText.replace('{name}', name), [
+function renderHeader() {
+  $('design-undo').disabled = !history.canUndo();
+  $('design-redo').disabled = !history.canRedo();
+  $('design-write').disabled = problems.length > 0;
+  $('design-status-text').textContent = note.text || (selection ? `${itemName(selection)}: ${summary(selection)}` : t.hint);
+  $('design-status').classList.toggle('err', note.err);
+  $('design-deselect').textContent = t.done;
+  $('design-deselect').hidden = !selection;
+}
+
+// ---- The bottom bar and the sheets -------------------------------------------------------------------
+function renderBar() {
+  let list;
+  let cols;
+  if (!selection) {
+    cols = 4;
+    list = [
+      [t.add, addSection],
+      [t.addBore, addBoreSection],
+      [t.startFrom, openStart],
+      [t.fromStl, () => $('design-stl-input').click()],
+      [`${t.material}: ${materialLabel()}`, openMaterial],
+      [t.savedTitle, openSaved],
+      [`${t.partOff}: ${design.partOff ? t.on : t.off}`, () => { design = { ...design, partOff: !design.partOff }; commit(); }]
+    ];
+  } else if (selection.kind === 'section') {
+    cols = 3;
+    list = [
+      [t.addBefore, () => insertAt(selection, 'before')],
+      [t.addAfter, () => insertAt(selection, 'after')],
+      [t.edit, openEdit],
+      [t.addFeature, openAddFeature],
+      [t.duplicate, duplicateSel],
+      [t.delete, deleteSel]
+    ];
+  } else {
+    cols = 2;
+    list = [[t.edit, openEdit], [t.delete, deleteSel]];
+  }
+  const grid = div(`dz-bar n${cols}`);
+  grid.append(...list.map(([label, fn]) => btn(label, fn)));
+  $('design-panel').replaceChildren(grid);
+}
+const materialLabel = () => CONFIG.materials.materials.find((m) => m.id === design.material)?.label ?? design.material;
+
+/** A sheet in the bottom panel. Done goes back to the bar. */
+function showSheet(title, body, mode = 'sheet') {
+  panelMode = mode;
+  const head = div('dz-sheet-head');
+  head.append(Object.assign(document.createElement('h3'), { textContent: title }), btn(t.done, closeSheet));
+  $('design-panel').replaceChildren(head, body);
+}
+function closeSheet() {
+  panelMode = null;
+  editSyncs = [];
+  renderAll();
+}
+
+/** Options for a size that must be a cutter size; a saved value that is not in the list is kept as an option. */
+function sizeOptions(list, current) {
+  const values = list.includes(current) ? list : [...list, current].sort((a, b) => a - b);
+  return values.map((v) => [String(v), String(v)]);
+}
+
+function fieldsFor(sel) {
+  if (sel.kind !== 'feature') {
+    return [
+      { key: 'len', label: t.length, step: STEP.len },
+      { key: 'd1', label: t.start, step: STEP.d1 },
+      { key: 'd2', label: t.end, step: STEP.d2 },
+      { key: 'shape', label: t.shape, options: SHAPES.map((id) => [id, t.shapes[id]]) }
+    ];
+  }
+  const f = design.features[sel.index];
+  const out = [];
+  if (SIDED.includes(f.type)) out.push({ key: 'side', label: t.side, options: [['out', t.sideNames.out], ['in', t.sideNames.in]] });
+  for (const k of FEATURES[f.type]) {
+    const list = SIZE_LISTS[f.type]?.[k];
+    if (k === 'pitch') out.push({ key: k, label: t.fields.pitch, options: sizeOptions(PITCHES, f.pitch), num: true });
+    else if (list) out.push({ key: k, label: t.fields[k], options: sizeOptions(list, f[k]), num: true });
+    else out.push({ key: k, label: t.fields[k], step: STEP[k] ?? 1, int: INTS.includes(k) });
+  }
+  return out;
+}
+
+/** One field of the Edit sheet: a select, or big − / + buttons with the typed value between them. */
+function fieldRow(sel, fd) {
+  const row = div('dz-field');
+  const title = Object.assign(document.createElement('span'), { className: 'dz-label', textContent: fd.label });
+  row.append(title);
+  const current = () => itemAt(sel)?.[fd.key];
+  if (fd.options) {
+    const s = document.createElement('select');
+    s.className = 'dz-select';
+    s.setAttribute('aria-label', fd.label);
+    for (const [v, l] of fd.options) s.append(new Option(l, v));
+    s.addEventListener('change', () => setField(sel, fd.key, fd.num ? Number(s.value) : s.value, true));
+    editSyncs.push(() => { s.value = String(current()); });
+    row.append(s);
+    return row;
+  }
+  const input = Object.assign(document.createElement('input'), { type: 'number', inputMode: 'decimal', step: fd.int ? '1' : '0.5', min: '0' });
+  const bump = (dir) => {
+    const v = Math.max(fd.int ? 1 : 0, +(Number(current()) + dir * fd.step).toFixed(2));
+    setField(sel, fd.key, fd.int ? Math.round(v) : v, true);
+    input.value = fmt(current());
+  };
+  const stepper = div('dz-stepper');
+  const minus = btn('−', () => bump(-1), 'btn dz-step');
+  const plus = btn('+', () => bump(1), 'btn dz-step');
+  minus.setAttribute('aria-label', `${fd.label}: ${t.less}`);
+  plus.setAttribute('aria-label', `${fd.label}: ${t.more}`);
+  input.setAttribute('aria-label', fd.label);
+  stepper.append(minus, input, plus);
+  input.addEventListener('input', () => {
+    const v = Number(input.value);
+    if (input.value.trim() === '' || !Number.isFinite(v) || v < 0) return;   // never NaN: the old value stays
+    setField(sel, fd.key, fd.int ? Math.round(v) : v, false);
+  });
+  input.addEventListener('blur', () => { input.value = fmt(current()); });
+  // Leaving the box re-draws only when the value was taken: a refused value keeps its message and its buttons
+  input.addEventListener('change', () => { if (JSON.stringify(design) !== JSON.stringify(history.current())) commit(); });
+  editSyncs.push(() => { if (document.activeElement !== input) input.value = fmt(current()); });
+  row.append(stepper);
+  return row;
+}
+
+function openEdit() {
+  if (!selection) return;
+  const sel = selection;
+  editSyncs = [];
+  const body = div('dz-fields');
+  body.append(...fieldsFor(sel).map((fd) => fieldRow(sel, fd)));
+  showSheet(itemName(sel), body, 'edit');
+  editSyncs.forEach((sync) => sync());
+}
+
+function openAddFeature() {
+  const body = div('dz-bar n3');
+  body.append(...TYPES.map((id) => btn(t.types[id], () => apply(addFeature(design, selection, id, LIMITS)))));
+  showSheet(t.addFeature, body);
+}
+
+function openStart() {
+  const body = div('dz-list');
+  body.append(...STARTERS.map((s) => btn(s.label, () => replaceDesign(s.design, t.startAskText))));
+  showSheet(t.startTitle, body);
+}
+
+/** Puts another design on screen, after asking when the one on screen is not saved. */
+async function replaceDesign(next, askText) {
+  if (!isKept() && (await ask(t.stlAskTitle, askText, [
     { label: t.keep, value: false, primary: true },
-    { label: t.open, value: true }
+    { label: t.replace, value: true }
   ])) !== true) return;
-  design = clone(entry.design);
-  $('design-name').value = name;
-  rebuildAll();
-  setStatus('');
+  name = '';
+  apply({ design: clone(next), selection: null });
 }
 
-$('design-save').textContent = t.save;
-$('design-save').addEventListener('click', () => {
-  const name = $('design-name').value.trim().slice(0, 40);
-  if (!name) return setStatus(t.nameFirst);
-  const list = savedList().filter((e) => e.name !== name);
-  list.push({ name, design: clone(design) });
-  if (!storeSaved(list)) return setStatus(t.saveFailed);
-  drawSaved();
-  setStatus(t.saved.replace('{name}', name));
-});
+function openMaterial() {
+  const s = document.createElement('select');
+  s.className = 'dz-select';
+  s.append(...CONFIG.materials.materials.map((m) => new Option(m.label, m.id)));
+  s.value = design.material;
+  s.addEventListener('change', () => { design = { ...design, material: s.value }; commit(); });
+  showSheet(t.material, s);
+}
 
-$('design-delete').textContent = t.delete;
-$('design-delete').addEventListener('click', async () => {
-  const name = $('design-name').value.trim();
-  if (!name) return setStatus(t.nameFirst);
-  if (!savedList().some((e) => e.name === name)) return;
-  const answer = await ask(t.deleteTitle, t.deleteText.replace('{name}', name), [
-    { label: t.keepIt, value: false, primary: true },
-    { label: t.delete, value: true }
-  ]);
-  if (answer !== true) return;
-  if (!storeSaved(savedList().filter((e) => e.name !== name))) return setStatus(t.saveFailed);
-  $('design-name').value = '';
-  drawSaved();
-  setStatus(t.deleted.replace('{name}', name));
-});
+function openSaved() {
+  const body = div('dz-saved');
+  const input = Object.assign(document.createElement('input'), {
+    type: 'text', maxLength: 40, autocomplete: 'off', autocapitalize: 'off', spellcheck: false,
+    placeholder: t.namePlaceholder, value: name
+  });
+  input.setAttribute('aria-label', t.name);
+  input.addEventListener('input', () => { name = input.value; });
+  const list = div('dz-chips');
+  const empty = Object.assign(document.createElement('p'), { className: 'design-hint', textContent: t.empty });
+  const drawList = () => {
+    const saved = savedList();
+    empty.hidden = saved.length > 0;
+    list.replaceChildren(...saved.map((e) => btn(e.name, () => openNamed(e.name), 'dz-chip')));
+  };
+  const save = () => {
+    const n = input.value.trim().slice(0, 40);
+    if (!n) return flash(t.nameFirst, true);
+    const kept = savedList().filter((e) => e.name !== n);
+    kept.push({ name: n, design: clone(design) });
+    if (!storeSaved(kept)) return flash(t.saveFailed, true);
+    name = n;
+    flash(t.saved.replace('{name}', n));
+    drawList();
+  };
+  const del = async () => {
+    const n = input.value.trim();
+    if (!n) return flash(t.nameFirst, true);
+    if (!savedList().some((e) => e.name === n)) return;
+    const answer = await ask(t.deleteTitle, t.deleteText.replace('{name}', n), [
+      { label: t.keepIt, value: false, primary: true },
+      { label: t.delete, value: true }
+    ]);
+    if (answer !== true) return;
+    if (!storeSaved(savedList().filter((e) => e.name !== n))) return flash(t.saveFailed, true);
+    input.value = '';
+    name = '';
+    flash(t.deleted.replace('{name}', n));
+    drawList();
+  };
+  const openNamed = async (n) => {
+    const entry = savedList().find((e) => e.name === n);
+    if (!entry) return;
+    if (!isKept() && (await ask(t.askTitle, t.askText.replace('{name}', n), [
+      { label: t.keep, value: false, primary: true },
+      { label: t.open, value: true }
+    ])) !== true) return;
+    name = n;
+    apply({ design: clone(entry.design), selection: null });
+  };
+  const row = div('dz-row2');
+  row.append(btn(t.save, save, 'btn primary'), btn(t.delete, del));
+  body.append(input, row, list, empty);
+  showSheet(t.savedTitle, body);
+  drawList();
+}
+
+/** The Edit sheet's boxes are refreshed after each change, the bar is rebuilt after each action. */
+function renderPanel() {
+  if (panelMode === 'edit') editSyncs.forEach((sync) => sync());
+  else if (!panelMode) renderBar();
+}
+
+// ---- Views -------------------------------------------------------------------------------------
+function setViewMode(mode) {
+  viewMode = mode;
+  $('design-3d').hidden = mode !== '3d';
+  $('design-side').hidden = mode !== 'side';
+  $('design-view-3d').setAttribute('aria-pressed', String(mode === '3d'));
+  $('design-view-side').setAttribute('aria-pressed', String(mode === 'side'));
+  renderView();
+}
+function renderView() {
+  if (!dialog.open) return;
+  if (viewMode === '3d') view?.show(design, selection);
+  else drawEditor();
+}
+
+/** Everything that shows the design: the status, chips, problems, the bar and the views. */
+function renderAll() {
+  problems = checkDesign(design, LIMITS);
+  keepDraft();
+  renderChips();
+  renderMessages();
+  renderHeader();
+  renderPanel();
+  renderView();
+}
 
 // ---- From an STL file ------------------------------------------------------------------------
 // designFromStl(arrayBuffer, limits) -> { design, warnings } (js/modules/design-from-stl.js); throws Error with a plain message
 const stlInput = $('design-stl-input');
-$('design-stl').textContent = t.fromStl;
-$('design-stl').addEventListener('click', () => stlInput.click());
 stlInput.addEventListener('change', async () => {
   const file = stlInput.files[0];
   stlInput.value = '';                             // the same file can be picked again
@@ -497,55 +677,66 @@ stlInput.addEventListener('change', async () => {
   try {
     made = await designFromStl(await file.arrayBuffer(), LIMITS);
   } catch (err) {
-    return setStatus(err.message || t.stlFailed);
+    return flash(err.message || t.stlFailed, true);
   }
   const next = readDesign(made?.design);
-  if (!next) return setStatus(t.stlFailed);
-  design = next;
-  $('design-name').value = '';
-  rebuildAll();
-  setStatus([t.stlDone, ...(made.warnings ?? [])].join(' '));
+  if (!next) return flash(t.stlFailed, true);
+  name = '';
+  apply({ design: next, selection: null });
+  flash([t.stlDone, ...(made.warnings ?? [])].join(' '));
 });
 
 // ---- Write G-code ----------------------------------------------------------------------------
-$('design-write').textContent = t.write;
 $('design-write').addEventListener('click', () => {
-  if (lock.blocked()) return setStatus(t.locked);
+  if (lock.blocked()) return flash(t.locked, true);
   let out;
   try {
     out = designProgram(clone(design), { tools: getSettings().tools, cfg: CONFIG.gcode.designProgram, faceZ: CONFIG.gcode.facingAllowanceMm, live: CONFIG.tools.liveTools });
   } catch (err) {
-    return setStatus(err.message || t.failed);
+    return flash(err.message || t.failed, true);
   }
-  if (!out.text) return setStatus((out.warnings ?? []).join(' '));   // no free tool station
+  if (!out.text) return flash((out.warnings ?? []).join(' ') || t.failed, true);   // no free tool station
   const added = Object.keys(out.toolsToAdd ?? {});
   if (added.length) setSettings({ tools: out.toolsToAdd });
   dialog.close();
-  const note = added.length ? t.toolAdded.replace('{station}', added.join(', ')) : '';
+  const newNote = added.length ? t.toolAdded.replace('{station}', added.join(', ')) : '';
   const warnings = (out.warnings ?? []).join(' ');
-  loadWrittenProgram(out.text, `${note}${t.written}${warnings ? `. ${warnings}` : ''}`);
+  loadWrittenProgram(out.text, `${newNote}${t.written}${warnings ? `. ${warnings}` : ''}`);
   document.querySelector('.tab-btn[data-tab="gcode"]').click();   // after the text: the tab checks it
 });
 
-// ---- Dialog ----------------------------------------------------------------------------------
+// ---- Header, views and the dialog --------------------------------------------------------------
+$('design-title').textContent = t.title;
+$('design-close').textContent = t.close;
+$('design-undo').textContent = t.undo;
+$('design-redo').textContent = t.redo;
+$('design-write').textContent = t.write;
+$('design-view-3d').textContent = t.view3d;
+$('design-view-side').textContent = t.viewSide;
 $('btn-design').textContent = t.button;
+
+$('design-undo').addEventListener('click', () => { if (history.canUndo()) { history.undo(); restoreFromHistory(); } });
+$('design-redo').addEventListener('click', () => { if (history.canRedo()) { history.redo(); restoreFromHistory(); } });
+$('design-deselect').addEventListener('click', () => select(null));
+$('design-view-3d').addEventListener('click', () => setViewMode('3d'));
+$('design-view-side').addEventListener('click', () => setViewMode('side'));
+
 $('btn-design').addEventListener('click', () => {
   if (dialog.open) return;
-  $('design-preview').prepend(previewElement);   // taken from the tool picker while this is open
-  $('design-title').textContent = t.title;
-  $('design-close').textContent = t.close;
-  $('design-hint').textContent = t.hint;
-  $('design-sections-title').textContent = t.sections;
-  $('design-bore-title').textContent = t.bore;
-  $('design-features-title').textContent = t.features;
-  $('design-material-label').textContent = t.material;
-  $('design-partoff-label').textContent = t.partOff;
-  $('design-name').placeholder = t.namePlaceholder;
-  $('design-empty').textContent = t.empty;
-  setStatus('');
   dialog.showModal();
-  rebuildAll();
+  view ??= createView($('design-3d'), {
+    onSelect: (sel) => select(sel),
+    onInsert: (index, side) => insertAt({ kind: 'section', index }, side)
+  });
+  setViewMode(viewMode);
+  renderAll();
 });
 $('design-close').addEventListener('click', () => dialog.close());
-dialog.addEventListener('close', () => closePreview());
-window.addEventListener('resize', () => { if (dialog.open) drawEditor(); });
+dialog.addEventListener('close', () => {
+  view?.dispose();
+  view = null;
+  selection = null;
+  panelMode = null;
+  editSyncs = [];
+});
+window.addEventListener('resize', () => { if (dialog.open) renderView(); });

@@ -356,35 +356,28 @@
   </dialog>
 
   <dialog id="design-dialog" class="design-dialog" aria-labelledby="design-title">
-    <div class="design-head"><h2 id="design-title"></h2><button class="btn" type="button" id="design-close"></button></div>
-    <div class="design-body">
-      <p class="design-hint" id="design-hint"></p>
-      <div class="row"><button class="btn" type="button" id="design-stl"></button><input type="file" id="design-stl-input" accept=".stl,model/stl" hidden /></div>
-      <div class="design-preview" id="design-preview"></div>
-      <div class="design-editor"><svg id="design-svg" role="img" aria-label="Side profile of the part"></svg></div>
-      <div id="design-messages" class="design-messages" role="alert"></div>
-      <h3 class="design-h" id="design-sections-title"></h3>
-      <div id="design-rows"></div>
-      <button class="btn" type="button" id="design-add"></button>
-      <h3 class="design-h" id="design-bore-title"></h3>
-      <div id="design-bore-rows"></div>
-      <button class="btn" type="button" id="design-bore-add"></button>
-      <h3 class="design-h" id="design-features-title"></h3>
-      <div id="design-feature-rows"></div>
-      <div class="row"><select id="design-feature-type" aria-label="Feature type"></select><button class="btn" type="button" id="design-feature-add"></button></div>
-      <div class="design-card">
-        <label class="design-field"><span id="design-material-label"></span><select id="design-material"></select></label>
-        <label class="design-check"><input type="checkbox" id="design-partoff" /><span id="design-partoff-label"></span></label>
+    <header class="design-head">
+      <h2 id="design-title" class="sr-only"></h2>
+      <button class="btn" type="button" id="design-close"></button>
+      <button class="btn" type="button" id="design-undo" disabled></button>
+      <button class="btn" type="button" id="design-redo" disabled></button>
+      <button class="btn primary" type="button" id="design-write" disabled></button>
+    </header>
+    <p id="design-status" class="design-status" role="status"><span id="design-status-text"></span><button class="btn" type="button" id="design-deselect" hidden></button></p>
+    <div class="design-viewbar">
+      <div class="design-seg" role="group">
+        <button class="btn" type="button" id="design-view-3d" aria-pressed="true"></button>
+        <button class="btn" type="button" id="design-view-side" aria-pressed="false"></button>
       </div>
-      <div class="design-card">
-        <input type="text" id="design-name" maxlength="40" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" aria-label="Design name" />
-        <div class="row"><button class="btn primary" type="button" id="design-save"></button><button class="btn" type="button" id="design-delete"></button></div>
-        <div class="chip-row" id="design-saved"></div>
-        <p class="design-hint" id="design-empty" hidden></p>
-      </div>
-      <p id="design-status" class="design-status" role="status"></p>
-      <div class="row"><button class="btn primary" type="button" id="design-write" disabled></button></div>
     </div>
+    <div class="design-view">
+      <div id="design-3d" class="design-3d"></div>
+      <div class="design-editor" id="design-side" hidden><svg id="design-svg" role="img" aria-label="Side profile of the part"></svg></div>
+    </div>
+    <div class="design-strip" id="design-chips" role="toolbar"></div>
+    <div id="design-messages" class="design-messages" role="alert"></div>
+    <div id="design-panel" class="design-panel"></div>
+    <input type="file" id="design-stl-input" accept=".stl,model/stl" hidden />
   </dialog>
 
   <dialog id="help-dialog" class="name-dialog" aria-labelledby="help-title">
