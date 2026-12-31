@@ -175,7 +175,7 @@ const ITEMS = {
     make: (v, c) => onFeatures(c, c.design, [{ type: 'groove', side: 'out', at: r3(c.g.s0 + v.offset), width: v.width, dia: v.dia }], 0, 'Cannot add the groove')
   },
   flats: {
-    label: 'Hex or square head', places: ['on'], fields: FORM.flats,
+    label: 'Hex head', places: ['on'], fields: FORM.flats,
     make: (v, c) => {
       const h = HEADS.find((x) => x.id === v.head);
       if (!h) return { error: 'Pick a head size.' };
@@ -192,7 +192,7 @@ const ITEMS = {
   },
   gear: {
     label: 'Gear', places: ['on'], fields: FORM.gear,
-    make: (v, c) => onFeatures(c, c.design, [{ type: 'gear', at: r3(c.g.s0), width: r3(c.s.len), module: v.module, teeth: v.teeth }], 0, 'Cannot add a gear')
+    make: (v, c) => (c.g.s0 > 0 ? { error: 'A gear can only be cut at the free end. Select section 1 first.' } : onFeatures(c, c.design, [{ type: 'gear', at: r3(c.g.s0), width: r3(c.s.len), module: v.module, teeth: v.teeth }], 0, 'Cannot add a gear'))
   },
   repeat: {
     label: 'Repeat', places: ['on'], fields: FORM.repeat,
