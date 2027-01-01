@@ -59,9 +59,13 @@
     "_about": "A short note after an update, shown once on the first load of that version. Keys are the version numbers in config/version.json: the entry for the release being pushed must have the same number. Nothing shows for a version with no entry.",
     "close": "Got it",
     "notes": {
-      "0.52": {
+      "0.53": {
         "title": "What's new",
         "items": [
+          "Nose radius compensation: G41, G42 and G40 now work.",
+          "A warning before Start if a move would hit the chuck, all of G54 to G59, and your own clearance settings.",
+          "Insert shapes in the tool table, with a warning for walls the tool cannot reach.",
+          "Zoom and pan the side view, and drag a slider back and forth through a run.",
           "The blueprint score now shows the worst cut too deep and the worst still to cut.",
           "An arc with both R and I or K now raises an alarm, and chamfers can no longer cut below the step beside them.",
           "Smoother screen at maximum speed.",
