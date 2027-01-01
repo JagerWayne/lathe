@@ -21,6 +21,9 @@
   },
   "interpStepMm": 0.25,
   "drillClearanceMm": 0.5,
+  "retractMm": 0.5,
+  "toolClearMm": 40,
+  "safeZMm": 5,
   "maxFeedMmMin": 24000,
   "maxSteps": 100000,
   "maxSourceBytes": 200000,
@@ -34,6 +37,11 @@
     "gear": { "rpm": 300, "feed": 60, "retractMm": 10, "clearanceMm": 1.5 }
   },
   "designProgram": {
+    "standardBar": {
+      "_about": "Standard bar sizes (mm) a designer blank is rounded up to when the Setup tab asks for it. A size above the last one is kept as it is.",
+      "diaMm": [6, 8, 10, 12, 14, 16, 18, 20, 22, 25, 28, 30, 32, 35, 38, 40, 42, 45, 48, 50, 55, 60, 65, 70, 75, 80, 90, 100],
+      "lenMm": [50, 75, 100, 125, 150, 200, 250]
+    },
     "_about": "The part designer's program (js/modules/design-program.js). Speeds are constant surface speed (G96, m/min), feeds mm/rev, depths and allowances mm, parkX/parkZ the clear point. maxBarDiaMm: largest bar the screen may pass as limits.maxDiaMm; the simulator's toolpost hits a bigger bar when it faces (about 102 mm measured). partOffMaxDiaMm: largest bar the parting blade is used on.",
     "startZ": 2,
     "parkX": 150,

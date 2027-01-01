@@ -113,8 +113,12 @@ export function getMountedToolSpec() {
   const cutter = state.live.cutter;
   if (cutter) return getLiveSpec(cutter.type, cutter.size);
   const key = state.mountedTool;
-  const size = selectedSize(key);
   const angle = toolDefinition(key).internal ? 0 : state.compoundAngle;   // bars stay parallel to the bed
+  return toolSpec(key, selectedSize(key), angle);
+}
+
+/** Spec of a turning tool at a size and compound angle (no state read: the path check uses it too). */
+export function toolSpec(key, size, angle) {
   const id = `${key}:${size}:${angle}`;
   if (!cache.has(id)) {
     const def = toolDefinition(key);

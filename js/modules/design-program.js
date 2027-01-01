@@ -68,8 +68,11 @@ export function checkDesign(design, limits) {
 }
 
 /** The bar the program needs, in mm. `limits` is part of the agreed interface and not needed here. */
-export function blankFor(design, limits) {
-  return { diaMm: blankDia(design), lenMm: blankLen(design, BLANK.facingMm, limits) };
+/** A size rounded up to the first standard bar at least that big (the size itself if none is); `sizes` null = no rounding. */
+const standard = (v, sizes) => (sizes?.find((s) => s >= v - EPS) ?? v);
+
+export function blankFor(design, limits, std = null) {
+  return { diaMm: standard(blankDia(design), std?.diaMm), lenMm: standard(blankLen(design, BLANK.facingMm, limits), std?.lenMm) };
 }
 
 /**
@@ -78,7 +81,7 @@ export function blankFor(design, limits) {
  * materialClass: the design material's class (config/materials.json); cfg.classes[materialClass] overrides the speeds and feeds.
  * Returns { text, toolsToAdd, warnings }. toolsToAdd holds the cutters the table lacks, by free station.
  */
-export function designProgram(design, { tools, cfg: base, faceZ, live, materialClass }) {
+export function designProgram(design, { tools, cfg: base, faceZ, live, materialClass, roundBar = false }) {
   const cfg = { ...base, ...base.classes?.[materialClass] };
   const warnings = [];
   const toolsToAdd = {};
@@ -120,8 +123,9 @@ export function designProgram(design, { tools, cfg: base, faceZ, live, materialC
     return { text: '', toolsToAdd, warnings: ['The tool table is full. Free a station for the turning and facing tools.'] };
   }
 
-  const dia = blankDia(design);
-  const len = blankLen(design, faceZ, { live, mill: cfg.mill });
+  const std = roundBar ? cfg.standardBar : null;
+  const dia = standard(blankDia(design), std?.diaMm);
+  const len = standard(blankLen(design, faceZ, { live, mill: cfg.mill }), std?.lenMm);
   const secs = geometry(design.sections);
   const T = total(design.sections);
   const x = (v) => n3(v);

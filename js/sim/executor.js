@@ -1,20 +1,23 @@
 /**
  * Runs a compiled G-code program on the machine. API (used by the UI):
  *
- *   load(source) -> {alarms, warnings, steps, blocks}   compiles with the current settings; resets
+ *   load(source) -> {alarms, warnings, steps, blocks}   compiles with the current settings; resets.
+ *                                A chuck crash on the path comes back as a warning (Note, line N).
  *   start()      cycle start / continue      hold()      feed hold (the spindle keeps turning)
  *   reset()      stop, spindle off, rewind   runToLine(line)  run, then hold before that line
  *   setOption(name, bool)        'singleBlock' | 'optionalStop' | 'blockSkip' | 'dryRun' (all off)
  *   setOverride(name, percent)   'feed' 0-150 | 'rapid' 0-100 | 'spindle' 50-120
  *   setSpeed(mult)               0.25 | 1 | 2 | 5 | 10 (0 = as fast as possible)
- *   getSettings() / setSettings(partial)   {tools, workOffsets}, kept in localStorage 'lathe-gcode'.
- *                                workOffsets: {G54: {x, z} | null}; null = back to automatic.
+ *   getSettings() / setSettings(partial)   {tools, workOffsets, startOffset, roundBar, toolClearMm, safeZMm,
+ *                                drillClearanceMm, retractMm}, kept in localStorage 'lathe-gcode'.
+ *                                workOffsets: {G54..G59: {x, z} | null}; null = back to automatic.
+ *                                startOffset: the offset a program starts with (G54 by default).
  *   status() -> {state: 'idle'|'ready'|'running'|'hold'|'stopped'|'alarm'|'done', line, block,
  *                message, alarm: null|{code,line,message,hint}, position: {work, machine, toGo} ({x,z} mm,
  *                x = diameter), spindle (rpm now), feed (programmed F), feedMode 'rev'|'min', tool 'T0101'|'',
  *                elapsed, estimated (s), options, overrides, speed}
  *   subscribe(fn) -> unsubscribe     fn(status()) on state or line change, about 10x/s while running
- *   isBusy()     running or held     setZeroHere()  work Z zero (G54) at the tool tip
+ *   isBusy()     running or held     setZeroHere(name)  work Z zero of an offset at the tool tip
  *   getPath() -> [{from:{x,z}, to:{x,z}, type, line}]   machine mm; lines are 0-based like status().line
  *
  * frame(dt) is called by the frame loop; the run itself advances in fixed 1/120 s substeps.
@@ -25,7 +28,7 @@ import { SEGMENTS, MIN_CUT_RPM } from '../constants.js';
 import { events } from '../events.js';
 import { compile } from '../gcode/interpreter.js';
 import { showToolpath } from '../scene/toolpath.js';
-import { blankUntouched } from '../workpiece/profile.js';
+import { blankUntouched, getSliceSpacing } from '../workpiece/profile.js';
 import {
   setPower, setGear, setRpm, setCarvingMode, selectTool, squareCompound, mountBlank
 } from '../ui/panels.js';
@@ -42,6 +45,8 @@ import { toolDefinition, selectedSize, getMountedToolSpec, isLiveTool, liveSize 
 import { applyCLock, mountLive, emit as emitMill } from './live.js';
 import { applySpindleAngle } from './update.js';
 import { lock } from './machine-control.js';
+import { chuckWarning } from './chuck-path.js';
+import { rapidPiece } from './path-geom.js';
 
 const cfg = CONFIG.gcode;
 const { travel, gears } = CONFIG.machine;
@@ -61,12 +66,18 @@ const HINTS = {
 
 // ---- settings ----------------------------------------------------------------
 const clone = (o) => JSON.parse(JSON.stringify(o));
-const user = { tools: {}, workOffsets: {} };
+const user = { tools: {}, workOffsets: {}, startOffset: 'G54', clearances: {}, roundBar: false };
 try {
   const saved = JSON.parse(localStorage.getItem(STORE));
   Object.assign(user.tools, saved?.tools);
   Object.assign(user.workOffsets, saved?.workOffsets);
+  if (saved?.startOffset) user.startOffset = saved.startOffset;
+  if (typeof saved?.roundBar === 'boolean') user.roundBar = saved.roundBar;
+  Object.assign(user.clearances, saved?.clearances);
 } catch { /* storage blocked or damaged: use the defaults */ }
+
+/** User-set clearances (mm) and their config defaults. */
+const CLEARANCES = [['toolClearMm', 40], ['safeZMm', 5], ['drillClearanceMm', 0.5], ['retractMm', 0.5]];
 
 const autoZ = () => +(stock.len * 10 - cfg.facingAllowanceMm).toFixed(3);
 
@@ -74,7 +85,8 @@ export function getSettings() {
   const tools = { ...clone(cfg.tools), ...clone(user.tools) };
   const workOffsets = Object.fromEntries(Object.keys(cfg.workOffsets)
     .map((k) => [k, { ...(user.workOffsets[k] ?? { x: cfg.workOffsets[k].x, z: autoZ() }) }]));
-  return { tools, workOffsets };
+  const clear = Object.fromEntries(CLEARANCES.map(([key, fallback]) => [key, user.clearances[key] ?? cfg[key] ?? fallback]));
+  return { tools, workOffsets, startOffset: user.startOffset, roundBar: user.roundBar, ...clear };
 }
 
 export function setSettings(partial = {}) {
@@ -94,6 +106,13 @@ export function setSettings(partial = {}) {
       user.workOffsets[name] = next;
     }
   }
+  for (const [key] of CLEARANCES) {
+    if (!(key in partial)) continue;
+    if (partial[key] === null) delete user.clearances[key];
+    else if (Number.isFinite(partial[key]) && partial[key] >= 0) user.clearances[key] = partial[key];
+  }
+  if (Object.hasOwn(cfg.workOffsets, partial.startOffset)) user.startOffset = partial.startOffset;
+  if (typeof partial.roundBar === 'boolean') user.roundBar = partial.roundBar;
   try {
     localStorage.setItem(STORE, JSON.stringify(user));
   } catch { /* not kept after a reload */ }
@@ -185,6 +204,8 @@ function build() {
   estimated = estimate(program.steps);
   showToolpath(getPath());
   alarm = program.alarms[0] ?? null;
+  const crash = !alarm && chuckWarning(program.steps);
+  if (crash) program.warnings.unshift(crash);
   mode = alarm ? 'alarm' : program.steps.length ? 'ready' : 'idle';
   message = alarm?.message ?? '';
 }
@@ -353,7 +374,7 @@ export function start() {
   }
   squareCompound();
   // Tailstock out of the way, tool at the program start point
-  const work = program.settings.workOffsets.G54;
+  const work = program.settings.workOffsets[program.settings.startOffset];
   const at = poseAt(cfg.start.x + work.x, cfg.start.z + work.z);
   teleportTo(resolvePose({
     carriageX: Math.min(travel.carriageZ.max, at.carriageX),
@@ -402,17 +423,18 @@ export function setSpeed(mult) {
   emit();
 }
 
-export function setZeroHere() {
+export function setZeroHere(name = user.startOffset) {
   if (isBusy()) return;
   const station = program.steps.find((s) => s.type === 'tool')?.offset;
   const offsetZ = getSettings().tools[station]?.offsetZ ?? 0;
-  setSettings({ workOffsets: { G54: { z: +(tip().z - offsetZ).toFixed(3) } } });
+  setSettings({ workOffsets: { [name]: { z: +(tip().z - offsetZ).toFixed(3) } } });
   events.notify('Work Z zero set at the tool');
 }
 
 export function status() {
   const machine = tip();
-  const offset = run?.offset ?? program.settings?.workOffsets.G54 ?? getSettings().workOffsets.G54;
+  const startName = program.settings?.startOffset ?? user.startOffset;
+  const offset = run?.offset ?? program.settings?.workOffsets[startName] ?? getSettings().workOffsets[startName];
   const to = run?.current?.to && { x: run.current.to.x + run.current.offset.x, z: run.current.to.z + run.current.offset.z };
   return {
     state: mode,
@@ -495,7 +517,7 @@ function move(s, time) {
     if (distance < 1e-6) return { done: true, left: time, contact, moved };
     const { rate, perRev } = feedOf(s);
     if (!(rate > 0)) break;                                               // waiting for spindle or override
-    const length = Math.min(distance, PIECE, (rate / 60) * time);
+    const length = Math.min(distance, s.type === 'rapid' ? rapidPiece(getSliceSpacing(), PIECE) : PIECE, (rate / 60) * time);
     const t = length / (rate / 60);
     const k = length / distance;
     const before = readPose();
@@ -526,12 +548,12 @@ function move(s, time) {
 /** Before a tool swap: straight out of the work, at rapid. */
 function toolClearMove() {
   const at = tip();
-  const safe = Math.min(travel.crossSlideRadius.max * 20, stock.dia * 10 + 40);
+  const safe = Math.min(travel.crossSlideRadius.max * 20, stock.dia * 10 + program.settings.toolClearMm);
   const moves = [];
   let z = at.z;
   const spec = getMountedToolSpec();
   if (spec.internal || spec.live?.kind === 'axial') {
-    z = Math.max(at.z, stock.len * 10 + 5);
+    z = Math.max(at.z, stock.len * 10 + program.settings.safeZMm);
     moves.push({ x: at.x, z });
   }
   moves.push({ x: Math.max(at.x, safe), z });

@@ -258,11 +258,14 @@ $('gc-fit').addEventListener('click', () => {
 const drawSettings = createSettings($('gc-view-setup'), {
   get: () => exec.getSettings(),
   set: (partial) => applySettings(() => exec.setSettings(partial)),
-  zeroZ: () => applySettings(() => exec.setZeroHere()),
+  zeroZ: (name) => applySettings(() => exec.setZeroHere(name)),
   defaults: () => applySettings(() => {
     const now = exec.getSettings();
     const none = (table) => Object.fromEntries(Object.keys(table).map((key) => [key, null]));
-    exec.setSettings({ tools: none(now.tools), workOffsets: none(now.workOffsets) });
+    exec.setSettings({
+      tools: none(now.tools), workOffsets: none(now.workOffsets), startOffset: 'G54',
+      toolClearMm: null, safeZMm: null, drillClearanceMm: null, retractMm: null, roundBar: false
+    });
   })
 });
 function applySettings(change) {

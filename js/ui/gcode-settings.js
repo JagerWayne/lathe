@@ -26,16 +26,22 @@ function field(parent, label, value, set) {
 
 const toolName = (key) => CONFIG.ui.mountedTools.find((t) => t.key === key)?.name ?? CONFIG.tools.liveTools[key]?.name ?? key;
 
-/** get() -> settings, set(partial), zeroZ(), defaults() */
+/** get() -> settings, set(partial), zeroZ(name), defaults() */
 export function createSettings(host, { get, set, zeroZ, defaults }) {
   const opened = new Set();      // stations the user opened, kept across redraws
   return function draw() {
     const { tools = {}, workOffsets = {} } = get() ?? {};
+    const setup = CONFIG.ui.setup;
     const scroll = host.scrollTop;
     host.textContent = '';
     const offsets = el(host, 'div', 'card');
     el(offsets, 'div', 'card-title', 'Work offsets (mm)');
     el(offsets, 'div', 'hint', 'Machine position = program position + offset. Machine Z0 is the chuck face.');
+    const startSelect = el(el(offsets, 'label', 'gc-toolhead', setup.startOffset), 'select');
+    for (const name of Object.keys(workOffsets)) startSelect.appendChild(new Option(name, name));
+    startSelect.value = get().startOffset ?? 'G54';
+    startSelect.classList.add('gc-lockable');
+    startSelect.addEventListener('change', () => { set({ startOffset: startSelect.value }); draw(); });
     const offsetList = el(offsets, 'div', 'gc-stations');
     for (const [name, value] of Object.entries(workOffsets)) {
       // Each offset folds like a station; a change redraws the summary with the new values
@@ -52,9 +58,21 @@ export function createSettings(host, { get, set, zeroZ, defaults }) {
           draw();
         });
       }
+      el(box, 'button', 'btn primary gc-lockable', setup.zeroHere).addEventListener('click', () => { zeroZ(name); draw(); });
     }
-    el(offsets, 'button', 'btn primary gc-lockable', 'Set Z zero here').addEventListener('click', () => { zeroZ(); draw(); });
-    el(offsets, 'div', 'hint', 'Puts program Z0 where the tool tip is now.');
+    el(offsets, 'div', 'hint', setup.zeroHint);
+
+    const clear = el(host, 'div', 'card');
+    el(clear, 'div', 'card-title', setup.clearances);
+    const fields = el(clear, 'div', 'gc-fields wrap');
+    for (const [key, label] of [['toolClearMm', setup.safe], ['safeZMm', setup.safeZ], ['drillClearanceMm', setup.drill], ['retractMm', setup.retract]]) {
+      field(fields, label, get()[key], (n) => { set({ [key]: n }); draw(); });
+    }
+    const round = el(clear, 'label', 'gc-field', setup.roundBar);
+    const check = el(round, 'input');
+    check.type = 'checkbox';
+    check.checked = !!get().roundBar;
+    check.addEventListener('change', () => set({ roundBar: check.checked }));
 
     const table = el(host, 'div', 'card');
     el(table, 'div', 'card-title', 'Tool table (T0101 = station 1, offset 1)');
