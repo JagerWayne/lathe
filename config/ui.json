@@ -59,10 +59,11 @@
     "_about": "A short note after an update, shown once on the first load of that version. Keys are the version numbers in config/version.json: the entry for the release being pushed must have the same number. Nothing shows for a version with no entry.",
     "close": "Got it",
     "notes": {
-      "0.58": {
+      "0.59": {
         "title": "What's new",
         "items": [
-          "Designer programs no longer leave a thin fin where a narrow section meets a groove. Write G-code again to update an old program."
+          "Designer errors now show under the field that caused them, with a one-tap fix.",
+          "Warnings are in plain words, and two hole and fix-button bugs are gone."
         ]
       }
     }
