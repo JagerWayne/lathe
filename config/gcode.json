@@ -52,6 +52,14 @@
     "partOffFeed": 0.06,
     "partOffMaxDiaMm": 40,
     "maxBarDiaMm": 102,
+    "classes": {
+      "_about": "Speeds and feeds per material class (materialClass in config/materials.json), over the values above for the outside turning and facing: faceCss, roughCss, finishCss in m/min; feeds in mm/rev. The first ranges of each class sit low in its vc, for the simulator's 2500 RPM cap and its tools. A class not listed keeps the values above.",
+      "metal-nonferrous": {"faceCss": 180, "roughCss": 180, "finishCss": 220, "roughFeed": 0.2, "finishFeed": 0.1},
+      "metal-ferrous": {"faceCss": 70, "roughCss": 60, "finishCss": 80, "roughFeed": 0.12, "finishFeed": 0.06},
+      "wood": {"faceCss": 220, "roughCss": 200, "finishCss": 260, "roughFeed": 0.25, "finishFeed": 0.12},
+      "soft": {"faceCss": 220, "roughCss": 200, "finishCss": 260, "roughFeed": 0.25, "finishFeed": 0.12},
+      "plastic": {"faceCss": 160, "roughCss": 150, "finishCss": 200, "roughFeed": 0.2, "finishFeed": 0.1}
+    },
 
     "bore": {
       "_about": "The bore (js/modules/design-bore.js): drill, then the boring bar. Checks, in mm: minDiaMm (the simulator's bar needs a bore of 7 mm or more, and the drill must sit 1 mm under the bore, so 9 mm is the least), maxReachMm and reachPerDia (the depth at most reachPerDia times the smallest bore, and maxReachMm), minWallMm, minFloorMm. The drill's flutes limit its depth: flute = clamp(dia * fluteDias, fluteMinMm, fluteMaxMm), as liveTools in config/tools.json; the hole, drill point included, stays drillMarginMm inside it (2 mm: the simulator's toolpost hit the work at a 22.4 mm hole with an 8 mm drill on a 62 mm blank, and not at 22.0 mm). drillRpm and drillFeedMmMin (mm/min) and peckMm drill it; roughCss and finishCss in m/min; feeds in mm/rev. finishUMm (diameter, negative for a bore) must stay at or above -1, the drill's margin.",

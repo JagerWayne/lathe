@@ -201,6 +201,7 @@
     "deleteTitle": "Delete this design?",
     "deleteText": "\"{name}\" is removed from this phone. This cannot be undone.",
     "keepIt": "Keep it",
+    "estimate": "Cutting about {min} min {sec} s. Bar Ø{dia} × {len} mm.",
     "write": "Write G-code",
     "written": "Design program written",
     "toolAdded": "Tool added to station {station}. ",

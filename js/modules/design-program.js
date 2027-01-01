@@ -74,9 +74,11 @@ export function blankFor(design, limits) {
 /**
  * The G-code for the design. tools: the user's tool table. cfg: the "designProgram" block of
  * config/gcode.json. faceZ: the facing allowance (config facingAllowanceMm). live: the live cutters (config/tools.json liveTools).
+ * materialClass: the design material's class (config/materials.json); cfg.classes[materialClass] overrides the speeds and feeds.
  * Returns { text, toolsToAdd, warnings }. toolsToAdd holds the cutters the table lacks, by free station.
  */
-export function designProgram(design, { tools, cfg, faceZ, live }) {
+export function designProgram(design, { tools, cfg: base, faceZ, live, materialClass }) {
+  const cfg = { ...base, ...base.classes?.[materialClass] };
   const warnings = [];
   const toolsToAdd = {};
   const table = { ...tools };
@@ -216,5 +218,22 @@ export function designProgram(design, { tools, cfg, faceZ, live }) {
     );
   }
   cut.push('M09', 'M05', 'M30', '%');
-  return { text: cut.join('\n'), toolsToAdd, warnings };
+  return { text: dropSameTool(cut, `G00 X${x(cfg.parkX)} Z${n3(cfg.parkZ)}`).join('\n'), toolsToAdd, warnings };
+}
+
+// A tool word for the tool already in the spindle changes nothing: drop it, and the park move just before it
+function dropSameTool(lines, park) {
+  const out = [];
+  let held = null;
+  for (const line of lines) {
+    if (/^T\d{4}$/.test(line)) {
+      if (line === held) {
+        if (out[out.length - 1] === park) out.pop();
+        continue;
+      }
+      held = line;
+    }
+    out.push(line);
+  }
+  return out;
 }
