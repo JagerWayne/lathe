@@ -244,12 +244,19 @@ function turnsBack(points, k) {
 
 /**
  * Back to A from the end of a profile. When the profile turns back, the level axis goes first, so the rapid
- * never crosses a ridge of the part.
+ * never crosses a ridge of the part. nose: the first move is across the last block, so the nose (G41 / G42) is not
+ * turned back on itself at the end of the profile (a bore's floor).
  */
-export function returnMoves(a, points, boring = false) {
+export function returnMoves(a, points, boring = false, nose = false) {
   if (!points.length) return [rapid(a.x, a.z)];
   const end = points[points.length - 1];
-  if (!turnsBack(points, 'x') && !turnsBack(points, 'z')) return [rapid(a.x, a.z)];
+  if (!turnsBack(points, 'x') && !turnsBack(points, 'z')) {
+    if (!nose) return [rapid(a.x, a.z)];
+    // nose: the first move is across the last block, so the nose turns 90 degrees, never back along it
+    const prev = points.length > 1 ? points[points.length - 2] : a;
+    const alongZ = Math.abs(end.z - prev.z) >= Math.abs(end.x - prev.x);
+    return alongZ ? [rapid(a.x, end.z), rapid(a.x, a.z)] : [rapid(end.x, a.z), rapid(a.x, a.z)];
+  }
   // shortcut: a 2 mm step back towards A clears the tool holder's front, which can sit over stock left beyond the end
   // of the profile. Then across to A's X (the air side of the pocket or bore) and back to A. Upgrade: use the tool's real outline.
   const z2 = end.z + Math.sign(a.z - end.z) * Math.min(2, Math.abs(a.z - end.z));

@@ -1068,7 +1068,7 @@ $('design-write').addEventListener('click', () => {
   if (lock.blocked()) return flash(t.locked, true);
   let out;
   try {
-    out = designProgram(clone(design), { tools: getSettings().tools, cfg: CONFIG.gcode.designProgram, faceZ: CONFIG.gcode.facingAllowanceMm, live: CONFIG.tools.liveTools, materialClass: classOf(), roundBar: getSettings().roundBar });
+    out = designProgram(clone(design), { tools: getSettings().tools, cfg: CONFIG.gcode.designProgram, faceZ: CONFIG.gcode.facingAllowanceMm, live: CONFIG.tools.liveTools, materialClass: classOf(), roundBar: getSettings().roundBar, toolpost: CONFIG.gcode.toolpost });
   } catch (err) {
     return flash(err.message || t.failed, true);
   }

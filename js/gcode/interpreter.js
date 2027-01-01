@@ -839,7 +839,7 @@ class Machine {
     });
     this.line = caller.line;
     this.newBlock({ line: caller.line, n: null });
-    this.run(returnMoves(a, contour, this.roughBoring));
+    this.run(returnMoves(a, contour, this.roughBoring, this.nose.active));
     this.feed = caller.feed;
   }
 

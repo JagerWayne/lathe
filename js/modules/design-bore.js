@@ -169,9 +169,11 @@ export function lines(design, ctx) {
     `G71 P${first} Q${last} U${n3(cfg.finishUMm)} W${n3(cfg.finishWMm)} F${cfg.roughFeed}`,
     ...profile,
     `G96 S${cfg.finishCss} M03`,
+    // The nose's G00 start and, on the first retract, G40. The roughing cycle has no nose (G71 refuses it).
+    ...(ctx.nose ? [`${ctx.nose} G00 X${x(aX)} Z${n3(startZ)}`] : []),
     `G70 P${first} Q${last}`,
     // Back off from the wall to a radius inside the bore, then out: the tip never rubs the wall
-    `G00 X${x((secs.at(-1).d2 + aX) / 2)}`,
+    `${ctx.nose ? 'G40 ' : ''}G00 X${x((secs.at(-1).d2 + aX) / 2)}`,
     `G00 Z${n3(startZ)}`,
     `G00 X${x(ctx.cfg.parkX)} Z${n3(ctx.cfg.parkZ)}`
   );
