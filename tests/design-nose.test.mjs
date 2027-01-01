@@ -17,6 +17,7 @@ const R = 0.4;                     // the finish and boring tools' nose radius (
 const TOL = 0.005;                 // mm: an arc is offset as chords (nose-comp.js), so its corners run up to the arc tolerance (0.002) off
 const STEP = 0.02;                 // mm: grid of the solid and of the centre samples
 const sec = (len, d1, d2, shape = 'line') => ({ len, d1, d2, shape });
+const smooth = (len, d1, d2, mids) => ({ len, d1, d2, shape: 'spline', mids });
 const design = (sections, bore = [], extra = {}) => ({ material: 'al6061', partOff: false, sections, bore, features: [], ...extra });
 const live = tools.liveTools;
 
@@ -24,7 +25,7 @@ const live = tools.liveTools;
 function solidOf(d) {
   const T = lengthOf(d.sections);
   const out = profilePoints({ sections: d.sections });
-  const maxD = Math.max(...d.sections.flatMap((s) => [s.d1, s.d2]));
+  const maxD = Math.max(...out.map((p) => p.d));                // a smooth section can be widest in the middle
   const Rb = (maxD + BLANK.allowMm) / 2;                       // the bar beyond the back face
   const bore = d.bore?.length ? profilePoints({ sections: d.bore }) : null;
   const depth = bore ? lengthOf(d.bore) : 0;
@@ -117,6 +118,10 @@ const CASES = {
   boredDrillOnly: design([sec(30, 20, 20)], [sec(12, 8, 8)]),
   threadedGrooved: design([sec(30, 24, 24)], [], { features: [{ type: 'thread', side: 'out', at: 0, len: 20, pitch: 2 }, { type: 'groove', side: 'out', at: 20, width: 3, dia: 20.5 }] }),
   boredPartOff: design([sec(30, 20, 20)], [sec(10, 12, 12), sec(6, 10, 10)], { partOff: true }),
+  smoothBulge1: design([sec(6, 12, 12), smooth(20, 12, 12, [24]), sec(8, 24, 24)]),
+  smoothBulge2: design([sec(6, 12, 12), smooth(24, 12, 16, [24, 22]), sec(8, 24, 24)]),
+  smoothWaist1: design([sec(6, 22, 22), smooth(20, 22, 22, [12]), sec(8, 24, 24)]),
+  smoothWaist2: design([sec(6, 22, 22), smooth(24, 22, 22, [14, 13]), sec(8, 24, 24)]),
 };
 
 for (const [name, d] of Object.entries(CASES)) {
