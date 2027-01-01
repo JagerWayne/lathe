@@ -71,6 +71,11 @@ const FORM = {
       num('width', 'Width', w, 0.1), num('dia', 'Floor Ø', p?.dia ?? c.D / 2, 0.1)
     ];
   },
+  knurl: (c) => [
+    pick('pattern', 'Pattern', 'diamond', [['diamond', 'Diamond'], ['straight', 'Straight'], ['diagonal', 'Diagonal']]),
+    pick('pitch', 'Pitch', '1.6', (c.limits.knurl?.pitchesMm ?? []).map((p) => [String(p), `${p} mm`])),
+    num('offset', 'From section start', 0, 0), num('len', 'Length', lenOf(c), 0.1)
+  ],
   flats: (c) => {
     const h = HEADS.length ? (HEADS.filter((x) => x.across < c.D).sort((a, b) => b.across - a.across)[0] ?? HEADS[0]) : null;
     return [
@@ -174,6 +179,19 @@ const ITEMS = {
     label: 'Groove', places: ['on'], fields: FORM.groove,
     make: (v, c) => onFeatures(c, c.design, [{ type: 'groove', side: 'out', at: r3(c.g.s0 + v.offset), width: v.width, dia: v.dia }], 0, 'Cannot add the groove')
   },
+  knurl: {
+    label: 'Knurl', places: ['on'], fields: FORM.knurl,
+    // The pattern code is the first digit of the tool size (config/tools.json knurl): 1 diamond, 3 straight, 4 diagonal
+    make: (v, c) => {
+      const pattern = { diamond: 1, straight: 3, diagonal: 4 }[v.pattern];
+      if (!pattern) return { error: 'Pick a knurl pattern.' };
+      const len = Number(v.len);
+      if (!(len > 0)) return { error: 'The knurl length must be above zero.' };
+      const at = r3(c.g.s0 + Number(v.offset));
+      if (at + len > c.g.s1 + EPS) return { error: `Section ${c.i + 1} is ${fmt(c.s.len)} mm long; the knurl must fit inside it.` };
+      return onFeatures(c, c.design, [{ type: 'knurl', at, len: r3(len), pitch: Number(v.pitch), pattern }], 0, 'Cannot add the knurl');
+    }
+  },
   flats: {
     label: 'Hex head', places: ['on'], fields: FORM.flats,
     make: (v, c) => {
@@ -241,7 +259,7 @@ export const MENU = [
   { group: 'Shapes', items: ['cylinder', 'taper', 'rounded', 'ball', 'neck'].map(item) },
   {
     group: 'Features',
-    items: [...(THREADS.length ? ['thread'] : []), 'groove', ...(HEADS.length ? ['flats'] : []), 'slot', 'crossHole', 'gear', 'repeat'].map(item)
+    items: [...(THREADS.length ? ['thread'] : []), 'groove', 'knurl', ...(HEADS.length ? ['flats'] : []), 'slot', 'crossHole', 'gear', 'repeat'].map(item)
   },
   { group: 'Edges', items: ['chamfer', 'fillet'].map(item) }
 ];

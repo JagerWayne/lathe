@@ -11,6 +11,7 @@
 //     { type: 'slot', at, len, width, depth, count }             along the part, count evenly spaced
 //     { type: 'crossHole', at, dia, depth, count }               radial; at = hole centre
 //     { type: 'gear', at, width, module, teeth }
+//     { type: 'knurl', at, len, pitch, pattern }                 outside, on a plain cylinder; pattern 1 diamond, 3 straight, 4 diagonal
 //   ]
 // }
 // All lengths in mm; "at" is the distance from the free end to the near edge (hole: its centre).
@@ -20,7 +21,7 @@ const EPS = 1e-6;
 export const FEATURES = {
   groove: ['at', 'width', 'dia'], thread: ['at', 'len', 'pitch'], flats: ['at', 'len', 'sides', 'across'],
   slot: ['at', 'len', 'width', 'depth', 'count'], crossHole: ['at', 'dia', 'depth', 'count'],
-  gear: ['at', 'width', 'module', 'teeth']
+  gear: ['at', 'width', 'module', 'teeth'], knurl: ['at', 'len', 'pitch', 'pattern']
 };
 const SIDED = ['groove', 'thread'];
 const num = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0;
