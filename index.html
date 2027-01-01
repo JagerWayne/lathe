@@ -46,7 +46,7 @@
       'config/materials.json', 'config/physics.json', 'config/tools.json', 'config/ui.json',
       'config/version.json', 'config/view.json', 'js/config.js', 'js/constants.js', 'js/events.js',
       'js/gcode/alarms.js', 'js/gcode/arcs.js', 'js/gcode/cycles.js', 'js/gcode/fixes.js', 'js/gcode/interpreter.js',
-      'js/gcode/lexer.js', 'js/gcode/mill-program.js', 'js/gcode/milling.js', 'js/gcode/parser.js', 'js/input/carve.js', 'js/input/handwheels.js',
+      'js/gcode/lexer.js', 'js/gcode/mill-program.js', 'js/gcode/milling.js', 'js/gcode/nose-comp.js', 'js/gcode/parser.js', 'js/input/carve.js', 'js/input/handwheels.js',
       'js/input/keyboard.js', 'js/input/measure.js', 'js/kit.js', 'js/machine/carriage.js',
       'js/machine/batch.js', 'js/machine/chisel.js', 'js/machine/extras.js', 'js/machine/frame.js', 'js/machine/lamp.js',
       'js/machine/parts.js', 'js/machine/spindle.js', 'js/machine/tailstock.js', 'js/main.js',
@@ -704,6 +704,7 @@
           <canvas id="gc-check" aria-label="Toolpath. Tap a move to go to its line."></canvas>
           <div class="hint">Dashed: rapid. Blue: cut. Orange: thread. Tap a move to go to its line.</div>
           <button id="gc-fit">Show all moves</button>
+          <button id="gc-centre" aria-pressed="false" hidden>Show tool centre</button>
         </div>
 
         <div class="gc-view" id="gc-view-run" hidden>

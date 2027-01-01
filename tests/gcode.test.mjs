@@ -33,7 +33,7 @@ test('syntax alarms with line and column', () => {
   assert.equal(code('G00 X1.0 #'), '004');
   assert.equal(code('(open'), '004');
   assert.equal(code('G84 Z-1.0'), '010');
-  assert.equal(code('G41'), '010');
+  assert.equal(code('G41'), '040');
   assert.equal(code('M97 P1'), '010');
   assert.equal(code('G00 Y1.0'), '010');
   assert.equal(code('G00 G01 X1.0'), '004');
