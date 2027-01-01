@@ -7,7 +7,10 @@ export const CHORD_ERROR = 0.005;
  * from/to: {x (diameter), z}. opt: {cw, r} or {cw, i, k}. Returns points after `from`, ending exactly at `to`.
  * maxPoints bounds the expansion.
  */
-export function arcPoints(from, to, opt, { tolerance = 0.02, maxPoints = 100000, col = 0 } = {}) {
+// An R arc never sweeps more than this (a full circle needs I and K, and its end must differ from its start).
+const MAX_R_SWEEP = 359.999 * Math.PI / 180;
+
+export function arcPoints(from, to, opt, { tolerance = 0.002, maxPoints = 100000, col = 0 } = {}) {
   const s = { z: from.z, r: from.x / 2 };
   const e = { z: to.z, r: to.x / 2 };
   const dz = e.z - s.z;
@@ -37,6 +40,9 @@ export function arcPoints(from, to, opt, { tolerance = 0.02, maxPoints = 100000,
   const full = Math.PI * 2;
   if (opt.cw) while (sweep >= -1e-9) sweep -= full;
   else while (sweep <= 1e-9) sweep += full;
+  if (opt.r < 0 && Math.abs(sweep) > MAX_R_SWEEP) {
+    throw new Alarm('020', 'The arc sweeps more than 359.999 degrees. Check R or split the arc.', col);
+  }
   const step = 2 * Math.acos(Math.max(-1, 1 - CHORD_ERROR / Math.max(r0, r1, CHORD_ERROR)));
   const n = Math.max(1, Math.ceil(Math.abs(sweep) / step));
   if (!(n <= maxPoints)) throw new Alarm('903', 'The arc expands into too many moves.', col);

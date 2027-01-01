@@ -96,9 +96,12 @@ export function grooveCycle(a, p, col = 0) {
 }
 
 /**
- * G71 (axis 'z') and G72 (axis 'x'), type I.
+ * G71 (axis 'z') and G72 (axis 'x').
+ * Type I (p.type2 false): each axis only goes one way along the profile.
+ * Type II (p.type2 true: the first profile block also moves the other axis): the level axis may turn back (a pocket).
+ * The cut axis must still go one way. Every pass is cut in one layer, entered from air.
  * contour: points from the end of the first profile block to the end of the profile.
- * p: {depth, retract, u (diameter), w, entry ('rapid'|'feed')}.
+ * p: {depth, retract, u (diameter), w, entry ('rapid'|'feed'), type2, notes (array: warnings are pushed here)}.
  */
 export function roughCycle(axis, a, contour, p, col = 0) {
   const name = axis === 'z' ? 'G71' : 'G72';
@@ -113,12 +116,18 @@ export function roughCycle(axis, a, contour, p, col = 0) {
   const stepDir = Math.sign(first[level] - a[level]);       // from A into the material
   const cutDir = Math.sign((axis === 'z' ? last.z - a.z : first.x - a.x) || last[cut] - first[cut]);
   if (!stepDir || !cutDir) throw bad(`${name}: the start point A must be outside the profile.`, col);
-  // Along the profile (after the first block) each axis may only go one way.
   const levelWay = -stepDir;                                 // the profile climbs back towards A's level
   const cutWay = cutDir;
+  let levelTurns = false;
   for (let i = 1; i < contour.length; i++) {
-    if ((contour[i][level] - contour[i - 1][level]) * levelWay < -1e-4 || (contour[i][cut] - contour[i - 1][cut]) * cutWay < -1e-4) {
-      throw bad(`${name}: the profile changes direction (type II is not supported).`, col, '064');
+    if ((contour[i][cut] - contour[i - 1][cut]) * cutWay < -1e-4) {
+      throw bad(`${name}: the profile turns back along ${cut.toUpperCase()}. Only ${level.toUpperCase()} may turn back.`, col, '064');
+    }
+    if ((contour[i][level] - contour[i - 1][level]) * levelWay < -1e-4) {
+      if (!p.type2) {
+        throw bad(`${name}: the profile changes direction along ${level.toUpperCase()}. A pocket needs type II: the first block must move ${cut.toUpperCase()} too.`, col, '064');
+      }
+      levelTurns = true;
     }
   }
   const xAllow = axis === 'z' ? -stepDir : -cutDir;          // sign that leaves stock
@@ -126,42 +135,127 @@ export function roughCycle(axis, a, contour, p, col = 0) {
   if (p.u * xAllow < 0 || p.w * zAllow < 0) {
     throw bad(`${name}: the sign of U or W would cut into the finished shape (U is negative for boring).`, col);
   }
-  const offset = contour.map((q) => ({ x: q.x + p.u, z: q.z + p.w }));
+  // The level allowance is a pure offset outwards, so it is always safe. The cut-axis allowance (W for G71, U for
+  // G72) would cut into the falling walls of a pocket, so it is dropped there.
+  let du = p.u;
+  let dw = p.w;
+  if (p.type2 && levelTurns) {
+    const letter = axis === 'z' ? 'W' : 'U';
+    if (axis === 'z' ? dw : du) p.notes?.push(`${name}: ${letter} is not used for a profile with a pocket, so the finish leaves no allowance along ${cut.toUpperCase()}.`);
+    if (axis === 'z') dw = 0;
+    else du = 0;
+  }
+  const offset = contour.map((q) => ({ x: q.x + du, z: q.z + dw }));
   for (const q of contour) {
     if ((q[level] - a[level]) * stepDir < -EPS) throw bad(`${name}: the start point A is inside the profile in ${level.toUpperCase()}.`, col);
   }
-  const start = offset[0][level];
   const unit = level === 'x' ? 2 : 1;                        // depth is a radius value
-  const passes = Math.ceil((start - a[level]) * stepDir / (p.depth * unit) - EPS) - 1;
-  if (passes > MAX_PASSES) throw bad(`${name}: more than ${MAX_PASSES} passes.`, col, '903');
-  const moves = [];
   const point = (lv, c) => (level === 'x' ? { x: lv, z: c } : { x: c, z: lv });
-  // Each level is deeper than the last, so the crossing only moves back towards the profile's first point.
-  let k = offset.length - 1;
-  for (let n = 1; n <= passes; n++) {
-    const lv = a[level] + stepDir * p.depth * unit * n;
-    // First point along the profile (from its first point) that reaches this level.
-    while (k > 0 && (offset[k - 1][level] - lv) * levelWay >= -EPS) k--;
-    let stop;
-    if ((offset[k][level] - lv) * levelWay < -EPS) stop = offset[k][cut];
-    else if (k === 0) break;
-    else {
-      const u = offset[k - 1];
-      const v = offset[k];
-      stop = u[cut] + (v[cut] - u[cut]) * (lv - u[level]) / (v[level] - u[level]);
+  const moves = [];
+  if (!p.type2) {
+    const start = offset[0][level];
+    const passes = Math.ceil((start - a[level]) * stepDir / (p.depth * unit) - EPS) - 1;
+    if (passes > MAX_PASSES) throw bad(`${name}: more than ${MAX_PASSES} passes.`, col, '903');
+    // Each level is deeper than the last, so the crossing only moves back towards the profile's first point.
+    let k = offset.length - 1;
+    for (let n = 1; n <= passes; n++) {
+      const lv = a[level] + stepDir * p.depth * unit * n;
+      // First point along the profile (from its first point) that reaches this level.
+      while (k > 0 && (offset[k - 1][level] - lv) * levelWay >= -EPS) k--;
+      let stop;
+      if ((offset[k][level] - lv) * levelWay < -EPS) stop = offset[k][cut];
+      else if (k === 0) break;
+      else {
+        const u = offset[k - 1];
+        const v = offset[k];
+        stop = u[cut] + (v[cut] - u[cut]) * (lv - u[level]) / (v[level] - u[level]);
+      }
+      if ((stop - a[cut]) * cutDir <= EPS) continue;           // nothing to cut at this level
+      const back = stop - cutDir * p.retract * (cut === 'x' ? 2 : 1);
+      const c = (back - a[cut]) * cutDir < 0 ? a[cut] : back;
+      const lift = lv - stepDir * p.retract * unit;
+      const s = point(lv, a[cut]);
+      moves.push({ type: p.entry, ...s }, { type: 'feed', ...point(lv, stop) },
+        { type: 'feed', ...point(lift, c) }, { type: 'rapid', ...point(lift, a[cut]) });
     }
-    if ((stop - a[cut]) * cutDir <= EPS) continue;           // nothing to cut at this level
-    const back = stop - cutDir * p.retract * (cut === 'x' ? 2 : 1);
-    const c = (back - a[cut]) * cutDir < 0 ? a[cut] : back;
-    const lift = lv - stepDir * p.retract * unit;
-    const s = point(lv, a[cut]);
-    moves.push({ type: p.entry, ...s }, { type: 'feed', ...point(lv, stop) },
-      { type: 'feed', ...point(lift, c) }, { type: 'rapid', ...point(lift, a[cut]) });
+  } else {
+    // Type II. The profile from A: the cut starts at A's cut position, at the first point's level.
+    const depthOf = (lv) => (lv - a[level]) * stepDir;
+    const poly = [{ l: offset[0][level], c: a[cut] }, ...offset.map((q) => ({ l: q[level], c: q[cut] }))];
+    if ((offset[0][cut] - a[cut]) * cutWay < -EPS) {
+      throw bad(`${name}: the profile starts beyond the start point A in ${cut.toUpperCase()}.`, col, '064');
+    }
+    const step = p.depth * unit;
+    const deepest = poly.reduce((m, q) => Math.max(m, depthOf(q.l)), 0);
+    const passes = Math.floor(deepest / step + EPS);      // the last pass is within one depth of the deepest point
+    if (passes > MAX_PASSES) throw bad(`${name}: more than ${MAX_PASSES} passes.`, col, '903');
+    // Cut runs at depth d: the stretches of the profile that lie deeper than d, as [from, to] along the cut axis.
+    const runs = (d) => {
+      const out = [];
+      let from = null;
+      for (let i = 0; i < poly.length; i++) {
+        const deep = depthOf(poly[i].l) > d;
+        if (i && deep !== depthOf(poly[i - 1].l) > d) {
+          const h0 = depthOf(poly[i - 1].l);
+          const c = poly[i - 1].c + (poly[i].c - poly[i - 1].c) * (d - h0) / (depthOf(poly[i].l) - h0);
+          if (deep) from = c;
+          else {
+            out.push([from, c]);
+            from = null;
+          }
+        } else if (!i && deep) from = poly[0].c;
+      }
+      if (from !== null) out.push([from, poly[poly.length - 1].c]);
+      return out;
+    };
+    for (let n = 1; n <= passes; n++) {
+      const d = n * step;
+      const lv = a[level] + stepDir * d;
+      // The level of the last pass, lifted by the retract, never past A. Stock there is already cut back to it.
+      let near = a[level] + stepDir * (d - step) - stepDir * p.retract * unit;
+      if ((near - a[level]) * stepDir < 0) near = a[level];
+      for (const [c1, c2] of runs(d)) {
+        if ((c2 - c1) * cutWay <= EPS) continue;
+        // Air at A's level, then air down to the last pass, then one layer fed in, cut, and out to A's level.
+        moves.push({ type: 'rapid', ...point(a[level], c1) }, { type: 'rapid', ...point(near, c1) },
+          { type: 'feed', ...point(lv, c1) }, { type: 'feed', ...point(lv, c2) }, { type: 'rapid', ...point(a[level], c2) });
+      }
+    }
+    moves.push({ type: 'rapid', ...point(a[level], a[cut]) });
   }
   // One pass along the profile, leaving the finish stock, then back to A.
   if (axis === 'z') moves.push(rapid(offset[0].x, a.z), feed(offset[0].x, offset[0].z));
   else moves.push(rapid(a.x, offset[0].z), feed(offset[0].x, offset[0].z));
   for (let i = 1; i < offset.length; i++) moves.push(feed(offset[i].x, offset[i].z));
-  moves.push(rapid(a.x, a.z));
-  return moves;
+  return [...moves, ...returnMoves(a, offset, p.u < 0)];
+}
+
+/** True when the points turn back along one axis (k = 'x' or 'z'). */
+function turnsBack(points, k) {
+  let sign = 0;
+  for (let i = 1; i < points.length; i++) {
+    const d = points[i][k] - points[i - 1][k];
+    if (Math.abs(d) < 1e-4) continue;
+    if (sign && Math.sign(d) !== sign) return true;
+    sign = Math.sign(d);
+  }
+  return false;
+}
+
+/**
+ * Back to A from the end of a profile. When the profile turns back, the level axis goes first, so the rapid
+ * never crosses a ridge of the part.
+ */
+export function returnMoves(a, points, boring = false) {
+  if (!points.length) return [rapid(a.x, a.z)];
+  const end = points[points.length - 1];
+  if (!turnsBack(points, 'x') && !turnsBack(points, 'z')) return [rapid(a.x, a.z)];
+  // shortcut: a 2 mm step back towards A clears the tool holder's front, which can sit over stock left beyond the end
+  // of the profile. Then across to A's X (the air side of the pocket or bore) and back to A. Upgrade: use the tool's real outline.
+  const z2 = end.z + Math.sign(a.z - end.z) * Math.min(2, Math.abs(a.z - end.z));
+  if (turnsBack(points, 'x')) {
+    const side = boring ? Math.min(...points.map((p) => p.x)) - 2 : Math.max(...points.map((p) => p.x)) + 2;
+    return [rapid(end.x, z2), rapid(side, z2), rapid(side, a.z), rapid(a.x, a.z)];
+  }
+  return [rapid(end.x, a.z), rapid(a.x, a.z)];
 }

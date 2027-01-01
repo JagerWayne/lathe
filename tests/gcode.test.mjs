@@ -184,7 +184,7 @@ test('cycle alarms', () => {
     code(`${HEAD}G00 X42.0 Z2.0\nG71 U2.0 R0.5\n${line2}\n${profile}`);
   assert.equal(g71('N1 G00 X20.0\nN2 G01 Z-10.0', 'G71 P1'), '061');
   assert.equal(g71('N1 G00 X20.0', 'G71 P1 Q2'), '063');
-  assert.equal(g71('N1 G00 X20.0 Z1.0\nN2 G01 X42.0'), '065');
+  assert.equal(g71('N1 G00 Z1.0\nN2 G01 X42.0'), '065');
   assert.equal(g71('N1 G00 X30.0\nG01 Z-10.0\nX20.0 Z-20.0\nN2 X42.0'), '064');
   assert.equal(g71('N1 G00 X20.0\nM08\nN2 X42.0'), '066');
   assert.equal(run(`${HEAD}G00 X42.0 Z2.0\nG71 U2.0 R0.5\nG71 P1 Q2\nN1 G00 X20.0\nM08\nN2 X42.0`).alarms[0].line, 6);
