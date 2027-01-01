@@ -234,6 +234,22 @@ export function getPath() {
   }));
 }
 
+/** A compensated program (G41 / G42) has tool-centre paths; the check view draws them on request. */
+export const hasCentre = () => !!program?.steps.some((s) => s.centre);
+
+/** Like getPath(), but a compensated step shows its tool-centre path (step.centre) instead. */
+export function getCentrePath() {
+  const shift = (p, o) => ({ x: p.x + o.x, z: p.z + o.z });
+  return program.steps.filter((s) => s.to).flatMap((s) => {
+    if (!s.centre) return [{ from: shift(s.from, s.offset), to: shift(s.to, s.offset), type: s.type, line: s.line }];
+    const out = [];
+    for (let i = 1; i < s.centre.length; i++) {
+      out.push({ from: shift(s.centre[i - 1], s.offset), to: shift(s.centre[i], s.offset), type: s.type, line: s.line });
+    }
+    return out;
+  });
+}
+
 /** Radius (mm) a C move is measured at, for its feed: that of the tip, never tiny. */
 const cArm = (dia, type) => Math.max(type === 'rapid' ? 10 : 1, dia / 2);
 

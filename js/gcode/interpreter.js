@@ -49,6 +49,7 @@ import { Alarm } from './alarms.js';
 import { parse, MILL_M_CODES } from './parser.js';
 import { LIVE_TOOLS, drillMoves, polarPoints, cylinderPoints } from './milling.js';
 import { arcPoints } from './arcs.js';
+import { NoseComp } from './nose-comp.js';
 import { turningCycle, facingCycle, threadCycle, multiThreadCycle, roughCycle, grooveCycle } from './cycles.js';
 
 const INCH = 25.4;
@@ -104,6 +105,7 @@ class Machine {
       if (b.n !== null && !this.numbers.has(b.n)) this.numbers.set(b.n, i);
     });
     this.warned = new Set();
+    this.nose = new NoseComp(settings.toolpost);   // nose: G41 / G42 tool nose radius compensation
   }
 
   warn(message, col = 0, key) {
@@ -116,7 +118,11 @@ class Machine {
 
   emit(step) {
     if (this.steps.length >= this.maxSteps) throw new Alarm('903', `The program expands into more than ${this.maxSteps} steps.`);
-    this.steps.push({ ...step, line: this.line, block: this.index });
+    // nose: a step that is not a move ends the run of moves the nose looks ahead over
+    if (!['rapid', 'feed'].includes(step.type)) this.nose.flush();
+    const out = { ...step, line: this.line, block: this.index };
+    this.steps.push(out);
+    return out;
   }
 
   newBlock(block) {
@@ -153,6 +159,7 @@ class Machine {
       end.c = c;
     }
     const step = { type, from, to: end, feed: this.feed, feedMode: this.feedMode, offset: o, ...extra };
+    const seg = this.nose.active && type !== 'thread' ? this.nose.add(from, end, extra?.arc) : null;   // nose
     if (type === 'rapid') {
       step.feed = this.s.rapidMmMin ?? 3000;
       step.feedMode = 'min';
@@ -164,7 +171,8 @@ class Machine {
       if (!(this.feed > 0)) throw new Alarm('011', 'No feed is programmed for this cut.');
       if (this.feedMode === 'rev' && !this.direction) throw new Alarm('901', 'Feed per revolution with the spindle stopped.');
     }
-    this.emit(step);
+    const out = this.emit(step);
+    if (seg) out.centre = seg.pts;               // nose
     this.pos = machine;
     this.c = c;
     this.moved = true;
@@ -255,8 +263,10 @@ class Machine {
     let group1 = null;
     let drill = null;
     let interp = null;
+    let comp = null;
     for (const { code } of block.g) {
-      if (code === 20 || code === 21) {
+      if (code === 40 || code === 41 || code === 42) comp = code;   // nose
+      else if (code === 20 || code === 21) {
         const scale = code === 20 ? INCH : 1;
         if (scale !== this.scale && this.moved) throw new Alarm('004', 'G20/G21 must come before the first move.');
         this.scale = scale;
@@ -294,6 +304,7 @@ class Machine {
       throw new Alarm('926', 'G00, G28 and cycles are not allowed inside G12.1 or G07.1.', col);
     }
 
+    if (comp !== null || this.nose.active) this.noseBlock(comp, words, col, once, drill);   // nose
     // Spindle, tool and coolant come before any movement of the same block.
     if (once === 50) this.g50(words);
     if (g.speed) {
@@ -392,6 +403,7 @@ class Machine {
     else if (once !== 50) this.motionBlock(words);
 
     if (stopLive) this.stopCutter();
+    if (comp === 40) this.nose.stop();           // nose: G40 ends the run with its block
     if (release && this.cmode) {
       this.cmode = false;
       this.emit({ type: 'cmode', on: false });
@@ -403,6 +415,33 @@ class Machine {
     }
     if (back) return this.subReturn(next);
     return next;
+  }
+
+  /**
+   * G40-G42 in a block. G41 / G42 start in a G00 block that moves to the approach point, so that the
+   * block itself does not cut; G40 is the retract. Checks for the threads, drills, tool changes and
+   * roughing cycles that the nose cannot follow.
+   */
+  noseBlock(code, words, col, once, drill) {
+    const { motion } = this;
+    if (this.nose.active && (motion === 32 || motion === 92 || drill || [71, 72, 75, 76].includes(once) || words.T)) {
+      throw new Alarm('043', 'G41 / G42 is still on at a thread, drill, tool change or roughing cycle.', col);
+    }
+    if (code === 40) {
+      if (this.nose.active) this.nose.cancel();
+      return;
+    }
+    if (code === null) return;
+    if (this.nose.active) throw new Alarm('040', 'G41 / G42 is already on: program G40 first.', col);
+    if (motion !== 0 || !AXES.some((a) => words[a])) {
+      throw new Alarm('040', 'G41 / G42 needs a G00 move to the approach point; the block cannot cut.', col);
+    }
+    if (words.T) throw new Alarm('040', 'Select the tool in an earlier block, before G41 / G42.', words.T.col);
+    const tool = this.s.tools?.[this.station];
+    if (!tool) throw new Alarm('030', 'G41 / G42 needs a tool: select one with T first.', col);
+    const tip = tool.tip ?? 0;
+    if (!Number.isInteger(tip) || tip < 0 || tip > 9) throw new Alarm('030', `Tool tip ${tip} must be 0 to 9.`, col);
+    this.nose.start(code, (tool.noseRadius ?? 0) / this.scale);
   }
 
   startCutter({ direction, col }, words) {
@@ -655,7 +694,7 @@ class Machine {
   }
 
   arc(code, from, to, words) {
-    const opt = { cw: code === 2 };
+    const opt = { cw: (code === 2) !== this.nose.mirrored };   // nose: a rear toolpost mirrors the arc sense
     if (words.R) opt.r = words.R.value * this.scale;
     else if (words.I || words.K) {
       opt.i = (words.I?.value ?? 0) * this.scale;
@@ -870,6 +909,8 @@ export function compile(source, settings = {}) {
         throw new Alarm('927', 'A subprogram has no M99.');
       }
     }
+    if (machine.nose.active) machine.warn('G41 / G42 is still on at the end of the program.');
+    machine.nose.stop();
     if (machine.interp) machine.warn('G12.1 / G07.1 is still on at the end of the program.');
     if (!machine.done && parsed.length) machine.warn('The program has no M30 or M02 at the end.');
   } catch (error) {

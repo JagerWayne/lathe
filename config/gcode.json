@@ -9,6 +9,8 @@
     "running": "Running. Feed Hold pauses it."
   },
   "dialect": "fanuc-a",
+  "_toolpost": "front (default, as before): G41 keeps the tool centre on the left of travel and G42 on the right, G02 clockwise as before. rear: the rear toolpost mirrors G41 / G42 and G02 / G03.",
+  "toolpost": "front",
   "rapidMmMin": 3000,
   "maxRpm": 3000,
   "maxLiveRpm": 4000,

@@ -71,6 +71,7 @@ function check(freshBlank = false) {
   ran = false;
   loaded = exec.load(editor.text, { freshBlank });
   path = exec.getPath();
+  $('gc-centre').hidden = !exec.hasCentre();
   offerFix();
   preview.draw();
   big.draw();
@@ -236,13 +237,14 @@ $('gc-find').addEventListener('keydown', (e) => { if (e.key === 'Enter') findNex
 const scene = (all) => {
   const status = exec.status();
   return {
-    path, all,
+    path: centre ? exec.getCentrePath() : path, all,
     stock: { dia: stock.dia * 10, len: stock.len * 10 },
     line: BUSY.includes(status.state) ? status.line : editor.cursor,
     tool: status.position?.machine
   };
 };
 let fitAll = false;
+let centre = false;   // nose: show the tool-centre path of a G41 / G42 program
 const preview = createView($('gc-preview'), () => scene(false), null);
 const big = createView($('gc-check'), () => scene(fitAll), (line) => {
   show('edit');
@@ -252,6 +254,12 @@ $('gc-preview').addEventListener('click', () => show('check'));
 $('gc-fit').addEventListener('click', () => {
   fitAll = !fitAll;
   $('gc-fit').textContent = fitAll ? 'Show the part' : 'Show all moves';
+  big.draw();
+});
+$('gc-centre').addEventListener('click', () => {
+  centre = !centre;
+  $('gc-centre').setAttribute('aria-pressed', String(centre));
+  $('gc-centre').textContent = centre ? 'Show programmed path' : 'Show tool centre';
   big.draw();
 });
 
