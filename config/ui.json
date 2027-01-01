@@ -204,8 +204,13 @@
     "shapes": {
       "line": "Straight",
       "convex": "Curved out",
-      "concave": "Curved in"
+      "concave": "Curved in",
+      "spline": "Smooth"
     },
+    "middle": "Middle Ø mm",
+    "middleSecond": "Second middle Ø mm",
+    "oneMiddle": "1 middle Ø",
+    "twoMiddle": "2 middle Ø",
     "material": "Material",
     "partOff": "Cut off from the stock",
     "name": "Name",

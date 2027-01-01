@@ -10,7 +10,7 @@ import { getSettings, setSettings } from '../sim/executor.js';
 import { loadWrittenProgram } from './gcode-tab.js';
 import { checkDesign, profilePoints, designProgram, flankWarning } from '../modules/design-program.js';
 import { estimateDesign } from '../modules/design-estimate.js';
-import { normalise, FEATURES } from '../modules/design-common.js';
+import { normalise, FEATURES, midsFor } from '../modules/design-common.js';
 import * as thread from '../modules/design-thread.js';
 import * as shapes from '../modules/design-shapes.js';
 import { designFromStl } from '../modules/design-from-stl.js';
@@ -541,12 +541,12 @@ function tick(label, on, set, cls) {
   return row;
 }
 
-/** A curve is one of two: bulging out or curving in. */
+/** A curve bulges out, curves in, or is smooth through one or two middle diameters. */
 function curveSwitch(sel) {
   const seg = div('dz-seg dz-curve');
   seg.setAttribute('role', 'group');
-  const picks = [['convex', t.shapes.convex], ['concave', t.shapes.concave]].map(([id, label]) => {
-    const b = btn(label, () => setPatch(sel, { shape: id }, true));
+  const picks = [['convex', t.shapes.convex], ['concave', t.shapes.concave], ['spline', t.shapes.spline]].map(([id, label]) => {
+    const b = btn(label, () => setPatch(sel, id === 'spline' ? { shape: id, mids: midsFor(itemAt(sel), itemAt(sel).mids?.length ?? 1) } : { shape: id }, true));
     editSyncs.push(() => b.setAttribute('aria-pressed', String(itemAt(sel)?.shape === id)));
     seg.append(b);
     return b;
@@ -554,11 +554,24 @@ function curveSwitch(sel) {
   return seg;
 }
 
+/** A smooth curve has one or two middle diameters. */
+function midSwitch(sel) {
+  const seg = div('dz-seg dz-curve');
+  seg.setAttribute('role', 'group');
+  [[1, t.oneMiddle], [2, t.twoMiddle]].forEach(([n, label]) => {
+    const b = btn(label, () => setPatch(sel, { mids: midsFor(itemAt(sel), n) }, true));
+    editSyncs.push(() => b.setAttribute('aria-pressed', String(itemAt(sel)?.mids?.length === n)));
+    seg.append(b);
+  });
+  return seg;
+}
+
 function cardBody(sel) {
   const body = div('dz-fields dz-card-body');
   const done = () => { if (JSON.stringify(design) !== JSON.stringify(history.current())) commit(); };
-  body.append(...fieldsFor(sel).map((fd) => fieldRow(fd, () => itemAt(sel)?.[fd.key], (v, final) => setPatch(sel, fd.both ? { d1: v, d2: v } : { [fd.key]: v }, final), done)));
+  body.append(...fieldsFor(sel).map((fd) => fieldRow(fd, () => (fd.get ?? ((x) => x?.[fd.key]))(itemAt(sel)), (v, final) => setPatch(sel, fd.patch ? fd.patch(v, itemAt(sel)) : fd.both ? { d1: v, d2: v } : { [fd.key]: v }, final), done)));
   if (sel.kind !== 'feature' && itemAt(sel).shape !== 'line') body.append(curveSwitch(sel));
+  if (sel.kind === 'section' && itemAt(sel).shape === 'spline') body.append(midSwitch(sel));
   const actions = div('dz-actions');
   if (sel.kind === 'section') {
     const last = design[LIST[sel.kind]].length - 1;
@@ -602,7 +615,7 @@ function card(sel, number) {
     typing only refreshes the boxes, so the phone's keyboard stays open. */
 function renderStack() {
   const panel = $('design-panel');
-  const key = JSON.stringify([selection, design.sections.length, design.bore.length, design.features.map((f) => f.type), design.sections.map((s) => s.shape), design.bore.map((s) => s.shape), design.partOff]);
+  const key = JSON.stringify([selection, design.sections.length, design.bore.length, design.features.map((f) => f.type), design.sections.map((s) => [s.shape, s.mids?.length ?? 0]), design.bore.map((s) => s.shape), design.partOff]);
   if (key !== stack.key || !panel.querySelector('.dz-stack')) {
     const scrolled = panel.querySelector('.dz-stack')?.scrollTop ?? 0;
     const newPick = !stack.key.startsWith(`[${JSON.stringify(selection)},`);
@@ -824,10 +837,18 @@ function fieldsFor(sel) {
     return [{ key: 'd1', label: t.diameter, step: STEP.d1, both: true, next: holeStep }, { key: 'len', label: t.depth, step: STEP.len }];
   }
   if (sel.kind !== 'feature') {
+    // A smooth curve's middle diameters sit between Start and End
+    const mids = sel.kind === 'section' && itemAt(sel).shape === 'spline'
+      ? itemAt(sel).mids.map((_, k) => ({
+        key: `mid${k}`, label: k ? t.middleSecond : t.middle, step: STEP.d1,
+        get: (x) => x.mids[k], patch: (v, x) => ({ mids: x.mids.map((m, j) => (j === k ? v : m)) })
+      }))
+      : [];
     return [
       { key: 'len', label: sel.kind === 'bore' ? t.depth : t.length, step: STEP.len },
       // Start and End are always both shown; End follows Start until End is changed (coupled)
       { key: 'd1', label: t.start, step: STEP.d1 },
+      ...mids,
       { key: 'd2', label: t.end, step: STEP.d2 }
     ];
   }

@@ -7,7 +7,7 @@
 // lines(design, ctx) and overrunMm(design).
 import { pickStation, toolWord } from '../gcode/mill-program.js';
 import { insertOf } from './insert.js';
-import { SHAPES, lengthOf as total, geometry, profilePoints, diaAt, envelopeOf } from './design-common.js';
+import { SHAPES, lengthOf as total, geometry, profilePoints, diaAt, envelopeOf, smoothChords } from './design-common.js';
 import * as boreOp from './design-bore.js';
 import * as grooveOp from './design-groove.js';
 import * as knurlOp from './design-knurl.js';
@@ -44,7 +44,13 @@ export function checkDesign(design, limits) {
     if (!(s.d1 >= 0 && s.d2 >= 0)) add('diameter cannot be negative.');
     else if (s.d1 > sectionMax || s.d2 > sectionMax) add(`diameter is more than ${sectionMax} mm.`);
     else if (!(Math.max(s.d1, s.d2) > 0)) add('give it a diameter.');
-    if (!SHAPES.includes(s.shape)) add('shape must be line, convex or concave.');
+    if (!SHAPES.includes(s.shape) && s.shape !== 'spline') add('shape must be line, convex or concave.');
+    if (s.shape === 'spline') {
+      const dias = smoothChords(s).flatMap((c) => [c.d1, c.d2]);
+      if (s.mids.some((m) => !(m >= 0))) add('middle diameter cannot be negative.');
+      else if (s.mids.some((m) => m > sectionMax + EPS) || dias.some((d) => d > sectionMax + EPS)) add(`the smooth curve goes over ${sectionMax} mm.`);
+      else if (dias.some((d) => d < 0)) add('the smooth curve goes below 0 mm; raise its middle diameter.');
+    }
   });
   const whole = (message) => out.push({ section: null, message });
   const len = total(sections);

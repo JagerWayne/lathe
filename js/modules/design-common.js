@@ -14,6 +14,7 @@
 //     { type: 'knurl', at, len, pitch, pattern }                 outside, on a plain cylinder; pattern 1 diamond, 3 straight, 4 diagonal
 //   ]
 // }
+// A section with shape 'spline' (smooth, outside only) also has mids: one or two middle diameters, evenly spaced.
 // All lengths in mm; "at" is the distance from the free end to the near edge (hole: its centre).
 import { cutterProfile, gearData } from '../sim/gearmath.js';
 export const SHAPES = ['line', 'convex', 'concave'];
@@ -30,8 +31,14 @@ const num = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0;
 export function normalise(raw, { materials, defaultMaterial }) {
   if (!raw || typeof raw !== 'object' || !Array.isArray(raw.sections)) return null;   // no sections: a blank part
   const list = (v) => (Array.isArray(v) ? v : []);
-  const section = (s) => (s && num(s.len) && num(s.d1) && num(s.d2) && SHAPES.includes(s.shape)
-    ? { len: s.len, d1: s.d1, d2: s.d2, shape: s.shape } : null);
+  const section = (s) => {
+    if (!(s && num(s.len) && num(s.d1) && num(s.d2))) return null;
+    if (s.shape === 'spline') {
+      const ok = Array.isArray(s.mids) && s.mids.length >= 1 && s.mids.length <= 2 && s.mids.every(num);
+      return ok ? { len: s.len, d1: s.d1, d2: s.d2, shape: 'spline', mids: [...s.mids] } : null;
+    }
+    return SHAPES.includes(s.shape) ? { len: s.len, d1: s.d1, d2: s.d2, shape: s.shape } : null;
+  };
   const feature = (f) => {
     const keys = FEATURES[f?.type];
     if (!keys || !keys.every((k) => num(f[k]))) return null;
@@ -51,6 +58,58 @@ export function normalise(raw, { materials, defaultMaterial }) {
 }
 
 export const lengthOf = (sections) => sections.reduce((t, s) => t + s.len, 0);
+
+// A smooth section is a natural cubic spline through Start Ø, its middle Ø (evenly spaced along the length) and
+// End Ø. Every outline sees it as short straight chords (expandSmooth), so the program, the views and the checks
+// need no curve of their own. shortcut: chords, not arcs; at most 250 per section.
+const CHORD_MM = 1;
+// Second derivatives at the knots of a natural cubic spline through y (even spacing h); M[0] = M[n] = 0.
+// Thomas algorithm for the tridiagonal system M[i-1] + 4M[i] + M[i+1] = 6 (y[i-1] - 2y[i] + y[i+1]) / h^2.
+function spline2nd(y, h) {
+  const n = y.length - 1;
+  const M = new Array(n + 1).fill(0);
+  const m = n - 1;
+  const cp = [];
+  const dp = [];
+  for (let k = 0; k < m; k++) {
+    const i = k + 1;
+    const r = 6 * (y[i - 1] - 2 * y[i] + y[i + 1]) / (h * h);
+    const den = 4 - (k > 0 ? cp[k - 1] : 0);
+    cp[k] = 1 / den;
+    dp[k] = (r - (k > 0 ? dp[k - 1] : 0)) / den;
+  }
+  for (let k = m - 1; k >= 0; k--) M[k + 1] = dp[k] - cp[k] * (k < m - 1 ? M[k + 2] : 0);
+  return M;
+}
+
+/** Straight sections (shape 'line') that make up a smooth section: its Start and End Ø are exact. */
+export function smoothChords(sec) {
+  const y = [sec.d1, ...sec.mids, sec.d2];
+  const n = y.length - 1;
+  const h = sec.len / n;
+  const M = spline2nd(y, h);
+  const dia = (z) => {
+    const i = Math.min(n - 1, Math.floor(z / h));
+    const u = (z - i * h) / h;
+    const A = 1 - u;
+    const B = u;
+    return A * y[i] + B * y[i + 1] + ((A ** 3 - A) * M[i] + (B ** 3 - B) * M[i + 1]) * h * h / 6;
+  };
+  const N = Math.min(250, Math.max(8, Math.ceil(sec.len / CHORD_MM)));
+  const ds = Array.from({ length: N + 1 }, (_, j) => (j === 0 ? y[0] : j === N ? y[n] : dia(j * sec.len / N)));
+  return ds.slice(1).map((d2, j) => ({ len: sec.len / N, d1: ds[j], d2, shape: 'line' }));
+}
+
+/** The sections with each smooth one replaced by its chords. Every piece carries its card index as card. */
+export function expandSmooth(sections) {
+  return sections.flatMap((s, card) => (s.shape === 'spline' ? smoothChords(s) : [s]).map((c) => ({ ...c, card })));
+}
+
+/** The middle Ø list for count (1 or 2) middle diameters: the ones the section has, evenly spaced for the rest. */
+export function midsFor(sec, count) {
+  return Array.from({ length: count }, (_, k) => sec.mids?.[k]
+    ?? Math.round((sec.d1 + (sec.d2 - sec.d1) * (k + 1) / (count + 1)) * 1000) / 1000);
+}
 
 // Sections with their start and end distance from the free end (mm).
 export function geometry(sections) {
@@ -116,7 +175,8 @@ export function envelopeOf(sections) {
       last.low = Math.min(last.low, low);
     } else dips.push({ a, b, top, low, section });
   };
-  geometry(sections).forEach((sec, i) => {
+  geometry(expandSmooth(sections)).forEach((sec, k) => {
+    const i = sec.card;
     const arc = arcOf(sec);
     if (sec.d2 < sec.d1 - EPS) {                       // falling: the maximum holds, the outside dips under it
       top = Math.max(top, sec.d1);
@@ -156,7 +216,7 @@ function crossing(sec, arc, d) {
 /** Polyline of the outside, [{z, d}] in mm; z = distance from the free end, d = diameter. Arcs are sampled. */
 export function profilePoints(design) {
   const pts = [];
-  for (const sec of geometry(design.sections)) {
+  for (const sec of geometry(expandSmooth(design.sections))) {
     const last = pts[pts.length - 1];
     if (!last || last.z !== sec.s0 || last.d !== sec.d1) pts.push({ z: sec.s0, d: sec.d1 });
     const arc = arcOf(sec);

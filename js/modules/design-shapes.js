@@ -329,5 +329,5 @@ export function ownShape(design, sel) {
     })
     .map((f) => ({ ...copy(f), at: r3(f.at - g.s0) }));
   const s = design.sections[i];
-  return { label: `Section ${i + 1}`, sections: [{ len: s.len, d1: s.d1, d2: s.d2, shape: s.shape }], features };
+  return { label: `Section ${i + 1}`, sections: [{ len: s.len, d1: s.d1, d2: s.d2, shape: s.shape, ...(s.mids && { mids: [...s.mids] }) }], features };
 }

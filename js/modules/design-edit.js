@@ -252,7 +252,7 @@ function settle(before, next, selection, limits, what, keep, len) {
 
 /** Changes a section's or bore section's length, diameters or shape. Length changes move the features on the chuck side. */
 export function resize(design, sel, patch, limits, keep = false) {
-  const pick = (src) => Object.fromEntries(Object.entries(src ?? {}).filter(([k]) => ['len', 'd1', 'd2', 'shape'].includes(k)));
+  const pick = (src) => Object.fromEntries(Object.entries(src ?? {}).filter(([k]) => ['len', 'd1', 'd2', 'shape', 'mids'].includes(k)));
   if (sel?.kind === 'bore') {
     const bore = design.bore ?? [];
     const j = sel.index;
@@ -264,6 +264,7 @@ export function resize(design, sel, patch, limits, keep = false) {
   if (sel?.kind !== 'section' || !secs[sel.index]) return { error: 'Select a section or bore first.' };
   const i = sel.index;
   const s = { ...secs[i], ...pick(patch) };
+  if (s.shape !== 'spline') delete s.mids;                           // only a smooth section keeps middle diameters
   const dz = s.len - secs[i].len;
   let features = design.features ?? [];
   if (keep && dz < -EPS && s.len > 0) {                              // a kept size must not strand a feature past the section's end
@@ -504,7 +505,7 @@ export function flip(design, limits) {
   if (bore.length && Math.abs(lengthOf(bore) - T) > EPS) {
     return { error: 'Cannot flip: the bore is blind, so it opens only at the free end. Make it go through, or remove it, first.' };
   }
-  const sections = [...design.sections].reverse().map((s) => ({ ...s, d1: s.d2, d2: s.d1 }));
+  const sections = [...design.sections].reverse().map((s) => ({ ...s, d1: s.d2, d2: s.d1, ...(s.mids && { mids: [...s.mids].reverse() }) }));
   const moved = (design.features ?? []).map((f) => ({ ...f, at: r3(T - (f.type === 'crossHole' ? f.at : f.at + (f.len ?? f.width ?? 0))) }));
   const next = { ...design, sections, bore: [...bore].reverse().map((s) => ({ ...s, d1: s.d2, d2: s.d1 })), features: moved };
   return commit(design, next, null, limits, 'Cannot flip');
