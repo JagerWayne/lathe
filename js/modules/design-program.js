@@ -14,6 +14,7 @@ import * as knurlOp from './design-knurl.js';
 import * as threadOp from './design-thread.js';
 import * as millOp from './design-mill.js';
 import { flankMessage } from './insert.js';
+import { compile } from '../gcode/interpreter.js';
 
 export { profilePoints };
 // Cutting order: bore before the outside, then grooves, threads and milling; part-off stays last
@@ -103,10 +104,45 @@ export function blankFor(design, limits, std = null) {
  * The G-code for the design. tools: the user's tool table. cfg: the "designProgram" block of
  * config/gcode.json. faceZ: the facing allowance (config facingAllowanceMm). live: the live cutters (config/tools.json liveTools).
  * materialClass: the design material's class (config/materials.json); cfg.classes[materialClass] overrides the speeds and feeds.
- * Returns { text, toolsToAdd, warnings }. toolsToAdd holds the cutters the table lacks, by free station.
+ * toolpost: the machine's toolpost ('front' or 'rear', config/gcode.json), which sets the G41 / G42 side.
+ * Returns { text, toolsToAdd, warnings, tools }. toolsToAdd holds the cutters the table lacks, by free station.
+ * The outside and the bore finish with nose compensation. If the interpreter alarms on that, the op is written
+ * without it and a warning says so; the program is not dropped for it.
  */
-export function designProgram(design, { tools, cfg: base, faceZ, live, materialClass, roundBar = false }) {
+export function designProgram(design, opts) {
+  const none = buildProgram(design, opts, { outside: false, bore: false });
+  if (!none.text || alarmsOf(none, opts).length) return none;
+  const hasBore = (design.bore ?? []).length > 0;
+  const tries = [{ outside: true, bore: hasBore }];
+  if (hasBore) tries.push({ outside: true, bore: false }, { outside: false, bore: true });
+  let reason = null;
+  for (const comp of tries) {
+    const r = buildProgram(design, opts, comp);
+    const alarms = r.text ? alarmsOf(r, opts) : [];
+    if (r.text && !alarms.length) {
+      const off = [!comp.outside && 'the outside', hasBore && !comp.bore && 'the bore'].filter(Boolean);
+      if (!off.length) return r;
+      return { ...r, warnings: [...r.warnings, `Nose compensation is off for ${off.join(' and ')}: ${reason}.`] };
+    }
+    reason ??= (alarms[0]?.message ?? 'the nose cannot cut this path').replace(/\.$/, '');
+  }
+  const off = ['the outside', hasBore && 'the bore'].filter(Boolean).join(' and ');
+  return { ...none, warnings: [...none.warnings, `Nose compensation is off for ${off}: ${reason}.`] };
+}
+
+// The interpreter's alarms for a built program: nose compensation that cannot cut the path shows up here
+function alarmsOf(p, opts) {
+  return compile(p.text, {
+    dialect: 'fanuc-a', tools: p.tools, workOffsets: { G54: { x: 0, z: 0 } }, start: { x: 150, z: 50 },
+    rapidMmMin: 3000, maxRpm: 3000, blockDelete: false, toolpost: opts.toolpost ?? 'front'
+  }).alarms;
+}
+
+// comp: { outside, bore }, which finish passes run with nose compensation
+function buildProgram(design, { tools, cfg: base, faceZ, live, materialClass, roundBar = false, toolpost = 'front' }, comp) {
   const cfg = { ...base, ...base.classes?.[materialClass] };
+  const outG = toolpost === 'rear' ? 'G41' : 'G42';    // outside: the centre on the air side of the cut
+  const boreG = toolpost === 'rear' ? 'G42' : 'G41';   // bore: the centre on the air side, inside the hole
   const warnings = [];
   const toolsToAdd = {};
   const table = { ...tools };
@@ -181,6 +217,7 @@ export function designProgram(design, { tools, cfg: base, faceZ, live, materialC
   const ctx = {
     cfg, faceZ, live, tools: table, barDia: dia, length: T, x, z,
     station: place,                                   // (tool, size, entry) -> station or null (table full)
+    nose: comp.bore ? boreG : null,                   // the bore's compensation code, or null
     radiusAt: (at) => (diaAt(outside, at) ?? 0) / 2,  // turned outside radius
     boreAt: (at) => (diaAt(inside, at) ?? 0) / 2
   };
@@ -226,9 +263,10 @@ export function designProgram(design, { tools, cfg: base, faceZ, live, materialC
     `G00 X${x(cfg.parkX)} Z${n3(cfg.parkZ)}`,
     toolWord(finish),
     `G96 S${cfg.finishCss} M03`,
-    `G00 X${aX} Z${n3(cfg.startZ)}`,
+    // The approach is the nose's G00 start and the retract its G40 (neither when the outside is not compensated)
+    `${comp.outside ? `${outG} ` : ''}G00 X${aX} Z${n3(cfg.startZ)}`,
     `G70 P${first} Q${last}`,
-    `G00 X${x(cfg.parkX)} Z${n3(cfg.parkZ)}`,
+    `${comp.outside ? 'G40 ' : ''}G00 X${x(cfg.parkX)} Z${n3(cfg.parkZ)}`,
     ...dipped.lines,
     ...after
   );
@@ -250,7 +288,7 @@ export function designProgram(design, { tools, cfg: base, faceZ, live, materialC
     );
   }
   cut.push('M09', 'M05', 'M30', '%');
-  return { text: dropSameTool(cut, `G00 X${x(cfg.parkX)} Z${n3(cfg.parkZ)}`).join('\n'), toolsToAdd, warnings };
+  return { text: dropSameTool(cut, `G00 X${x(cfg.parkX)} Z${n3(cfg.parkZ)}`).join('\n'), toolsToAdd, warnings, tools: table };
 }
 
 // A tool word for the tool already in the spindle changes nothing: drop it, and the park move just before it
