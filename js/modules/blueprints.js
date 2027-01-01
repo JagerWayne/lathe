@@ -42,16 +42,19 @@ export function createBlueprints(config) {
   });
 }
 
-/** Compare radii at every slice (and any missing/excess length) with the target. */
+/**
+ * Compare radii at every slice (and any missing/excess length) with the target.
+ * overcutMm: worst too-much-removed (outer under target, or bore over target); leftoverMm: worst still-to-cut.
+ */
 export function score(outer, inner, L, blueprint) {
   const n = outer.length;
-  if (n < 2 || !(L > 0)) return { percentWithin: 0, maxErrorMm: Infinity };
+  if (n < 2 || !(L > 0)) return { percentWithin: 0, maxErrorMm: Infinity, overcutMm: Infinity, leftoverMm: Infinity };
   const dx = L / (n - 1);
   const target = blueprint.lengthCm;
   // Extend past the stock end if it is shorter than the blueprint.
   const total = n + Math.max(0, Math.ceil((target - L) / dx - 1e-6));
   let within = 0;
-  let maxErrorMm = 0;
+  let maxErrorMm = 0, overcutMm = 0, leftoverMm = 0;
   for (let i = 0; i < total; i++) {
     const x = i === n - 1 ? L : i * dx;
     const have = i < n;
@@ -63,9 +66,13 @@ export function score(outer, inner, L, blueprint) {
     const ai = have && inner ? inner[i] : 0;
     // A fully severed slice is simply "no material".
     const gone = ao - ai <= 1e-3;
-    const err = Math.max(Math.abs((gone ? 0 : ao) - to), Math.abs((gone ? 0 : ai) - ti)) * 10;
+    const dOut = (gone ? 0 : ao) - to;   // > 0: outside still to cut; < 0: outside cut too far
+    const dIn = (gone ? 0 : ai) - ti;    // > 0: bore cut too far; < 0: bore still to cut
+    const err = Math.max(Math.abs(dOut), Math.abs(dIn)) * 10;
     if (err <= blueprint.toleranceMm + 1e-4) within++;
     if (err > maxErrorMm) maxErrorMm = err;
+    overcutMm = Math.max(overcutMm, -dOut * 10, dIn * 10);
+    leftoverMm = Math.max(leftoverMm, dOut * 10, -dIn * 10);
   }
-  return { percentWithin: (within / total) * 100, maxErrorMm };
+  return { percentWithin: (within / total) * 100, maxErrorMm, overcutMm, leftoverMm };
 }

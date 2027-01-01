@@ -47,6 +47,7 @@ const cfg = CONFIG.gcode;
 const { travel, gears } = CONFIG.machine;
 const STORE = 'lathe-gcode';
 const H = 1 / 120;
+const FRAME_BUDGET_MS = 6;          // substep time per frame at max speed (keeps frames smooth)
 const PIECE = 0.3;                  // longest move between two checks (mm)
 const RAPID_TOLERANCE = 0.01;       // cm of overlap before a rapid counts as a crash
 const STOCK_COMMENT = /\(\s*STOCK\s+D([\d.]+)\s+L([\d.]+)(?:\s+([A-Z0-9]+))?\s*\)/i;
@@ -690,13 +691,20 @@ export function frame(dt) {
 export function tick(dt) {
   if (!isBusy()) return false;
   const wasMode = mode;
-  acc += speed ? dt * speed : H * 400;
   let n = 0;
-  while (acc >= H - 1e-9 && n++ < 600 && isBusy()) {
-    substep();
-    acc -= H;
+  if (speed) {
+    acc += dt * speed;
+    while (acc >= H - 1e-9 && n++ < 600 && isBusy()) {
+      substep();
+      acc -= H;
+    }
+    if (acc > H) acc = 0;           // a slow machine runs slower instead of falling behind
+  } else {
+    // As fast as possible: substeps until this frame's time budget is used. Nothing is owed to the next frame.
+    const until = performance.now() + FRAME_BUDGET_MS;
+    while (n++ < 600 && isBusy() && performance.now() < until) substep();
+    acc = 0;
   }
-  if (acc > H) acc = 0;           // a slow machine runs slower instead of falling behind
   events.poseChanged();
   sinceEmit += dt;
   if (mode === wasMode && sinceEmit >= 0.1) emit();

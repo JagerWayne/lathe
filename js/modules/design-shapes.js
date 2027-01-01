@@ -129,6 +129,19 @@ function onFeatures(c, base, feats, main, what) {
 // A straight section is split at one end: the piece at the edge and the rest keep their diameters.
 const straight = (c) => (c.s.shape === 'line' ? null : 'A chamfer or fillet needs a straight section; this one is curved.');
 const rest = (c, k) => ({ len: r3(c.s.len - k), d1: c.s.d1, d2: c.s.d2, shape: 'line' });
+// A chamfer or fillet of size k at an edge brings the end down by 2k. Where the section stands on a shoulder
+// (its neighbour there is narrower), the end may not go below the neighbour: that would undercut the shoulder.
+function undercut(c, place, k, what) {
+  const start = place === 'start';
+  const j = c.i + (start ? -1 : 1);
+  const nb = c.design.sections[j];
+  if (!nb) return null;
+  const D0 = start ? c.s.d1 : c.s.d2;
+  const N = start ? nb.d2 : nb.d1;
+  const E = D0 - 2 * k;
+  if (!(N < D0 - EPS && E < N - EPS)) return null;
+  return { error: `${what} (${fmt(k)} mm) is deeper than the step beside it: section ${j + 1} is ${fmt(N)} mm across there, so the ${what} can be at most ${fmt((D0 - N) / 2)} mm.` };
+}
 
 // Items: place is how it goes in (see the header); make(v, c, place) returns { design, selection } or { error, fixes }
 const ITEMS = {
@@ -229,6 +242,8 @@ const ITEMS = {
       const bad = straight(c);
       if (bad) return { error: bad };
       if (!(v.size < c.s.len)) return { error: `The chamfer (${fmt(v.size)} mm) must be shorter than section ${c.i + 1} (${fmt(c.s.len)} mm).` };
+      const deep = undercut(c, place, v.size, 'chamfer');
+      if (deep) return deep;
       const k = v.size;
       const cut = { len: k, d1: 0, d2: 0, shape: 'line' };
       if (place === 'start') {
@@ -244,6 +259,8 @@ const ITEMS = {
       const bad = straight(c);
       if (bad) return { error: bad };
       if (!(v.radius < c.s.len)) return { error: `The fillet (${fmt(v.radius)} mm) must be shorter than section ${c.i + 1} (${fmt(c.s.len)} mm).` };
+      const deep = undercut(c, place, v.radius, 'fillet');
+      if (deep) return deep;
       const r = v.radius;
       if (place === 'start') {
         return splitSection(c.design, c.sel, [{ len: r, d1: c.s.d1 - 2 * r, d2: c.s.d1, shape: 'convex' }, rest(c, r)], 0, c.limits, 'Cannot fillet');

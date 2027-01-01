@@ -114,6 +114,8 @@ test('G03 and G02 with R and IK', () => {
   assert.equal(code(HEAD + 'G02 X20.0 Z0 R1.0 F0.1'), '020');
   assert.equal(code(HEAD + 'G00 X20.0 Z0\nG02 X30.0 Z-5.0 I1.0 K0 F0.1'), '020');
   assert.equal(code(HEAD + 'G02 X30.0 Z-5.0 F0.1'), '020');
+  assert.equal(code(HEAD + 'G00 X20.0 Z0\nG03 X30.0 Z-5.0 R5.0 I0 K-5.0 F0.1'), '020');
+  assert.equal(code(HEAD + 'G00 X20.0 Z0\nG03 X30.0 Z-5.0 R5.0 K-5.0 F0.1'), '020');
 });
 
 test('G90 with repeats, taper and cancel', () => {

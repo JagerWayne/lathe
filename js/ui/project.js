@@ -39,8 +39,9 @@ $('btn-bp-stop').addEventListener('click', () => {
 
 export function updateScore() {
   const s = currentScore();
-  const text = s?.notScored ? `${activeBlueprint.name}\nNot scored: the part is milled.` : s
-    ? `${activeBlueprint.name}\nWithin ±${activeBlueprint.toleranceMm} mm: ${s.percentWithin.toFixed(1)}%\nWorst error: ${s.maxErrorMm.toFixed(2)} mm`
+  const t = CONFIG.ui.text.score;
+  const text = s?.notScored ? `${activeBlueprint.name}\n${t.notScored}` : s
+    ? `${activeBlueprint.name}\n${t.within.replace('{tol}', activeBlueprint.toleranceMm)}: ${s.percentWithin.toFixed(1)}%\n${t.worst}: ${s.maxErrorMm.toFixed(2)} mm\n${t.overcut}: ${s.overcutMm.toFixed(2)} mm\n${t.leftover}: ${s.leftoverMm.toFixed(2)} mm`
     : 'No challenge running.';
   if ($('bp-score').textContent !== text) $('bp-score').textContent = text;
 }

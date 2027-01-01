@@ -59,9 +59,12 @@
     "_about": "A short note after an update, shown once on the first load of that version. Keys are the version numbers in config/version.json: the entry for the release being pushed must have the same number. Nothing shows for a version with no entry.",
     "close": "Got it",
     "notes": {
-      "0.51": {
+      "0.52": {
         "title": "What's new",
         "items": [
+          "The blueprint score now shows the worst cut too deep and the worst still to cut.",
+          "An arc with both R and I or K now raises an alarm, and chamfers can no longer cut below the step beside them.",
+          "Smoother screen at maximum speed.",
           "Thinner tools: 2 and 4 mm knurling wheels, thinner chisels, end mills and drills, and holes from 1 mm.",
           "Designer: + Hole asks only for diameter and depth, curves have two buttons, and you can start a blank part.",
           "New part designer: stack parts with + Cylinder and + Curve, then type the sizes.",
@@ -138,6 +141,13 @@
       "empty": "No saved setups yet. Set the blank, type a name and tap Save setup.",
       "saved": "Saved setup {name}",
       "deleted": "Deleted setup {name}"
+    },
+    "score": {
+      "notScored": "Not scored: the part is milled.",
+      "within": "Within ±{tol} mm",
+      "worst": "Worst error",
+      "overcut": "Worst too much removed",
+      "leftover": "Worst still to cut"
     }
   },
   "measure": {

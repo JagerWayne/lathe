@@ -216,3 +216,17 @@ test('a menu item refused by its place or by a bad value says why', () => {
   assert.match(S.build('cylinder', { len: 'x', d1: 4, d2: 4 }, d, sel('section', 0), 'after', limits).error, /number/);
   assert.match(S.build('cylinder', { len: 4, d1: 4, d2: 4 }, d, sel('bore', 0), 'after', limits).error, /Select a section/);
 });
+
+test("a chamfer or fillet may not cut below the shoulder beside it", () => {
+  const part = (sections) => ({ material: "al6061", partOff: false, sections, bore: [], features: [] });
+  const shoulder = part([{ len: 10, d1: 20, d2: 20, shape: "line" }, { len: 10, d1: 10, d2: 10, shape: "line" }]);
+  const flush = part([{ len: 10, d1: 20, d2: 20, shape: "line" }, { len: 10, d1: 20, d2: 20, shape: "line" }]);
+  for (const [id, key] of [["chamfer", "size"], ["fillet", "radius"]]) {
+    const ok = S.build(id, { [key]: 5 }, shoulder, sel("section", 0), "end", limits);
+    assert.equal(ok.error, undefined, id);
+    assert.equal(checkDesign(ok.design, limits).length, 0, id);
+    const deep = S.build(id, { [key]: 6 }, shoulder, sel("section", 0), "end", limits);
+    assert.match(deep.error, new RegExp(id + " \\(6 mm\\) is deeper than the step beside it: section 2 is 10 mm across there, so the " + id + " can be at most 5 mm"));
+    assert.equal(S.build(id, { [key]: 6 }, flush, sel("section", 0), "end", limits).error, undefined, id + " with no shoulder");
+  }
+});

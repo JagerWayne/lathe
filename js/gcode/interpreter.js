@@ -510,6 +510,7 @@ class Machine {
       const value = (w) => (w?.value ?? 0) * this.scale;
       shape = { cw: code === 2 };
       // Centre offsets along the two plane axes: polar (X, C), cylinder (C, Z).
+      if (words.R && (words.I || words.J || words.K)) throw new Alarm('020', 'An arc takes R or centre offsets, not both.', words.R.col);
       if (words.R) shape.r = value(words.R);
       else if (words.I || words.J || words.K) Object.assign(shape, polar ? { k: value(words.I), i: value(words.J) } : { k: value(words.J), i: value(words.K) });
       else throw new Alarm('020', 'An arc needs R or centre offsets.');
@@ -656,6 +657,7 @@ class Machine {
 
   arc(code, from, to, words) {
     const opt = { cw: code === 2 };
+    if (words.R && (words.I || words.K)) throw new Alarm('020', 'An arc takes R or I and K, not both.', words.R.col);
     if (words.R) opt.r = words.R.value * this.scale;
     else if (words.I || words.K) {
       opt.i = (words.I?.value ?? 0) * this.scale;

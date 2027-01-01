@@ -78,6 +78,7 @@ test('G12.1 polar interpolation', () => {
   near(arc.at(-1).to.c, 90);
   assert.equal(code(AXIAL + 'G00 X40.0\nG12.1\nG00 X10.0'), '926');
   assert.equal(code(AXIAL + 'G00 X40.0 C5.0\nG12.1'), '926');
+  assert.equal(code(AXIAL + 'G00 X20.0 C0\nG12.1\nG03 X0 C10.0 R10.0 I1.0 F100\nG13.1'), '020');
   assert.equal(code(AXIAL + 'G00 X40.0\nG12.1\nG01 X-40.0 F100'), '926');
 });
 
