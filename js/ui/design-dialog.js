@@ -10,6 +10,7 @@ import { lock } from '../sim/machine-control.js';
 import { getSettings, setSettings } from '../sim/executor.js';
 import { loadWrittenProgram } from './gcode-tab.js';
 import { checkDesign, profilePoints, designProgram } from '../modules/design-program.js';
+import { estimateDesign } from '../modules/design-estimate.js';
 import { normalise, FEATURES } from '../modules/design-common.js';
 import * as thread from '../modules/design-thread.js';
 import * as shapes from '../modules/design-shapes.js';
@@ -476,6 +477,18 @@ function renderHeader() {
   $('design-status').classList.toggle('err', note.err);
   $('design-deselect').textContent = t.done;
   $('design-deselect').hidden = !selection || !!add;
+  renderEstimate();
+}
+
+// Cutting time and bar the program would need (js/modules/design-estimate.js); hidden while the design has problems
+function renderEstimate() {
+  const est = problems.length ? null : estimateDesign(design, { tools: getSettings().tools, cfg: CONFIG.gcode.designProgram, faceZ: CONFIG.gcode.facingAllowanceMm, live: CONFIG.tools.liveTools, limits: LIMITS, materialClass: classOf() });
+  const el = $('design-estimate');
+  el.hidden = !est;
+  if (!est) return;
+  const secs = Math.round(est.seconds);
+  el.textContent = t.estimate.replace('{min}', Math.floor(secs / 60)).replace('{sec}', secs % 60)
+    .replace('{dia}', Math.ceil(est.bar.diaMm)).replace('{len}', Math.ceil(est.bar.lenMm));
 }
 
 // ---- The bottom bar and the sheets -------------------------------------------------------------------
@@ -506,6 +519,7 @@ function renderBar() {
   $('design-panel').replaceChildren(...parts, grid);
 }
 const materialLabel = () => CONFIG.materials.materials.find((m) => m.id === design.material)?.label ?? design.material;
+const classOf = () => CONFIG.materials.materials.find((m) => m.id === design.material)?.materialClass;   // speeds: gcode.json designProgram.classes
 
 /** A sheet in the bottom panel. Done goes back to the bar (or onDone, labelled doneText); extra is a button after it. */
 function showSheet(title, body, mode = 'sheet', onDone = closeSheet, doneText = t.done, extra = null) {
@@ -934,7 +948,7 @@ $('design-write').addEventListener('click', () => {
   if (lock.blocked()) return flash(t.locked, true);
   let out;
   try {
-    out = designProgram(clone(design), { tools: getSettings().tools, cfg: CONFIG.gcode.designProgram, faceZ: CONFIG.gcode.facingAllowanceMm, live: CONFIG.tools.liveTools });
+    out = designProgram(clone(design), { tools: getSettings().tools, cfg: CONFIG.gcode.designProgram, faceZ: CONFIG.gcode.facingAllowanceMm, live: CONFIG.tools.liveTools, materialClass: classOf() });
   } catch (err) {
     return flash(err.message || t.failed, true);
   }

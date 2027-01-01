@@ -50,7 +50,7 @@
       'js/input/keyboard.js', 'js/input/measure.js', 'js/kit.js', 'js/machine/carriage.js',
       'js/machine/batch.js', 'js/machine/chisel.js', 'js/machine/extras.js', 'js/machine/frame.js', 'js/machine/lamp.js',
       'js/machine/parts.js', 'js/machine/spindle.js', 'js/machine/tailstock.js', 'js/main.js',
-      'js/modules/audio.js', 'js/modules/blueprints.js', 'js/modules/cutters.js', 'js/modules/design-bore.js', 'js/modules/design-common.js', 'js/modules/design-from-stl.js', 'js/modules/design-shapes.js', 'js/modules/design-standards.js', 'js/modules/design-edit.js', 'js/modules/design-view.js', 'js/modules/design-groove.js', 'js/modules/design-mill.js', 'js/modules/design-thread.js', 'js/modules/design-program.js', 'js/modules/export.js', 'js/modules/threemf.js',
+      'js/modules/audio.js', 'js/modules/blueprints.js', 'js/modules/cutters.js', 'js/modules/design-bore.js', 'js/modules/design-common.js', 'js/modules/design-estimate.js', 'js/modules/design-from-stl.js', 'js/modules/design-shapes.js', 'js/modules/design-standards.js', 'js/modules/design-edit.js', 'js/modules/design-view.js', 'js/modules/design-groove.js', 'js/modules/design-mill.js', 'js/modules/design-thread.js', 'js/modules/design-program.js', 'js/modules/export.js', 'js/modules/threemf.js',
       'js/modules/hardware.js', 'js/modules/lesson.js', 'js/modules/materials.js', 'js/modules/mill-steps.js', 'js/modules/outline.js', 'js/modules/prefs.js', 'js/modules/stl-import.js', 'js/project/blueprint.js',
       'js/project/files.js', 'js/project/keep.js', 'js/project/part-save.js', 'js/project/parts.js', 'js/project/program-files.js', 'js/scene/fit.js',
       'js/scene/preview.js', 'js/scene/quality.js', 'js/scene/renderer.js', 'js/scene/surfaces.js', 'js/scene/toolpath.js',
@@ -364,6 +364,7 @@
       <button class="btn primary" type="button" id="design-write" disabled></button>
     </header>
     <p id="design-status" class="design-status" role="status"><span id="design-status-text"></span><button class="btn" type="button" id="design-deselect" hidden></button></p>
+    <p id="design-estimate" class="design-estimate" hidden></p>
     <div class="design-viewbar">
       <div class="design-seg" role="group">
         <button class="btn" type="button" id="design-view-3d" aria-pressed="true"></button>

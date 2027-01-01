@@ -162,7 +162,8 @@ test('tools: rough the larger nose, finish the smaller, add what the table lacks
   // One turning tool serves rough and finish, and the parting and facing cutters are already there
   const one = designProgram(CASES.partOffSteps, { tools: { 1: config.tools[1], 3: config.tools[3], 7: config.tools[7] }, cfg, faceZ: 1 });
   assert.deepEqual(one.toolsToAdd, {});
-  assert.equal(one.text.split('\nT0101\n').length - 1, 2);
+  assert.equal(one.text.split('\nT0101\n').length - 1, 1);   // rough and finish share the tool: one tool word
+  assert.ok(!/G00 X150\.000 Z50\.000\nT0101/.test(one.text), 'no park before the same tool');
   assert.deepEqual(one.warnings, []);
   // A full table writes no program
   const full = {};
@@ -170,6 +171,17 @@ test('tools: rough the larger nose, finish the smaller, add what the table lacks
   const none = designProgram(CASES.steppedShaft, { tools: full, cfg, faceZ: 1 });
   assert.equal(none.text, '');
   assert.match(none.warnings[0], /tool table is full/);
+});
+
+test('material class speeds replace the defaults; a class not listed keeps them', () => {
+  const css = (text) => [...text.matchAll(/G96 S(\d+)/g)].map((m) => Number(m[1]));
+  const plain = designProgram(CASES.steppedShaft, { tools: config.tools, cfg, faceZ: 1 });
+  const wood = designProgram(CASES.steppedShaft, { tools: config.tools, cfg, faceZ: 1, materialClass: 'wood' });
+  assert.deepEqual(css(plain.text), [180, 180, 220]);
+  assert.deepEqual(css(wood.text), [220, 200, 260]);
+  const unknown = designProgram(CASES.steppedShaft, { tools: config.tools, cfg, faceZ: 1, materialClass: 'nope' });
+  assert.equal(unknown.text, plain.text);
+  assert.equal(compileDesign(CASES.steppedShaft).r.alarms.length, 0);
 });
 
 test('arcs stay one-way whichever side is longer', () => {

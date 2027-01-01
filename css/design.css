@@ -47,6 +47,7 @@
   color: var(--text-dim);
 }
 .design-status.err { color: #ffd166; }
+.design-estimate { margin: 0; padding: 0 10px 4px; font-size: 0.9em; opacity: 0.85; }
 .design-status #design-status-text { min-width: 0; overflow-wrap: anywhere; }
 .design-status .btn { min-height: 44px; flex: 0 0 auto; }
 /* The view takes the room the other parts leave; the 3D view or the side profile, never both */
