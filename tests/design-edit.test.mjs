@@ -306,3 +306,11 @@ test('a part added behind a through hole too deep to follow leaves the hole as i
   assert.equal(r.design.sections.length, 2);
   assert.deepEqual(r.design.bore, pulley.bore);
 });
+
+test('a kept length never strands a feature past the end of its section', () => {
+  const bolt = E.STARTERS.find((s) => s.id === 'bolt').design;
+  const sel = { kind: 'section', index: 0 };
+  assert.match(E.resize(bolt, sel, { len: 2 }, limits, true).error, /does not fit in 2 mm/);
+  const r = E.resize(bolt, sel, { len: 25 }, limits, true);
+  assert.equal(r.design.features.find((f) => f.type === 'flats').at, 25);
+});

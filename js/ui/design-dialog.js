@@ -226,9 +226,10 @@ function followStart(base, sel, patch) {
 /** Changes an item (from its card, or a drag in the view) by a patch. A size that leaves a problem is kept, so two
     sizes can be typed one after the other: the card shows the problem and Write stays off. */
 function setPatch(sel, patch, final) {
-  const p = sel.kind === 'feature' ? patch : followStart(design, sel, patch);
-  const r = sel.kind === 'feature' ? setFeature(design, sel.index, p, LIMITS) : resize(design, sel, p, LIMITS, true);
-  if (r.error) { flash(r.error, true); return false; }
+  const base = final ? design : history.current();   // typing: every keystroke starts from the last kept part
+  const p = sel.kind === 'feature' ? patch : followStart(base, sel, patch);
+  const r = sel.kind === 'feature' ? setFeature(base, sel.index, p, LIMITS) : resize(base, sel, p, LIMITS, true);
+  if (r.error) { design = base; renderAll(); flash(r.error, true); return false; }
   design = r.design;
   if (final) commit();
   else { note = { text: '', err: false, fix: null }; renderAll(); }

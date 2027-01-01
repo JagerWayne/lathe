@@ -267,6 +267,14 @@ export function resize(design, sel, patch, limits, keep = false) {
   const s = { ...secs[i], ...pick(patch) };
   const dz = s.len - secs[i].len;
   let features = design.features ?? [];
+  if (keep && dz < -EPS && s.len > 0) {                              // a kept size must not strand a feature past the section's end
+    const g = geometry(secs)[i];
+    const cut = features.find((f) => {
+      const [a, b] = spanOf(f);
+      return a >= g.s0 - EPS && b <= g.s1 + EPS && b > g.s0 + s.len + EPS;
+    });
+    if (cut) return { error: `Cannot change the length: the ${cut.type} does not fit in ${fmt(s.len)} mm; shorten or move it first.` };
+  }
   if (Math.abs(dz) > EPS) {
     const moved = reflow(features, geometry(secs)[i].s1, dz);
     if (moved.error) return { error: `Cannot change the length: ${moved.error}` };
