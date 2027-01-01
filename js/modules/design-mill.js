@@ -7,12 +7,17 @@
 import { toolWord } from '../gcode/mill-program.js';
 import { radiusAt, lengthOf, profilePoints } from './design-common.js';
 import { gearData } from '../sim/gearmath.js';
+import { problem, say } from './design-text.js';
 
 const TYPES = ['flats', 'slot', 'crossHole', 'gear'];
 const EPS = 1e-6;
 const STEP = 0.1;            // mm between sampled cutter and bar positions
 const TOLERANCE = 0.001;     // mm of overlap a clash ignores
 const n3 = (v) => v.toFixed(3);
+// A refusal: planAll makes it a problem of its feature
+const no = (code, vars = {}, field = undefined, use = undefined) => ({ code, vars, field, use });
+const nearest = (list, v) => list.reduce((a, b) => (Math.abs(b - v) < Math.abs(a - v) ? b : a));
+const down = (v) => Math.floor(v * 2 + EPS) / 2;   // to the 0.5 mm below
 
 const flute = (live, size) => Math.min(live.fluteMaxMm, Math.max(live.fluteMinMm, size * live.fluteDias));
 const sized = (sizes, need) => sizes.find((d) => d >= need - EPS) ?? null;
@@ -62,11 +67,11 @@ function radialCut(part, live, mh, { type, at, len, n, across, D, L, margin, flu
   const back = Math.abs(at + len - part.T) < EPS;
   const c0 = at + margin;
   const c1 = flush && back ? part.T + margin : at + len - margin;
-  if (c1 < c0 - EPS) return { error: `${len} mm is too short for the Ø${D} end mill: make it ${D} mm or more.` };
+  if (c1 < c0 - EPS) return no('cutTooShort', { len, dia: D }, 'len', D);
   const a = across / 2;
   const env = (d) => (d <= D / 2 + EPS ? a : d <= mh ? a + L : Infinity);
   const s = clash(part, [at, at + len], samples(c0, c1), env, Math.max(D / 2, mh));
-  if (s !== null) return { error: `the cutter head would hit the part at ${s.toFixed(1)} mm from the free end.` };
+  if (s !== null) return no('cutterHits', { at: s.toFixed(1) }, 'len');
   return {
     plan: {
       kind: 'radial', type, at, len, n, across, D, L, c0, c1, back,
@@ -78,55 +83,55 @@ function radialCut(part, live, mh, { type, at, len, n, across, D, L, margin, flu
 
 function planFlats(part, live, mh, f) {
   const { at, len, sides, across } = f;
-  if (!(len > 0)) return { error: 'length must be above zero.' };
-  if (!(Number.isInteger(sides) && sides >= 1 && sides <= 8)) return { error: 'sides: 1 to 8.' };
-  if (!(across > 0)) return { error: 'across must be above zero.' };
-  if (at + len > part.T + EPS) return { error: 'runs past the back face.' };
+  if (!(len > 0)) return no('featureLength', {}, 'len');
+  if (!(Number.isInteger(sides) && sides >= 1 && sides <= 8)) return no('flatsSides', {}, 'sides', Math.min(8, Math.max(1, Math.round(sides))));
+  if (!(across > 0)) return no('flatsNoAcross', {}, 'across');
+  if (at + len > part.T + EPS) return no('pastEnd', {}, 'len', part.T - at > 0 ? part.T - at : undefined);
   const Rz = part.rMax(at, at + len);
-  if (!(across < 2 * Rz - EPS)) return { error: `across is more than the turned diameter here (Ø${(2 * Rz).toFixed(1)} mm).` };
+  if (!(across < 2 * Rz - EPS)) return no('flatsTooWide', { dia: +(2 * Rz).toFixed(1) }, 'across', down(2 * Rz - 0.5) > 0 ? down(2 * Rz - 0.5) : undefined);
   // One pass removes only what lies within half a cutter of the flat's centre line, so the cutter must span
   // the whole chord of the bar at this flat (not just the side of a polygon), or the corners stay round.
   const chord = 2 * Math.sqrt(Rz * Rz - (across / 2) ** 2);
   const sizes = live.endRadial.sizes;
   const D = sized(sizes, chord);
-  if (D === null) return { error: `the flat is ${chord.toFixed(1)} mm across the bar; the widest end mill is Ø${Math.max(...sizes)} mm.` };
+  if (D === null) return no('flatsTooBroad', { width: chord.toFixed(1), max: Math.max(...sizes) }, 'across');
   const L = flute(live, D);
-  if (Rz - across / 2 > L) return { error: `too deep for the Ø${D} end mill (${L} mm of flute).` };
+  if (Rz - across / 2 > L) return no('flatsTooDeep', { max: L }, 'across', 2 * (Rz - L));
   const margin = Math.sqrt(Math.max(0, (D / 2) ** 2 - (chord / 2) ** 2));   // the cutter's round edge is narrower this far from its centre
   return radialCut(part, live, mh, { type: 'flats', at, len, n: sides, across, D, L, margin, flush: true });
 }
 
 function planSlot(part, live, mh, f) {
   const { at, len, count, width, depth } = f;
-  if (!(len > 0)) return { error: 'length must be above zero.' };
-  if (!(Number.isInteger(count) && count >= 1)) return { error: 'count: 1 or more.' };
-  if (!live.endRadial.sizes.includes(width)) return { error: `width must be an end mill size: ${live.endRadial.sizes.join(', ')} mm.` };
-  if (!(depth > 0)) return { error: 'depth must be above zero.' };
-  if (at + len > part.T + EPS) return { error: 'runs past the back face.' };
+  if (!(len > 0)) return no('featureLength', {}, 'len');
+  if (!(Number.isInteger(count) && count >= 1)) return no('countOne', {}, 'count', 1);
+  if (!live.endRadial.sizes.includes(width)) return no('slotWidth', { sizes: live.endRadial.sizes.join(', ') }, 'width', nearest(live.endRadial.sizes, width));
+  if (!(depth > 0)) return no('featureDepth', {}, 'depth');
+  if (at + len > part.T + EPS) return no('pastEnd', {}, 'len', part.T - at > 0 ? part.T - at : undefined);
   const floor = part.rMax(at, at + len) - depth;        // the slot's bottom: a fixed radius over its length
-  if (!(floor > 0)) return { error: 'the slot is deeper than the part here.' };
+  if (!(floor > 0)) return no('slotThroughPart', {}, 'depth');
   const L = flute(live, width);
-  if (depth > L) return { error: `too deep for the Ø${width} end mill (${L} mm of flute).` };
+  if (depth > L) return no('cutTooDeep', { dia: width, max: L }, 'depth', L);
   return radialCut(part, live, mh, { type: 'slot', at, len, n: count, across: 2 * floor, D: width, L, margin: width / 2, flush: false });
 }
 
 function planHole(part, live, mh, f) {
   const { at, holeR, depth, count } = f;
   const dia = 2 * holeR;                                          // the drill's size
-  if (!live.drillRadial.sizes.includes(dia)) return { error: `the hole is Ø${dia} mm; drill sizes: ${live.drillRadial.sizes.join(', ')} mm.` };
-  if (!(depth > 0)) return { error: 'depth must be above zero.' };
-  if (!(Number.isInteger(count) && count >= 1)) return { error: 'count: 1 or more.' };
-  if (at > part.T + EPS) return { error: 'runs past the back face.' };
+  if (!live.drillRadial.sizes.includes(dia)) return no('crossSize', { dia, sizes: live.drillRadial.sizes.join(', ') }, 'holeR', nearest(live.drillRadial.sizes, dia) / 2);
+  if (!(depth > 0)) return no('featureDepth', {}, 'depth');
+  if (!(Number.isInteger(count) && count >= 1)) return no('countOne', {}, 'count', 1);
+  if (at > part.T + EPS) return no('pastEnd', {}, 'at', part.T - holeR);
   const Rz = part.r(at);
-  if (!(Rz > 0)) return { error: 'there is no part at this z.' };
+  if (!(Rz > 0)) return no('crossNoPart', {}, 'at');
   const H = 1 / Math.tan((live.drillPointDeg * Math.PI) / 360);   // mm of cone per mm of radius
   const apex = Rz - depth - (dia / 2) * H;                        // the drill point ends this far from the axis
-  if (!(apex > 0)) return { error: `too deep for the Ø${dia} drill: the point would pass the axis.` };
+  if (!(apex > 0)) return no('crossPastCentre', {}, 'depth');
   const L = flute(live, dia);
-  if (Rz - apex > L) return { error: `too deep for the Ø${dia} drill (${L} mm of flute).` };
+  if (Rz - apex > L) return no('cutTooDeep', { dia, max: L }, 'depth', L);
   const env = (d) => (d <= dia / 2 + EPS ? apex + d * H : d <= mh ? apex + L : Infinity);
   const s = clash(part, [at - dia / 2, at + dia / 2], [at], env, Math.max(dia / 2, mh));
-  if (s !== null) return { error: `the drill head would hit the part at ${s.toFixed(1)} mm from the free end.` };
+  if (s !== null) return no('cutterHits', { at: s.toFixed(1) }, 'at');
   return {
     plan: {
       kind: 'drill', type: 'crossHole', at, D: dia, L, apex, n: count,
@@ -137,17 +142,17 @@ function planHole(part, live, mh, f) {
 
 function planGear(part, live, mill, f) {
   const { at, width, module, teeth } = f;
-  if (!live.gear.modules.includes(module)) return { error: `module: ${live.gear.modules.join(', ')}.` };
-  if (!(Number.isInteger(teeth) && teeth >= 12 && teeth <= 120)) return { error: 'teeth: 12 to 120.' };
-  if (!(width > 0)) return { error: 'width must be above zero.' };
-  if (at + width > part.T + EPS) return { error: 'runs past the back face.' };
+  if (!live.gear.modules.includes(module)) return no('gearModule', { sizes: live.gear.modules.join(', ') }, 'module', nearest(live.gear.modules, module));
+  if (!(Number.isInteger(teeth) && teeth >= 12 && teeth <= 120)) return no('gearTeeth', {}, 'teeth', Math.min(120, Math.max(12, Math.round(teeth))));
+  if (!(width > 0)) return no('featureLength', {}, 'width');
+  if (at + width > part.T + EPS) return no('pastEnd', {}, 'width', part.T - at > 0 ? part.T - at : undefined);
   const g = gearData(module, teeth);
   // The blank has to be the gear's outside diameter over the width, or the teeth come out the wrong height
   for (const s of samples(at, at + width)) {
-    if (Math.abs(2 * part.r(s) - g.outsideDia) > 0.1) return { error: `turn the blank to Ø${g.outsideDia.toFixed(1)} mm over the gear width.` };
+    if (Math.abs(2 * part.r(s) - g.outsideDia) > 0.1) return no('gearBlank', { dia: g.outsideDia.toFixed(1) }, 'teeth');
   }
   const retract = g.outsideDia + mill.gear.retractMm;
-  if (retract > mill.xMaxMm) return { error: `Ø${g.outsideDia.toFixed(1)} mm is too big for the lathe's X travel.` };
+  if (retract > mill.xMaxMm) return no('gearTooBig', { dia: g.outsideDia.toFixed(1) }, 'teeth');
   const out = g.overtravel + mill.gear.clearanceMm;   // the disc runs past each face by this much
   const top = at - out;
   const bottom = at + width + out;
@@ -158,7 +163,7 @@ function planGear(part, live, mill, f) {
     d <= motorHalf(live) ? h + Rc - motorHalf(live) : Infinity
   );
   const s = clash(part, [at, at + width], samples(top, bottom), env, Math.max(Rc, motorHalf(live)));
-  if (s !== null) return { error: `the gear cutter would hit the part at ${s.toFixed(1)} mm from the free end.` };
+  if (s !== null) return no('cutterHits', { at: s.toFixed(1) }, 'width');
   return {
     plan: {
       kind: 'gear', type: 'gear', at, width, module, teeth, number: g.cutterNumber, indexDeg: g.indexDeg,
@@ -170,7 +175,7 @@ function planGear(part, live, mill, f) {
 
 /**
  * Plans every milled feature. limits: { live (liveTools), mill (designProgram.mill) }. part: see partFrom
- * (defaults to the design's own outside profile). Returns { plans, errors: [{section, feature, message}] }.
+ * (defaults to the design's own outside profile). Returns { plans, errors: design-text.js problems }.
  */
 export function planAll(design, limits = {}, partIn) {
   const T = lengthOf(design.sections ?? []);
@@ -179,15 +184,15 @@ export function planAll(design, limits = {}, partIn) {
   const errors = [];
   (design.features ?? []).forEach((f, i) => {
     if (!TYPES.includes(f.type)) return;
-    const fail = (message) => errors.push({ section: null, feature: i, message: `Feature ${i + 1} (${f.type}): ${message}` });
-    if (!limits.live || !limits.mill) return fail('the cutter list is missing.');
+    const fail = (r) => errors.push(problem(r.code, { n: i + 1, name: say(`name.${f.type}`), ...r.vars }, { feature: i, field: r.field, use: r.use }));
+    if (!limits.live || !limits.mill) return fail(no('noCutters'));
     const live = limits.live;
     const mh = motorHalf(live);
     const r = f.type === 'flats' ? planFlats(part, live, mh, f)
       : f.type === 'slot' ? planSlot(part, live, mh, f)
         : f.type === 'crossHole' ? planHole(part, live, mh, f)
           : planGear(part, live, limits.mill, f);
-    if (r.error) fail(r.error);
+    if (r.code) fail(r);
     else plans.push(r.plan);
   });
   return { plans, errors };
@@ -213,7 +218,7 @@ export function lines(design, ctx) {
   for (const p of plans) {
     const cutter = cutterOf(p);
     const station = ctx.station(cutter.name, cutter.size, { tool: cutter.name, size: cutter.size, offsetX: 0, offsetZ: 0, noseRadius: 0, tip: 0 });
-    if (station === null) return { lines: [], warnings: ['The tool table is full. Free a station for the milling cutter.'], failed: true };
+    if (station === null) return { lines: [], warnings: [say('fullMill')], failed: true };
     const rpm = p.kind === 'gear' ? m.gear.rpm : p.kind === 'drill' ? m.drill.rpm : m.cutter.rpm;
     out.push(
       'M09', 'M05', 'G97', toolWord(station), 'M154', 'G28 H0', `M133 P${rpm}`, 'G98', 'G28 U0', 'G28 W0'

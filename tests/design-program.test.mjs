@@ -1,6 +1,7 @@
 // The part designer's G-code: checks, profile geometry and the programs the app's own interpreter must run.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import './texts.mjs';
 import { readFileSync } from 'node:fs';
 import { compile } from '../js/gcode/interpreter.js';
 import { arcPoints } from '../js/gcode/arcs.js';
@@ -50,23 +51,23 @@ test('checkDesign passes a valid part and names the rule that fails', () => {
   assert.deepEqual(checkDesign(CASES.roundNoseFromZero, limits), []);
   assert.deepEqual(checkDesign(CASES.convexArc, limits), []);
   assert.deepEqual(checkDesign(design([sec(5, 20, 20, 'convex')]), limits), []);   // dr = 0 is a plain line
-  assert.equal(checkDesign(design([]), limits)[0].message, 'Draw at least one section.');
+  assert.equal(checkDesign(design([]), limits)[0].message, 'The part has no sections. Add a cylinder or a curve.');
   // A neck or a ball may shrink towards the chuck: the blade cuts the dip, if it can reach and fit it
   assert.deepEqual(checkDesign(design([sec(10, 20, 20), sec(5, 12, 12)]), limits), []);
   assert.deepEqual(checkDesign(design([sec(10, 20, 12)]), limits), []);
   const thin = checkDesign(design([sec(10, 20, 20), sec(0.5, 12, 12)]), limits);
   assert.deepEqual(thin.map((p) => p.section), [1]);
-  assert.match(thin[0].message, /Section 2: the diameter drops over 0\.5 mm, narrower than the 1 mm parting blade/);
+  assert.match(thin[0].message, /Section 2 gets narrower over only 0\.5 mm, too short for the 1 mm grooving blade/);
   const shallow = { ...limits, groove: { ...cfg.groove, reachMm: 3 } };
   const deep = checkDesign(design([sec(10, 20, 20), sec(5, 6, 6)]), shallow);
   assert.deepEqual(deep.map((p) => p.section), [1]);
-  assert.match(deep[0].message, /Section 2: the diameter drops 7\.0 mm, deeper than the parting blade reaches \(3 mm\)/);
+  assert.match(deep[0].message, /Section 2 drops 7\.0 mm below the part before it, and the grooving blade reaches 3 mm/);
   assert.equal(checkDesign(design([sec(0, 20, 20)]), limits)[0].section, 0);
-  assert.match(checkDesign(design([sec(10, 20, 20, 'wavy')]), limits)[0].message, /shape must be/);
-  assert.match(checkDesign(design([sec(10, 20, 200)]), limits)[0].message, /more than/);
+  assert.match(checkDesign(design([sec(10, 20, 20, 'wavy')]), limits)[0].message, /unknown shape/);
+  assert.match(checkDesign(design([sec(10, 20, 200)]), limits)[0].message, /too wide/);
   const long = checkDesign(design([sec(150, 20, 20), sec(60, 20, 20)]), limits);
   assert.match(long[0].message, /takes 200 mm/);
-  assert.match(checkDesign(design([sec(10, 100, 110)]), limits).map((p) => p.message).join(' '), /more than|largest bar/);
+  assert.match(checkDesign(design([sec(10, 100, 110)]), limits).map((p) => p.message).join(' '), /too wide|largest/);
 });
 
 test('profilePoints: a step is two points at one z; arcs bulge the right way', () => {
@@ -149,7 +150,7 @@ test('the part-off uses the blade only when the bar fits the blade', () => {
   assert.deepEqual(small.warnings, []);
   const big = designProgram(CASES.overForty, { tools: config.tools, cfg, faceZ: 1 });
   assert.doesNotMatch(big.text, /G01 X-1\.000/);
-  assert.match(big.warnings[0], /Part-off skipped/);
+  assert.match(big.warnings[0], /not cut off/);
   assert.deepEqual(compileDesign(CASES.overForty).r.alarms, []);
 });
 

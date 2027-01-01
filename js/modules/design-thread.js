@@ -4,6 +4,7 @@
 // needs clear room at both: air at the free end, or a groove or a step down (no metal at the root radius).
 import { lengthOf, profilePoints, radiusAt } from './design-common.js';
 import { toolWord } from '../gcode/mill-program.js';
+import { problem, say } from './design-text.js';
 
 // The 60 degree cutters in config/tools.json (threadExt and threadInt). A pitch not in here has no cutter.
 export const PITCHES = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4, 6];
@@ -22,7 +23,7 @@ const overlap = (a, b) => Math.min(a[1], b[1]) - Math.max(a[0], b[0]) > EPS;
 
 /**
  * The cut for one thread: { side, fwd, startR, endR, hUm, startS, endS } in mm (radii), with distances from the
- * free end; fwd = the cutter runs towards the chuck. Or { message } if the thread cannot be cut here.
+ * free end; fwd = the cutter runs towards the chuck. Or a problem (design-text.js) if the thread cannot be cut here.
  */
 export function planThread(design, f) {
   const side = sideOf(f);
@@ -30,10 +31,12 @@ export function planThread(design, f) {
   const T = lengthOf(design.sections);
   const s0 = f.at;
   const s1 = f.at + f.len;
-  if (!PITCHES.includes(P)) return { message: `pitch ${P} mm has no cutter. Use ${PITCHES.join(', ')} mm.` };
-  if (!(f.len > 0)) return { message: 'the thread length must be above zero.' };
-  if (s1 > T + EPS) return { message: 'the thread runs past the end of the part.' };
-  if (side === 'in' && !design.bore?.length) return { message: 'an inside thread needs a bore first.' };
+  const n = (design.features ?? []).indexOf(f) + 1;
+  const no = (code, vars, field, use) => problem(code, { n, ...vars }, { field, use });
+  if (!PITCHES.includes(P)) return no('threadPitch', { pitch: P, sizes: PITCHES.join(', ') }, 'pitch', PITCHES.reduce((a, b) => (Math.abs(b - P) < Math.abs(a - P) ? b : a)));
+  if (!(f.len > 0)) return no('threadLength', {}, 'len');
+  if (s1 > T + EPS) return no('threadPastEnd', {}, 'len', T - s0 > 0 ? T - s0 : undefined);
+  if (side === 'in' && !design.bore?.length) return no('threadNoHole', {}, 'side', 'out');
   const pts = profilePoints({ sections: side === 'in' ? design.bore : design.sections });
   // The plain diameter is the one at the far end. Up to LEAD_IN pitches at the start may be a chamfer or taper
   // (smaller outside, bigger inside), as a lead-in; the cutter runs through it without metal at the root.
@@ -42,29 +45,29 @@ export function planThread(design, f) {
   for (let s = plainFrom; s <= s1 + EPS; s += STEP) {
     const r = radiusAt(pts, Math.min(s, s1));
     if (R === null || r === null || Math.abs(r - R) > EPS / 2) {
-      return { message: `the thread needs a plain cylinder from ${s0} to ${s1} mm; the diameter changes there.` };
+      return no('threadNotPlain', { from: s0, to: s1 }, 'len');
     }
   }
   for (let s = s0; s < plainFrom; s += STEP) {
     const r = radiusAt(pts, s);
     const lead = r !== null && (side === 'out' ? r <= R + EPS / 2 : r >= R - EPS / 2);
-    if (!lead) return { message: `the lead-in at the start of the thread may only be a chamfer or taper, up to ${LEAD_IN} pitches.` };
+    if (!lead) return no('threadLeadIn', { max: LEAD_IN * P }, 'at');
   }
-  if (side === 'in' && 2 * R < BORE_MIN - EPS) return { message: `an inside thread needs a bore of ${BORE_MIN} mm or more; this bore is ${2 * R} mm.` };
+  if (side === 'in' && 2 * R < BORE_MIN - EPS) return no('threadHoleSmall', { dia: 2 * R, min: BORE_MIN }, 'side');
   const hUm = Math.round(HEIGHT[side] * P * 1000);
   const h = hUm / 1000;
   const startR = side === 'out' ? R + 1 : R - 1;
   const endR = side === 'out' ? R - h : R + h;
-  if (endR <= 0) return { message: 'the thread is deeper than the diameter it is cut on.' };
-  if (startR <= 0) return { message: 'the bore is too small for the threading bar.' };
+  if (endR <= 0) return no('threadTooDeep', {}, 'pitch');
+  if (startR <= 0) return no('threadHoleSmall', { dia: 2 * R, min: BORE_MIN }, 'side');
   if (side === 'in') {
     const outer = radiusAt(profilePoints({ sections: design.sections }), s1) ?? 0;
-    if (outer - endR < WALL_MM) return { message: `the wall around the inside thread is under ${WALL_MM} mm.` };
+    if (outer - endR < WALL_MM) return no('threadThinWall', { min: WALL_MM }, 'pitch');
   }
   const grooves = (design.features ?? []).filter((g) => g.type === 'groove' && sideOf(g) === side);
   const same = (design.features ?? []).filter((g) => g !== f && g.type === 'thread' && sideOf(g) === side);
   if (grooves.some((g) => overlap(span(g), [s0, s1])) || same.some((g) => overlap(span(g), [s0, s1]))) {
-    return { message: 'a groove or another thread cuts into this thread.' };
+    return no('threadOverlap', {}, 'len');
   }
   // Metal (radius, mm) on this side at z, from the turned diameter and any groove that cuts it
   const radius = (z) => {
@@ -87,14 +90,14 @@ export function planThread(design, f) {
   if (side === 'in' && clearAll(s0 - lead, s0 - STEP)) return { side, fwd: true, startR, endR, hUm, startS: s0 - lead, endS: s1 };
   if (clearAll(s0 - lead, s0 - STEP) && clearAll(s1 + STEP, s1 + P / 2)) return { side, fwd: true, startR, endR, hUm, startS: s0 - lead, endS: s1 };
   if (clearAll(s1 + STEP, s1 + lead) && clearAll(s0 - P / 2, s0 - STEP)) return { side, fwd: false, startR, endR, hUm, startS: s1 + lead, endS: s0 };
-  return { message: 'the tool needs clear room to run in and out: the free end, or a groove or a step down at each end, with nothing that the cutter would hit.' };
+  return no('threadNoRoom', {}, 'len');
 }
 
-/** Problems with the threads, as [{section, feature, message}]. */
+/** Problems with the threads (design-text.js problem()). */
 export function check(design) {
   return threads(design).flatMap(({ f, i }) => {
     const p = planThread(design, f);
-    return p.message ? [{ section: null, feature: i, message: p.message }] : [];
+    return p.code ? [{ ...p, feature: i }] : [];
   });
 }
 
@@ -106,7 +109,7 @@ export function lines(design, ctx) {
   let failed = false;
   for (const { f } of threads(design)) {
     const p = planThread(design, f);
-    if (p.message) {
+    if (p.code) {
       warnings.push(p.message);
       failed = true;
       continue;
@@ -116,7 +119,7 @@ export function lines(design, ctx) {
       tool, size: f.pitch, offsetX: 0, offsetZ: 0, noseRadius: cfg.noseRadius, tip: cfg.tip[p.side]
     });
     if (station === null) {
-      warnings.push('The tool table is full. Free a station for the threading tool.');
+      warnings.push(say('fullThread'));
       failed = true;
       continue;
     }

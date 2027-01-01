@@ -3,6 +3,7 @@
 // (the sample cycles, as in the "nut" sample), then G70. It runs before the outside. A single straight hole whose
 // diameter is a drill size is drilled only (drillOnly), so holes under 9 mm are possible.
 import { toolWord } from '../gcode/mill-program.js';
+import { problem, say } from './design-text.js';
 import { SHAPES, lengthOf, geometry, arcOf, profilePoints, radiusAt } from './design-common.js';
 
 // Constants of the cutter set and the drill, not machine settings: the drill sizes are the axial
@@ -30,44 +31,46 @@ function planOf(design) {
   return { dMin, depth, drill, drillOnly, tipMm: drill !== null ? pointLen(drill) : 0 };
 }
 
-/** Problems with the bore, as [{section, feature, message}]. limits.bore: the "bore" block of config. */
+/** Problems with the bore (design-text.js problem()). limits.bore: the "bore" block of config. */
 export function check(design, limits) {
   const bore = design.bore ?? [];
   if (!bore.length) return [];
   const out = [];
-  const add = (message) => out.push({ section: null, feature: null, message: `Bore: ${message}` });
   const cfg = limits.bore;
-  if (!cfg) return [{ section: null, feature: null, message: 'Bore: its settings are missing from config/gcode.json.' }];
+  if (!cfg) return [problem('holeNoSettings')];
   let prev = null;
   bore.forEach((s, i) => {
-    const n = i + 1;
-    const addSection = (message) => out.push({ section: null, feature: null, bore: i, message: `Bore: ${message}` });
-    if (!(s.len > 0)) addSection(`section ${n}: length must be above zero.`);
-    else if (!(s.r1 >= 0 && s.r2 >= 0)) addSection(`section ${n}: diameter cannot be negative.`);
-    else if (!(Math.max(s.r1, s.r2) > 0)) addSection(`section ${n}: give it a diameter.`);
-    else if (s.r2 > s.r1 + EPS / 2 || (prev !== null && s.r1 > prev + EPS / 2)) {
-      addSection(`section ${n}: the bore gets wider going in. Bores get smaller towards the back.`);
-    }
-    if (!SHAPES.includes(s.shape)) addSection(`section ${n}: shape must be line, convex or concave.`);
+    const add = (code, field, use) => out.push(problem(code, { n: i + 1 }, { bore: i, field, use }));
+    if (!(s.len > 0)) add('holeLength', 'len');
+    else if (!(s.r1 >= 0 && s.r2 >= 0)) add('holeNegative', s.r1 >= 0 ? 'r2' : 'r1');
+    else if (!(Math.max(s.r1, s.r2) > 0)) add('holeNoDiameter', 'r1');
+    else if (s.r2 > s.r1 + EPS / 2) add('holeWidens', 'r2', s.r1);
+    else if (prev !== null && s.r1 > prev + EPS / 2) add('holeWidens', 'r1', prev);
+    if (!SHAPES.includes(s.shape)) add('holeShape');
     prev = s.r2;
   });
   if (out.length) return out;
 
   const p = planOf(design);
   const T = lengthOf(design.sections);
+  const narrow = bore.reduce((a, s, i) => (Math.min(s.r1, s.r2) < Math.min(bore[a].r1, bore[a].r2) ? i : a), 0);
+  const last = bore.length - 1;
+  // A depth that is too much comes off the last section (rounded down to 0.1 mm)
+  const shorter = (max) => { const len = Math.floor((bore[last].len - (p.depth - max)) * 10 + EPS) / 10; return len > 0 ? len : undefined; };
+  const add = (code, vars, where) => out.push(problem(code, vars, where));
+  const dia = { bore: narrow, field: 'r1' };
+  const deep = (max) => ({ bore: last, field: 'len', use: shorter(max) });
   if (!p.drillOnly && p.dMin < cfg.minDiaMm - EPS) {
-    add(`the smallest bore is ${fmt(p.dMin)} mm; the boring bar cuts from ${cfg.minDiaMm} mm. A hole under ${cfg.minDiaMm} mm is drilled only, at one of these sizes: ${DRILL_SIZES.join(', ')} mm.`);
-  }
-  if (p.drill === null) add(`no drill fits the smallest bore (${fmt(p.dMin)} mm).`);
-  if (p.depth > T + EPS) add(`the bore is ${fmt(p.depth)} mm deep; the part is ${fmt(T)} mm long.`);
+    add('holeTooSmall', { dia: fmt(p.dMin), min: cfg.minDiaMm, sizes: DRILL_SIZES.join(', ') }, { ...dia, use: cfg.minDiaMm / 2 });
+  } else if (p.drill === null) add('holeNoDrill', { dia: fmt(p.dMin), min: cfg.minDiaMm }, { ...dia, use: cfg.minDiaMm / 2 });
+  if (p.depth > T + EPS) add('holeDeeperThanPart', { depth: fmt(p.depth), len: fmt(T) }, deep(T));
   const reach = Math.min(cfg.maxReachMm, cfg.reachPerDia * p.dMin);
-  if (!p.drillOnly && p.depth > reach + EPS) {
-    add(`the bore is ${fmt(p.depth)} mm deep; the boring bar reaches ${fmt(reach)} mm at ${fmt(p.dMin)} mm across (${cfg.reachPerDia} times its diameter, at most ${cfg.maxReachMm} mm).`);
-  }
+  if (!p.drillOnly && p.depth > reach + EPS) add('holeBeyondReach', { depth: fmt(p.depth), dia: fmt(p.dMin), max: fmt(reach) }, deep(reach));
   // A blind bore's drill point goes past its end, so that is what is left of the floor after drilling
   const floor = T - p.depth - p.tipMm;
   if (p.depth < T - EPS && floor < cfg.minFloorMm - EPS) {
-    add(`a blind bore leaves ${fmt(T - p.depth)} mm at the back face, and the drill point takes ${fmt(p.tipMm)} mm of it. Leave ${cfg.minFloorMm} mm of floor after the drill point, or make the bore go through.`);
+    const max = T - cfg.minFloorMm - p.tipMm;
+    add('holeThinFloor', { max: fmt(Math.floor(max * 10) / 10), len: fmt(T) }, deep(max));
   }
   if (p.depth <= T + EPS) {
     // Wall = outside radius less bore radius. Both are straight between their points, so checking
@@ -91,7 +94,8 @@ export function check(design, limits) {
       }
     }
     if (least < cfg.minWallMm - EPS) {
-      add(`the wall is ${fmt(least)} mm thick at ${fmt(at)} mm from the free end; keep at least ${cfg.minWallMm} mm.`);
+      const i = Math.max(0, geometry(bore).findIndex((s) => at <= s.s1 + 1e-3));
+      add('holeThinWall', { wall: fmt(least), at: fmt(at), min: cfg.minWallMm }, { bore: i, field: 'r1' });
     }
   }
   // The drill's flutes limit its depth: past them the turret hits the bar (found in the simulator)
@@ -100,7 +104,7 @@ export function check(design, limits) {
     const hole = p.depth + p.tipMm;
     if (hole > flute - cfg.drillMarginMm + EPS) {
       const deepest = flute - cfg.drillMarginMm - p.tipMm;
-      add(`the ${p.drill} mm drill's flutes allow a bore at most ${fmt(deepest)} mm deep (flute ${fmt(flute)} mm, less the drill point and a ${cfg.drillMarginMm} mm margin). This bore is ${fmt(p.depth)} mm.`);
+      add('holeBeyondDrill', { drill: p.drill, max: fmt(deepest), depth: fmt(p.depth) }, deep(deepest));
     }
   }
   return out;
@@ -112,10 +116,10 @@ export function lines(design, ctx) {
   if (!p) return { lines: [], warnings: [], failed: false };
   const cfg = ctx.cfg.bore;
   const none = (message) => ({ lines: [], warnings: [message], failed: true });
-  if (p.drill === null) return none('Bore: no drill fits the smallest bore. Make the bore wider.');
+  if (p.drill === null) return none(say('holeNoDrill', { dia: fmt(p.dMin), min: cfg.minDiaMm }));
   const drillSt = ctx.station('drillAxial', p.drill, { tool: 'drillAxial', size: p.drill, offsetX: 0, offsetZ: 0, noseRadius: 0, tip: 0 });
   const barSt = p.drillOnly ? null : ctx.station('boring', null, { tool: 'boring', size: null, offsetX: 0, offsetZ: 0, noseRadius: 0.4, tip: 2 });
-  if (drillSt === null || (!p.drillOnly && barSt === null)) return none('Bore: the tool table is full. Free a station for the drill and the boring bar.');
+  if (drillSt === null || (!p.drillOnly && barSt === null)) return none(say('fullBore'));
 
   const { x, xr, z } = ctx;
   const startZ = ctx.cfg.startZ;

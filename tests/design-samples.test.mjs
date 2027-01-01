@@ -2,6 +2,7 @@
 // and that program runs in the app's interpreter to the end with no alarm.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import './texts.mjs';
 import { readFileSync } from 'node:fs';
 import { compile } from '../js/gcode/interpreter.js';
 import { checkDesign, blankFor, designProgram } from '../js/modules/design-program.js';
@@ -34,7 +35,7 @@ for (const [id, d] of Object.entries(SAMPLE_DESIGNS).map(([k, v]) => [k, fromSto
     assert.deepEqual(checkDesign(d, limits), [], 'checkDesign');
     const p = designProgram(d, { tools: config.tools, cfg, faceZ: config.facingAllowanceMm, live: tools.liveTools, materialClass: materials.materials.find((m) => m.id === d.material)?.materialClass });
     // The back-flank advisory names the insert: a steep wall of the sample's own geometry, and the program is still written
-    assert.deepEqual(p.warnings.filter((w) => !/^Back flank: /.test(w)), [], 'warnings');
+    assert.deepEqual(p.warnings.filter((w) => !/^The (slope|step) at /.test(w)), [], 'warnings');
     assert.ok(p.text.length > 0, 'program text');
     const b = blankFor(d, limits);
     const r = compile(p.text, {

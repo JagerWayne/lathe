@@ -2,6 +2,7 @@
 // Items marked MERGE below depend on checkDesign accepting diameters that shrink towards the chuck (the writer's work).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import './texts.mjs';
 import { readFileSync } from 'node:fs';
 import * as S from '../js/modules/design-shapes.js';
 import * as STD from '../js/modules/design-standards.js';
@@ -168,11 +169,10 @@ test('a saved shape goes back in with its features at the right place', () => {
 test('a refused edit offers fixes that check', () => {
   const d = fromStored({ material: 'al6061', partOff: false, bore: [], sections: [{ len: 20, d1: 20, d2: 20, shape: 'line' }], features: [] });
   const r = S.build('groove', { preset: 'custom', offset: 2, width: 3, dia: 25 }, d, sel('section', 0), 'on', limits);
-  assert.match(r.error, /nothing to cut/);
-  assert.equal(r.fixes.length, 1);
-  assert.equal(r.fixes[0].label, 'Remove the groove');
+  assert.match(r.error, /not deeper than the part/);
+  assert.deepEqual(r.fixes.map((f) => f.label), ['Use 19', 'Remove the groove']);
   const bad = { ...d, features: fromStored({ features: [{ type: 'groove', side: 'out', at: 2, width: 0.5, dia: 10 }] }).features };
-  const f = S.fixes(bad, { feature: 0, message: 'Groove 1: 0.5 mm is narrower' }, limits);
+  const f = S.fixes(bad, { feature: 0 }, limits);
   assert.equal(f[0].label, 'Remove the groove');
   assert.equal(checkDesign(f[0].design, limits).length, 0);
 });

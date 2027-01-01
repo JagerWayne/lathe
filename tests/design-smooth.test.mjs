@@ -2,6 +2,7 @@
 // They are sampled into chords, so the checks, the profile and the G-code see only straight pieces.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import './texts.mjs';
 import { readFileSync } from 'node:fs';
 import { compile } from '../js/gcode/interpreter.js';
 import { checkDesign, designProgram, blankFor, BLANK } from '../js/modules/design-program.js';
@@ -76,10 +77,10 @@ test('a smooth section that goes below its neighbours is a dip, charged to its o
 test('checks: a valid curve passes; a middle over the bar or a curve below 0 is a problem on its card', () => {
   assert.deepEqual(checkDesign(design([sm(20, 10, 30, [12])]), limits), []);
   const over = checkDesign(design([sm(20, 10, 20, [cfg.maxBarDiaMm])]), limits);
-  assert.match(over[0].message, /more than/);
+  assert.match(over[0].message, /too wide/);
   assert.equal(over[0].section, 0);
   assert.deepEqual(checkDesign(design([sm(12, 3, 3, [20, 0])]), limits), []);   // a waist down to 0 is a valid shape
-  assert.match(checkDesign(design([sm(10, 5, 5, [-1])]), limits)[0].message, /negative/);
+  assert.match(checkDesign(design([sm(10, 5, 5, [-1])]), limits)[0].message, /below 0/);
 });
 
 test('the program for a smooth section is G01 chords, no arcs, and the interpreter runs it with no alarm', () => {

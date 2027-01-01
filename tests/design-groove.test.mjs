@@ -1,6 +1,7 @@
 // Part designer grooves: the checks, and the G-code the app's own interpreter must run.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import './texts.mjs';
 import { readFileSync } from 'node:fs';
 import { compile } from '../js/gcode/interpreter.js';
 import { checkDesign, blankFor, designProgram } from '../js/modules/design-program.js';
@@ -31,15 +32,15 @@ test('a groove as wide as the blade and wider passes the checks', () => {
 
 test('grooves narrower than the smallest parting blade, outside the part, or with nothing to cut are refused', () => {
   assert.deepEqual(messages(design(shaft, [groove(5, 1, 20)])), []);   // a 1 mm groove takes the 1 mm blade
-  assert.match(messages(design(shaft, [groove(5, 0.5, 20)]))[0], /0\.5 mm is narrower than the 1 mm parting blade/);
-  assert.match(messages(design(shaft, [groove(-1, 3, 20)]))[0], /outside the part/);
-  assert.match(messages(design(shaft, [groove(38, 3, 20)]))[0], /outside the part/);
-  assert.match(messages(design(shaft, [groove(5, 3, 30)]))[0], /nothing to cut/);
+  assert.match(messages(design(shaft, [groove(5, 0.5, 20)]))[0], /0\.5 mm wide, narrower than the grooving blade\. Make it 1 mm/);
+  assert.match(messages(design(shaft, [groove(-1, 3, 20)]))[0], /runs off the part/);
+  assert.match(messages(design(shaft, [groove(38, 3, 20)]))[0], /runs off the part/);
+  assert.match(messages(design(shaft, [groove(5, 3, 30)]))[0], /not deeper than the part/);
 });
 
 test('deeper than the blade reaches is refused', () => {
   const short = { ...limits, groove: { ...cfg.groove, reachMm: 10 } };
-  assert.match(messages(design(shaft, [groove(5, 3, 8)]), short)[0], /deeper than the parting blade reaches \(10 mm\)/);
+  assert.match(messages(design(shaft, [groove(5, 3, 8)]), short)[0], /deeper than the grooving blade reaches \(10 mm\)/);
   assert.deepEqual(messages(design(shaft, [groove(5, 3, 20)]), short), []);   // 5 mm deep is fine
 });
 
@@ -49,7 +50,7 @@ test('overlapping grooves are refused; separate ones are not', () => {
 });
 
 test('inside grooves are refused: the lathe has no internal grooving tool', () => {
-  assert.match(messages(design(shaft, [groove(5, 3, 20, 'in')]))[0], /internal grooving tool, and this lathe has none/);
+  assert.match(messages(design(shaft, [groove(5, 3, 20, 'in')]))[0], /this lathe cannot cut that/);
 });
 
 test('a groove in a taper cuts its floor at dia and leaves the taper outside it', () => {
@@ -77,7 +78,7 @@ test('a full tool table with no parting blade writes no program', () => {
   tools[1] = config.tools[1];
   const p = designProgram(design(shaft, [groove(5, 3, 20)]), { tools, cfg, faceZ: config.facingAllowanceMm });
   assert.equal(p.text, '');
-  assert.match(p.warnings.join(' '), /Free a station for the parting blade/);
+  assert.match(p.warnings.join(' '), /Free a station for the grooving blade/);
 });
 
 test('no rapid move of the blade enters the part (balls, several dips, a groove beside them)', async () => {

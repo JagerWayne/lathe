@@ -1,6 +1,7 @@
 // Part designer threads: pitches, what is accepted or rejected, and the G76 lines the app's interpreter must accept.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import './texts.mjs';
 import { readFileSync } from 'node:fs';
 import { compile } from '../js/gcode/interpreter.js';
 import { designProgram, blankFor } from '../js/modules/design-program.js';
@@ -31,16 +32,16 @@ test('an inside thread on a bore with a groove at its run-out is accepted', () =
 
 test('rejects what the tool cannot cut', () => {
   const msg = (d) => check(d).map((p) => p.message).join(' | ');
-  assert.match(msg(design([sec(30, 24, 24)], [thread(0, 20, 5)])), /pitch 5 mm has no cutter/);
-  assert.match(msg(design([sec(30, 20, 24)], [thread(0, 20, 2)])), /plain cylinder/);
-  assert.match(msg(design([sec(60, 24, 24)], [thread(20, 20, 2)])), /clear room/);
+  assert.match(msg(design([sec(30, 24, 24)], [thread(0, 20, 5)])), /no cutter for a 5 mm pitch/);
+  assert.match(msg(design([sec(30, 20, 24)], [thread(0, 20, 2)])), /one plain diameter/);
+  assert.match(msg(design([sec(60, 24, 24)], [thread(20, 20, 2)])), /no room/);
   // A shoulder up right after the thread: the cutter runs into it
-  assert.match(msg(design([sec(20, 24, 24), sec(20, 30, 30)], [thread(0, 20, 2)])), /clear room/);
-  assert.match(msg(design([sec(30, 24, 24)], [thread(20, 20, 2)])), /runs past the end|clear room/);
-  assert.match(msg(design([sec(30, 24, 24)], [thread(0, 20, 2, 'in')])), /needs a bore first/);
+  assert.match(msg(design([sec(20, 24, 24), sec(20, 30, 30)], [thread(0, 20, 2)])), /no room/);
+  assert.match(msg(design([sec(30, 24, 24)], [thread(20, 20, 2)])), /runs past the end|no room/);
+  assert.match(msg(design([sec(30, 24, 24)], [thread(0, 20, 2, 'in')])), /has no hole/);
   assert.match(msg(design([sec(30, 24, 24)], [thread(0, 20, 2), groove(10, 2, 20)])), /cuts into/);
   // Inside: a bore that is not there at the run-out, and a wall that is too thin
-  assert.match(msg(design([sec(40, 30, 30)], [thread(10, 20, 2, 'in')], [sec(40, 14, 14)])), /clear room/);
+  assert.match(msg(design([sec(40, 30, 30)], [thread(10, 20, 2, 'in')], [sec(40, 14, 14)])), /no room/);
   assert.match(msg(design([sec(40, 17, 17)], [thread(0, 20, 2, 'in'), groove(20, 3, 17, 'in')], [sec(40, 14, 14)])), /wall/);
 });
 
@@ -72,12 +73,12 @@ test('a chamfer or taper at the start of the thread is a lead-in, and a bigger b
   const bore = design([sec(40, 30, 30)], [thread(0, 20, 2, 'in'), groove(20, 3, 17, 'in')], [sec(2, 17, 14), sec(38, 14, 14)]);
   assert.deepEqual(check(bore), []);
   // A taper over the whole thread is not a lead-in
-  assert.match(check(design([sec(30, 20, 24)], [thread(0, 20, 2)])).map((p) => p.message).join(' '), /plain cylinder|lead-in/);
+  assert.match(check(design([sec(30, 20, 24)], [thread(0, 20, 2)])).map((p) => p.message).join(' '), /plain diameter|short chamfer/);
 });
 
 test('an inside thread needs a bore of 9 mm or more', () => {
   const d = design([sec(40, 30, 30)], [thread(0, 20, 2, 'in'), groove(20, 3, 6, 'in')], [sec(40, 8, 8)]);
-  assert.match(check(d).map((p) => p.message).join(' '), /bore of 9 mm or more/);
+  assert.match(check(d).map((p) => p.message).join(' '), /hole of 9 mm or more/);
 });
 
 test('the coarse metric pitches M8, M12 and M20 are cut at their lead, with a cutter of that size', () => {

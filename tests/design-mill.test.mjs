@@ -2,6 +2,8 @@
 // the app's own interpreter with no alarm, and the shape (shapeAt) matches what the cutter cuts.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import './texts.mjs';
+import './texts.mjs';
 import { readFileSync } from 'node:fs';
 import { compile } from '../js/gcode/interpreter.js';
 import { checkDesign, blankFor, designProgram, BLANK } from '../js/modules/design-program.js';
@@ -49,22 +51,22 @@ test('flats: a free-end flat is cut, and the flat runs out past the back face by
 test('flats: a flat in the middle is refused when the cutter would reach full-diameter metal', () => {
   const msg = messages(design(SHAFT, [{ type: 'flats', at: 2, len: 24, sides: 6, across: 17 }]));
   assert.equal(msg.length, 1);
-  assert.match(msg[0], /cutter head would hit the part/);
+  assert.match(msg[0], /cutter for Flats 1 would hit the part/);
 });
 
 test('flats: refused when the chord is wider than the widest end mill', () => {
-  assert.match(messages(design(SHAFT, [{ type: 'flats', at: 30, len: 10, sides: 1, across: 6 }]))[0], /widest end mill/);
+  assert.match(messages(design(SHAFT, [{ type: 'flats', at: 30, len: 10, sides: 1, across: 6 }]))[0], /widest cutter/);
   assert.deepEqual(messages(design([sec(30, 24)], [{ type: 'flats', at: 0, len: 30, sides: 1, across: 14 }])), []);
 });
 
 test('flats: sides, across and length are checked', () => {
-  assert.match(messages(design([sec(30, 24)], [{ type: 'flats', at: 0, len: 30, sides: 9, across: 20 }]))[0], /sides: 1 to 8/);
-  assert.match(messages(design([sec(30, 24)], [{ type: 'flats', at: 0, len: 30, sides: 6, across: 30 }]))[0], /more than the turned diameter/);
-  assert.match(messages(design([sec(30, 24)], [{ type: 'flats', at: 20, len: 20, sides: 1, across: 20 }]))[0], /past the back face/);
+  assert.match(messages(design([sec(30, 24)], [{ type: 'flats', at: 0, len: 30, sides: 9, across: 20 }]))[0], /need 1 to 8 sides/);
+  assert.match(messages(design([sec(30, 24)], [{ type: 'flats', at: 0, len: 30, sides: 6, across: 30 }]))[0], /too wide: this section is only 24 mm/);
+  assert.match(messages(design([sec(30, 24)], [{ type: 'flats', at: 20, len: 20, sides: 1, across: 20 }]))[0], /past the chuck end/);
 });
 
 test('slots: the width must be an end mill size; the slot is cut at each of its positions', () => {
-  assert.match(messages(design([sec(30, 24)], [{ type: 'slot', at: 4, len: 10, width: 5, depth: 2, count: 1 }]))[0], /end mill size/);
+  assert.match(messages(design([sec(30, 24)], [{ type: 'slot', at: 4, len: 10, width: 5, depth: 2, count: 1 }]))[0], /no cutter that wide/);
   const d = design([sec(30, 24)], [{ type: 'slot', at: 4, len: 14, width: 4, depth: 2, count: 2 }]);
   assert.deepEqual(checkDesign(d, limits), []);
   const { r } = compileDesign(d);
@@ -79,10 +81,10 @@ test('cross holes: a drill with a point; off-size drills and holes too deep for 
   const { r } = compileDesign(d);
   assert.deepEqual(r.alarms, []);
   assert.equal(r.steps.filter((s) => s.type === 'feed' && s.to && s.to.x > 0 && s.to.x < 12).length, 3);
-  assert.match(messages(design([sec(30, 24)], [{ type: 'crossHole', at: 15, dia: 4, depth: 11, count: 1 }]))[0], /too deep for the Ø4/);
-  assert.match(messages(design([sec(30, 24)], [{ type: 'crossHole', at: 15, dia: 7, depth: 2, count: 1 }]))[0], /drill sizes/);
+  assert.match(messages(design([sec(30, 24)], [{ type: 'crossHole', at: 15, dia: 4, depth: 11, count: 1 }]))[0], /drill would pass the centre/);
+  assert.match(messages(design([sec(30, 24)], [{ type: 'crossHole', at: 15, dia: 7, depth: 2, count: 1 }]))[0], /no 7 mm drill/);
   // a 2 mm drill 17 mm deep into a 50 mm bar: the flute (16 mm) does not reach the rim
-  assert.match(messages(design([sec(40, 50)], [{ type: 'crossHole', at: 20, dia: 2, depth: 17, count: 1 }]))[0], /too deep for the Ø2/);
+  assert.match(messages(design([sec(40, 50)], [{ type: 'crossHole', at: 20, dia: 2, depth: 17, count: 1 }]))[0], /too deep for the 2 mm cutter/);
 });
 
 test('gears: a gear at the free end over the whole blank; the blank must be the outside diameter', () => {
@@ -93,14 +95,14 @@ test('gears: a gear at the free end over the whole blank; the blank must be the 
   // one tooth space per tooth, C spaced 30 degrees
   const cs = [...p.text.matchAll(/C(\d+\.\d+)\n/g)].map((m) => Number(m[1]));
   assert.ok(cs.includes(330));
-  assert.match(messages(design([sec(26, 20)], [{ type: 'gear', at: 0, width: 26, module: 1, teeth: 12 }]))[0], /turn the blank to Ø14\.0/);
-  assert.match(messages(design([sec(26, 14)], [{ type: 'gear', at: 0, width: 26, module: 3, teeth: 12 }]))[0], /module/);
+  assert.match(messages(design([sec(26, 20)], [{ type: 'gear', at: 0, width: 26, module: 1, teeth: 12 }]))[0], /needs a 14\.0 mm blank/);
+  assert.match(messages(design([sec(26, 14)], [{ type: 'gear', at: 0, width: 26, module: 3, teeth: 12 }]))[0], /that module/);
 });
 
 test('gears: a gear in the middle of a stepped shaft is refused (the disc would cut the next step)', () => {
   const d = design([sec(10, 14), sec(12, 14), sec(10, 30)], [{ type: 'gear', at: 10, width: 12, module: 1, teeth: 12 }]);
   assert.equal(messages(d).length, 1);
-  assert.match(messages(d)[0], /gear cutter would hit/);
+  assert.match(messages(d)[0], /cutter for Gear 1 would hit/);
 });
 
 test('the milled features are planned only when the cutter list is given', () => {

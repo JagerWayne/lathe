@@ -8,13 +8,15 @@ import { CONFIG } from '../config.js';
 import { lock } from '../sim/machine-control.js';
 import { getSettings, setSettings } from '../sim/executor.js';
 import { loadWrittenProgram } from './gcode-tab.js';
-import { checkDesign, profilePoints, designProgram, flankWarning } from '../modules/design-program.js';
+import { checkDesign, profilePoints, designProgram, flankProblem } from '../modules/design-program.js';
+import { say } from '../modules/design-text.js';
+import { createFields } from './design-fields.js';
 import { estimateDesign } from '../modules/design-estimate.js';
 import { normalise, fromStored, toStored, FEATURES, midRFor } from '../modules/design-common.js';
 import * as thread from '../modules/design-thread.js';
 import * as shapes from '../modules/design-shapes.js';
 import { designFromStl } from '../modules/design-from-stl.js';
-import { remove, duplicate, resize, setFeature, addSections, move, addHole, toNeck, flip, createHistory, STARTERS, selectionAt } from '../modules/design-edit.js';
+import { remove, duplicate, resize, setFeature, addSections, move, addHole, createHistory, STARTERS, selectionAt, problemSel, fixesFor, closestOk, widenForAcross, slopeFix } from '../modules/design-edit.js';
 import { createView } from '../modules/design-view.js';
 import { fitView, geoFor, zoomAt, panBy, pinchView, snapPoint, lockAxis } from '../modules/side-view.js';
 import { ask } from './ask.js';
@@ -36,7 +38,6 @@ const PITCHES = thread.PITCHES ?? [1, 1.5, 2, 3, 4, 6];
 const LIVE = CONFIG.tools.liveTools;               // cutter sizes: the end mills, drills and gear cutters on the post
 const STEP = { len: 1, at: 1, width: 0.5, dia: 0.5, depth: 0.5, across: 0.5, module: 0.25 };
 const FEATURE_DIA = ['floorR', 'holeR'];          // radii in the model, shown and typed as the diameter "dia"
-const FIXABLE = /smaller|give it a diameter/;      // a problem a neck or a flip can cure
 const SIZE_LISTS = {                              // the typed size of a feature that must be a cutter size
   slot: { width: LIVE.endRadial.sizes },
   crossHole: { dia: LIVE.drillRadial.sizes },
@@ -81,6 +82,7 @@ const btn = (label, onClick, cls = 'btn') => {
   b.addEventListener('click', onClick);
   return b;
 };
+const { fieldRow, fixRows } = createFields({ t, btn, fmt, sync: (fn) => editSyncs.push(fn) });
 
 const readDesign = (raw) => normalise(raw, {       // a design in model form (radii)
   materials: CONFIG.materials.materials.map((m) => m.id), defaultMaterial: CONFIG.materials.defaultMaterial
@@ -101,7 +103,8 @@ const same = (a, b) => JSON.stringify(readDesign(a)) === JSON.stringify(readDesi
 let selection = null;                             // null | { kind, index }
 let problems = [];                                // checkDesign result for the design shown
 let flank = null;                                  // back-flank warning for the design shown (a warning, not a block)
-let note = { text: '', err: false, fix: null };   // a message for the status line; fix: { index, design } when a neck or flip can cure it
+let note = { text: '', err: false };              // a message for the status line
+let bad = null;                                   // a refused entry: { sel, key, text, message, patch?, fixes }
 let panelMode = null;                             // null (the stack) | 'add' (the Add form) | 'menu' | 'sheet'
 let stack = { key: '', syncs: [] };               // the cards on screen: rebuilt only when their list changes
 let editSyncs = [];                               // the Add form's boxes: refreshed after each change
@@ -172,14 +175,15 @@ function itemName(sel, d = design) {
 }
 
 // ---- Edits: every change goes through design-edit.js; an error is shown plainly -----------------
-function flash(text, err = false, fix = null) {   // fix: { index, design } = the section, and the design with the refused edit in it
-  note = { text, err, fix };
+function flash(text, err = false) {
+  note = { text, err };
   renderHeader();
   renderMessages();
 }
 /** Takes a result of design-edit.js: { design, selection } or { error }. Returns true when it was applied. */
 function apply(result) {
   add = null;
+  bad = null;
   if (result?.error) { flash(result.error, true); return false; }
   if (!result?.design) return false;
   design = result.design;
@@ -191,13 +195,16 @@ function apply(result) {
 }
 /** Keeps the design as a step in the undo history (only when it changed) and redraws. */
 function commit() {
-  note = { text: '', err: false, fix: null };
+  note = { text: '', err: false };
   untouched = false;
+  if (bad?.patch && sameSel(bad.sel, selection)) retryBad();   // another size may have made room for it
+  else bad = null;
   if (JSON.stringify(design) !== JSON.stringify(history.current())) history.push(clone(design));
   renderAll();
 }
 function select(sel) {
   add = null;
+  bad = null;
   selection = validSel(sel);
   panelMode = null;
   editSyncs = [];
@@ -205,18 +212,13 @@ function select(sel) {
 }
 function restoreFromHistory() {
   add = null;
+  bad = null;
   design = clone(history.current());
   selection = validSel(selection);
   panelMode = null;
   editSyncs = [];
-  note = { text: '', err: false, fix: null };
+  note = { text: '', err: false };
   renderAll();
-}
-
-/** The design with a patch put on a section or bore as is, without checks: the input of a neck or flip. */
-function withPatch(base, sel, patch) {
-  const list = base[LIST[sel.kind]].map((x, k) => (k === sel.index ? { ...x, ...patch } : x));
-  return { ...base, [LIST[sel.kind]]: list };
 }
 
 /** A cylinder (Start Ø = End Ø) changes as a whole: design-edit refuses one end alone, so both ends move. */
@@ -235,17 +237,76 @@ function followStart(base, sel, patch) {
   return item && item.r1 === item.r2 ? { ...patch, r2: patch.r1 } : patch;
 }
 
-/** Changes an item (from its card, or a drag in the view) by a patch. A size that leaves a problem is kept, so two
-    sizes can be typed one after the other: the card shows the problem and Write stays off. */
-function setPatch(sel, patch, final) {
-  const base = final ? design : history.current();   // typing: every keystroke starts from the last kept part
+/** An edit of one item by a patch, without keeping it: { design } or { error, problem? }. */
+function tryPatch(base, sel, patch) {
   const p = sel.kind === 'feature' ? patch : followStart(base, sel, patch);
-  const r = sel.kind === 'feature' ? setFeature(base, sel.index, p, LIMITS) : resize(base, sel, p, LIMITS, true);
-  if (r.error) { design = base; renderAll(); flash(r.error, true); return false; }
+  return sel.kind === 'feature' ? setFeature(base, sel.index, p, LIMITS) : resize(base, sel, p, LIMITS, true);
+}
+
+/**
+ * The fixes for a refused entry: the nearest size that is taken, and for flats a wider section. make(v): the patch
+ * for the field's value v.
+ */
+function refusedFixes(base, sel, fd, make, typed) {
+  const item = base[LIST[sel.kind]][sel.index];
+  const out = [];
+  const good = (fd.get ?? ((x) => x?.[fd.key]))(item);
+  const best = closestOk(good, typed, (v) => !tryPatch(base, sel, make(v)).error, fd.int ? 1 : 0.5);
+  if (best !== null) out.push({ label: say('fixUse', { v: fmt(best) }), run: () => setPatch(sel, make(best), true, { fd, make, value: best, text: fmt(best) }) });
+  const wider = fd.key === 'across' ? widenForAcross(base, sel.index, typed, LIMITS) : null;
+  if (wider) out.push({ label: wider.label, run: () => apply(wider) });
+  return out;
+}
+
+/** Changes an item (from its card, or a drag in the view) by a patch. A size that leaves a problem is kept, so two
+    sizes can be typed one after the other: the card shows the problem and Write stays off. A refused size typed in a
+    field (entry: { fd, make, value, text }) stays in its box, with the reason under it. */
+function setPatch(sel, patch, final, entry = null) {
+  const base = final ? design : history.current();   // typing: every keystroke starts from the last kept part
+  const r = tryPatch(base, sel, patch);
+  if (r.error) {
+    design = base;
+    if (!entry) { renderAll(); flash(r.error, true); return false; }
+    const { fd, make, value, text } = entry;
+    bad = {
+      sel, key: fd.key, text, patch, message: r.problem?.message ?? r.error,
+      fixes: fd.options ? [] : refusedFixes(base, sel, fd, make, value)
+    };
+    note = { text: '', err: false };
+    renderAll();
+    return false;
+  }
+  if (entry && bad?.key === entry.fd.key && sameSel(bad.sel, sel)) bad = null;
   design = r.design;
   if (final) commit();
-  else { note = { text: '', err: false, fix: null }; renderAll(); }
+  else { note = { text: '', err: false }; renderAll(); }
   return true;
+}
+
+/** After another size was taken: the refused one goes in if it now can, else its reason is brought up to date. */
+function retryBad() {
+  const r = tryPatch(design, bad.sel, bad.patch);
+  if (r.error) { bad = { ...bad, message: r.problem?.message ?? r.error, fixes: [] }; return; }
+  design = r.design;
+  bad = null;
+}
+
+/** A box that holds no usable number keeps it, and says so. */
+function refuseText(sel, fd, text) {
+  bad = { sel, key: fd.key, text, message: say('typeNumber'), fixes: [] };
+  renderAll();
+}
+
+/** What the line under a field of the open card says: a refused entry, else a problem of that field. */
+function fieldState(sel, key) {
+  if (bad && bad.key === key && sameSel(bad.sel, sel)) return bad;
+  const p = problems.find((q) => q.field === key && sameSel(problemSel(q), sel));
+  if (p) return { message: p.message, fixes: fixesFor(design, p, LIMITS).slice(0, 2).map((f) => ({ label: f.label, run: () => apply(f) })) };
+  if (flank?.field === key && sameSel(problemSel(flank), sel)) {
+    const fix = slopeFix(design, flank, getSettings().tools, LIMITS);
+    return { message: flank.message, warn: true, fixes: fix ? [{ label: fix.label, run: () => apply(fix) }] : [] };
+  }
+  return null;
 }
 
 const LEN = 10;                                   // mm: a new cylinder or curve
@@ -293,12 +354,12 @@ function handles() {
   out.push({ b: n, z: Z[n], r: sections[n - 1].r2, edits: (v, z) => [[sec(n - 1), { len: z - Z[n - 1], r2: v }]] });
   return out;
 }
-/** Applies a list of [sel, patch] to a design in turn. Returns { design } or { error, index, design } (the section refused, and the design as it would be). */
+/** Applies a list of [sel, patch] to a design in turn. Returns { design } or { error }. */
 function applyList(base, list) {
   let d = base;
   for (const [sel, patch] of list) {
     const r = resize(d, sel, coupled(d, sel, patch), LIMITS);
-    if (r.error) return { ...r, index: sel.index, design: withPatch(d, sel, coupled(d, sel, patch)) };
+    if (r.error) return r;
     d = r.design;
   }
   return { design: d };
@@ -443,9 +504,9 @@ svg.addEventListener('pointermove', (e) => {
     const v = bounded(gesture.lock === 'z' ? gesture.r0 : at.r);
     const z = h.b ? clampZ(h.b, gesture.lock === 'r' ? gesture.z0 : at.z) : gesture.z0;
     const r = applyList(base, h.edits(v, z));
-    if (r.error) { flash(r.error, true, FIXABLE.test(r.error) ? { index: r.index, design: r.design } : null); return; }
+    if (r.error) { flash(r.error, true); return; }
     design = r.design;
-    note = { text: '', err: false, fix: null };
+    note = { text: '', err: false };
     renderAll();
   }
 });
@@ -474,44 +535,29 @@ svg.addEventListener('wheel', (e) => {
 }, { passive: false });
 
 // ---- Chips, problems and the status line -----------------------------------------------------------
-/** The item a problem is about: a section, a feature, the bore (its checks give no index), or null for the whole part. */
-function problemSel(p, d = design) {
-  if (p.section != null) return { kind: 'section', index: p.section };
-  if (p.feature != null) return { kind: 'feature', index: p.feature };
-  if (/^Bore/.test(p.message) && d.bore.length) return { kind: 'bore', index: 0 };
-  return null;
-}
-/** Fix rows for a list of { label, design, selection }: the label, then a "Fix it" button. */
-function fixRows(list) {
-  return list.slice(0, 2).map((fix) => {
-    const row = div('dz-fixrow');
-    row.append(Object.assign(document.createElement('span'), { textContent: fix.label }), btn(t.fixIt, () => apply(fix), 'btn primary'));
-    return row;
-  });
-}
+/** The fields of the open card, by key: a problem of one of them is said under it, not at the top. */
+const openKeys = () => (!add && !panelMode && selection ? fieldsFor(selection).map((fd) => fd.key) : []);
 
-/** The Add form's error, the problems (each one tapped to pick the item at fault) with their fixes, and the neck
-    or flip for a diameter problem. Errors and warnings are shown in this one place. */
+/** The Add form's error, and the problems with no field on screen (each one tapped to pick the item at fault) with
+    their fixes. */
 function renderMessages() {
   const d = shown();
+  const keys = openKeys();
+  const underField = (p) => keys.includes(p.field) && sameSel(problemSel(p), selection);
   const nodes = [];
-  if (add?.error) nodes.push(para(add.error, 'dz-err'), ...fixRows(add.fixes ?? []));
-  for (const p of d.sections.length ? problems.slice(0, 3) : []) {   // a blank part has its own hint
-    const sel = problemSel(p, d);
+  if (add?.error) nodes.push(para(add.error, 'dz-err'), ...fixRows(add.fixes ?? [], apply));
+  const top = d.sections.length ? problems.filter((p) => !underField(p)) : [];   // a blank part has its own hint
+  for (const p of top.slice(0, 3)) {
+    const sel = problemSel(p);
     if (sel) nodes.push(btn(p.message, () => select(sel), 'dz-prob'));
     else nodes.push(para(p.message));
-    nodes.push(...fixRows(shapes.fixes?.(d, p, LIMITS) ?? []));
+    nodes.push(...fixRows(shapes.fixes?.(d, p, LIMITS) ?? [], apply));
   }
-  if (problems.length > 3) nodes.push(para(t.moreProblems.replace('{n}', problems.length - 3)));
-  if (flank && d.sections.length) nodes.push(para(flank, 'dz-warn'));
-  // A section that gets smaller towards the chuck: design-edit refuses it, so the neck and flip are offered here
-  const fixable = problems.find((p) => p.section != null && FIXABLE.test(p.message));
-  const fixAt = fixable ? { index: fixable.section, design: d } : note.fix;
-  if (fixAt && d.sections[fixAt.index]) {
-    const row = div('dz-fix');
-    row.append(btn(t.neck, () => apply(toNeck(fixAt.design, { kind: 'section', index: fixAt.index }, LIMITS))),
-      btn(t.flip, () => apply(flip(fixAt.design, LIMITS))));
-    nodes.push(row);
+  if (top.length > 3) nodes.push(para(t.moreProblems.replace('{n}', top.length - 3)));
+  if (flank && d.sections.length && !underField(flank)) {
+    const fix = add ? null : slopeFix(d, flank, getSettings().tools, LIMITS);
+    const sel = problemSel(flank);
+    nodes.push(sel ? btn(flank.message, () => select(sel), 'dz-warn') : para(flank.message, 'dz-warn'), ...fixRows(fix ? [fix] : [], apply));
   }
   $('design-messages').replaceChildren(...nodes);
 }
@@ -519,7 +565,7 @@ function renderMessages() {
 function renderHeader() {
   $('design-undo').disabled = !history.canUndo() || !!add;
   $('design-redo').disabled = !history.canRedo() || !!add;
-  $('design-write').disabled = !!add || problems.length > 0;
+  $('design-write').disabled = !!add || !!bad || problems.length > 0;   // a refused entry: the box and the part differ
   $('design-status-text').textContent = note.text;
   $('design-status').classList.toggle('err', note.err);
   $('design-status').hidden = !note.text;
@@ -582,7 +628,12 @@ function midSwitch(sel) {
 function cardBody(sel) {
   const body = div('dz-fields dz-card-body');
   const done = () => { if (JSON.stringify(design) !== JSON.stringify(history.current())) commit(); };
-  body.append(...fieldsFor(sel).map((fd) => fieldRow(fd, () => (fd.get ?? ((x) => x?.[fd.key]))(itemAt(sel)), (v, final) => setPatch(sel, fd.patch ? fd.patch(v, itemAt(sel)) : { [fd.key]: v }, final), done)));
+  body.append(...fieldsFor(sel).map((fd) => {
+    const make = (v) => (fd.patch ? fd.patch(v, itemAt(sel)) : { [fd.key]: v });
+    return fieldRow(fd, () => (fd.get ?? ((x) => x?.[fd.key]))(itemAt(sel)),
+      (v, final, text) => setPatch(sel, make(v), final, { fd, make, value: v, text }), done,
+      () => fieldState(sel, fd.key), (text) => refuseText(sel, fd, text));
+  }));
   if (sel.kind !== 'feature' && itemAt(sel).shape !== 'line') body.append(curveSwitch(sel));
   if (sel.kind === 'section' && itemAt(sel).shape === 'spline') body.append(midSwitch(sel));
   const actions = div('dz-actions');
@@ -619,7 +670,7 @@ function card(sel, number) {
     sizes.textContent = sel.kind === 'feature' ? t.cardAt.replace('{at}', fmt(item.at))
       : (sel.kind === 'bore' && item.r1 === item.r2 ? t.holeSize : t.cardSize)
         .replace('{len}', fmt(item.len)).replace('{start}', fmt(2 * item.r1)).replace('{end}', fmt(2 * item.r2));
-    box.classList.toggle('bad', problems.some((p) => sameSel(problemSel(p), sel)));
+    box.classList.toggle('bad', sameSel(bad?.sel, sel) || problems.some((p) => sameSel(problemSel(p), sel)));
   });
   return box;
 }
@@ -820,7 +871,7 @@ function addForm() {
     body.append(seg);
   }
   for (const fd of add.fields) {
-    body.append(fieldRow(fd, () => add.values[fd.key], (v) => formSet(fd.key, v), () => {}));
+    body.append(fieldRow({ step: STEP[fd.key] ?? 1, ...fd, int: fd.int ?? INTS.includes(fd.key) }, () => add.values[fd.key], (v) => formSet(fd.key, v), () => {}));
   }
   return body;
 }
@@ -887,51 +938,6 @@ function fieldsFor(sel) {
   return out;
 }
 
-/** One field: a select, or big − / + buttons with the typed value between them. get() is the value now; set(v, final)
-    takes a value (final: the value is taken, not a passing keystroke); done() runs when the box is left. */
-function fieldRow(fd, get, set, done) {
-  const row = div('dz-field');
-  row.dataset.key = fd.key;
-  row.append(Object.assign(document.createElement('span'), { className: 'dz-label', textContent: fd.label }));
-  if (fd.options) {
-    const s = document.createElement('select');
-    s.className = 'dz-select';
-    s.setAttribute('aria-label', fd.label);
-    for (const [v, l] of fd.options) s.append(new Option(l, v));
-    const num = fd.num ?? typeof fd.value === 'number';
-    s.addEventListener('change', () => set(num ? Number(s.value) : s.value, true));
-    editSyncs.push(() => { s.value = String(get()); });
-    row.append(s);
-    return row;
-  }
-  const int = fd.int ?? INTS.includes(fd.key);
-  const step = fd.step ?? STEP[fd.key] ?? 1;
-  const input = Object.assign(document.createElement('input'), { type: 'number', inputMode: 'decimal', step: int ? '1' : '0.5', min: String(fd.min ?? 0) });
-  const bump = (dir) => {
-    const v = fd.next ? fd.next(Number(get()), dir) : Math.max(int ? 1 : 0, +(Number(get()) + dir * step).toFixed(2));
-    set(int ? Math.round(v) : v, true);
-    input.value = fmt(get());
-  };
-  const stepper = div('dz-stepper');
-  const minus = btn('−', () => bump(-1), 'btn dz-step');
-  const plus = btn('+', () => bump(1), 'btn dz-step');
-  minus.setAttribute('aria-label', `${fd.label}: ${t.less}`);
-  plus.setAttribute('aria-label', `${fd.label}: ${t.more}`);
-  input.setAttribute('aria-label', fd.label);
-  stepper.append(minus, input, plus);
-  input.addEventListener('input', () => {
-    const v = Number(input.value);
-    if (input.value.trim() === '' || !Number.isFinite(v) || v < 0) return;   // never NaN: the old value stays
-    set(int ? Math.round(v) : v, false);
-  });
-  input.addEventListener('blur', () => { input.value = fmt(get()); });
-  // Leaving the box re-draws only when the value was taken: a refused value keeps its message and its buttons
-  input.addEventListener('change', done);
-  editSyncs.push(() => { if (document.activeElement !== input) input.value = fmt(get()); });
-  row.append(stepper);
-  return row;
-}
-
 /** A size tapped in the view: puts the cursor in that box of the open card. */
 function focusField(key) {
   $('design-panel').querySelector(`.dz-card.open [data-key="${key}"] input, .dz-card.open [data-key="${key}"] select`)?.focus();
@@ -988,10 +994,11 @@ export async function openDesigner({ next = null, partName = '', from = null, as
     savedAs = from;
     untouched = fresh;
     selection = null;
+    bad = null;
     add = null;
     panelMode = null;
     editSyncs = [];
-    note = { text: '', err: false, fix: null };
+    note = { text: '', err: false };
   }
   if (!dialog.open) {
     dialog.showModal();
@@ -1160,7 +1167,7 @@ function renderView() {
 /** Everything that shows the design: the status, chips, problems, the bar and the views. */
 function renderAll() {
   problems = checkDesign(shown(), LIMITS);
-  flank = flankWarning(shown(), getSettings().tools);
+  flank = flankProblem(shown(), getSettings().tools);
   keepDraft();
   renderChrome();
   renderMessages();
@@ -1235,6 +1242,7 @@ dialog.addEventListener('close', () => {
   view?.dispose();
   view = null;
   selection = null;
+  bad = null;
   add = null;
   panelMode = null;
   editSyncs = [];

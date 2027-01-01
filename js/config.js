@@ -1,3 +1,5 @@
+import { setTexts } from './modules/design-text.js';
+
 // Loads every settings file in /config before the rest of the app starts.
 // Importing modules wait on the top-level await, so CONFIG is always complete.
 
@@ -77,3 +79,4 @@ async function loadConfig() {
 }
 
 export const CONFIG = await loadConfig();
+setTexts(CONFIG.ui.designer?.problems);

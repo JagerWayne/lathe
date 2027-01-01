@@ -6,6 +6,7 @@
 // never cuts material that should stay. Inside grooves are refused: the lathe has no internal grooving tool.
 import { toolWord } from '../gcode/mill-program.js';
 import { lengthOf, profilePoints, radiusAt } from './design-common.js';
+import { problem, say } from './design-text.js';
 
 const EPS = 1e-6;
 const n3 = (v) => v.toFixed(3);
@@ -29,7 +30,7 @@ function maxRadiusIn(pts, a, b) {
 
 const grooves = (design) => (design.features ?? []).flatMap((f, i) => (f.type === 'groove' ? [{ f, i }] : []));
 
-/** Problems with the grooves, as [{section, feature, message}]. limits.groove: config.designProgram.groove. */
+/** Problems with the grooves (design-text.js problem()). limits.groove: config.designProgram.groove. */
 export function check(design, limits) {
   const list = grooves(design);
   if (!list.length) return [];
@@ -38,22 +39,21 @@ export function check(design, limits) {
   const pts = profilePoints({ sections: design.sections });
   const out = [];
   list.forEach(({ f, i }, k) => {
-    const add = (message) => out.push({ section: null, feature: i, message: `Groove ${k + 1}: ${message}` });
+    const add = (code, vars, field, use) => out.push(problem(code, { n: i + 1, ...vars }, { feature: i, field, use }));
     if (f.side === 'in') {
-      add('inside grooves need an internal grooving tool, and this lathe has none.');
+      add('grooveInside', {}, 'side', 'out');
       return;
     }
     const narrow = Math.min(...cfg.bladesMm);
-    if (f.width < narrow - EPS) add(`${f.width} mm is narrower than the ${narrow} mm parting blade.`);
-    if (f.at < -EPS || f.at + f.width > total + EPS) add('the groove is outside the part.');
-    if (!(f.floorR > 0) && f.at > EPS) add('a floor of 0 mm would cut the part off. Give it a diameter.');
+    if (f.width < narrow - EPS) add('grooveNarrow', { width: f.width, min: narrow }, 'width', narrow);
+    if (f.at < -EPS || f.at + f.width > total + EPS) add('grooveOutside', {}, 'at', Math.max(0, total - f.width));
     const maxR = maxRadiusIn(pts, f.at, f.at + f.width);
-    if (f.floorR >= maxR - EPS / 2) add('the floor is not below the part here, so there is nothing to cut.');
-    else if (maxR - f.floorR > cfg.reachMm + EPS) add(`it is deeper than the parting blade reaches (${cfg.reachMm} mm).`);
+    const dia = +(2 * maxR).toFixed(2);
+    if (!(f.floorR > 0) && f.at > EPS) add('grooveNoFloor', {}, 'floorR');
+    if (f.floorR >= maxR - EPS / 2) add('grooveNotDeeper', { dia }, 'floorR', maxR > 0.5 ? maxR - 0.5 : undefined);
+    else if (maxR - f.floorR > cfg.reachMm + EPS) add('grooveTooDeep', { reach: cfg.reachMm, dia: +(dia - 2 * cfg.reachMm).toFixed(2) }, 'floorR', maxR - cfg.reachMm);
     for (const { f: g, i: j } of list.slice(0, k)) {
-      if (g.side === f.side && f.at < g.at + g.width - EPS && g.at < f.at + f.width - EPS) {
-        add(`it overlaps groove ${list.findIndex((x) => x.i === j) + 1}.`);
-      }
+      if (g.side === f.side && f.at < g.at + g.width - EPS && g.at < f.at + f.width - EPS) add('grooveOverlap', { m: j + 1 }, 'at');
     }
   });
   return out;
@@ -71,10 +71,10 @@ export function lines(design, ctx) {
   const safeR = maxRadiusIn(pts, 0, lengthOf(design.sections)) + cfg.clearanceMm;
   for (const g of [...list].sort((p, q) => p.at - q.at)) {
     const size = bladeFor(g.width, cfg);
-    if (size === null) return { lines: [], warnings: ["A groove is narrower than the parting blade."], failed: true };
+    if (size === null) return { lines: [], warnings: [say('grooveNarrow', { n: '', width: g.width, min: Math.min(...cfg.bladesMm) })], failed: true };
     const blade = ctx.station('parting', size, entry(size));
     if (blade === null) {
-      return { lines: [], warnings: ['The tool table is full. Free a station for the parting blade.'], failed: true };
+      return { lines: [], warnings: [say('fullParting')], failed: true };
     }
     if (blade !== current) out.push(toolWord(blade), `G97 S${cfg.rpm} M03`);
     current = blade;
@@ -113,7 +113,7 @@ export function dipLines(dips, design, ctx) {
     const size = Math.min(...cfg.bladesMm);   // the narrowest blade: the floor follows the outside more closely
     const blade = ctx.station('parting', size, entry(size));
     if (blade === null) {
-      return { lines: [], warnings: ['The tool table is full. Free a station for the parting blade.'], failed: true };
+      return { lines: [], warnings: [say('fullParting')], failed: true };
     }
     if (blade !== current) out.push(toolWord(blade), `G97 S${cfg.rpm} M03`);
     current = blade;

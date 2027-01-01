@@ -4,6 +4,7 @@
 // refuses more than 1.5 mm). Tool size = pattern + pitch / 10, the knurl sizes in config/tools.json.
 import { lengthOf, profilePoints, radiusAt } from './design-common.js';
 import { toolWord } from '../gcode/mill-program.js';
+import { problem, say } from './design-text.js';
 
 const EPS = 1e-6;
 const STEP = 0.05;
@@ -18,7 +19,7 @@ const onOutside = (f) => f.side !== 'in';   // inside grooves and threads are in
 /** The tool size of a knurl feature: pattern + pitch / 10 (1.16 = diamond 1.6 mm). */
 export const sizeOf = (f) => Math.round((f.pattern + f.pitch / 10) * 100) / 100;
 
-/** Problems with the knurls, as [{section, feature, message}]. limits.knurl: config.designProgram.knurl. */
+/** Problems with the knurls (design-text.js problem()). limits.knurl: config.designProgram.knurl. */
 export function check(design, limits) {
   const list = knurls(design);
   if (!list.length) return [];
@@ -26,29 +27,27 @@ export function check(design, limits) {
   const total = lengthOf(design.sections);
   const pts = profilePoints({ sections: design.sections });
   const out = [];
-  list.forEach(({ f, i }, k) => {
-    const add = (message) => out.push({ section: null, feature: i, message: `Knurl ${k + 1}: ${message}` });
-    if (!cfg.pitchesMm.includes(f.pitch)) return add(`pitch ${f.pitch} mm has no wheel. Use ${cfg.pitchesMm.join(', ')} mm.`);
-    if (!cfg.patterns.includes(f.pattern)) return add('the pattern must be diamond, straight or diagonal.');
-    if (!(f.len >= cfg.wheelMm - EPS)) return add(`it is ${f.len} mm long; a knurl needs at least ${cfg.wheelMm} mm, the wheel's width.`);
-    if (f.at < -EPS || f.at + f.len > total + EPS) return add('the knurl runs past the end of the part.');
+  list.forEach(({ f, i }) => {
+    const add = (code, vars, field, use) => out.push(problem(code, { n: i + 1, ...vars }, { feature: i, field, use }));
+    if (!cfg.pitchesMm.includes(f.pitch)) return add('knurlPitch', { pitch: f.pitch, sizes: cfg.pitchesMm.join(', ') }, 'pitch', cfg.pitchesMm[0]);
+    if (!cfg.patterns.includes(f.pattern)) return add('knurlPattern', {}, 'pattern', cfg.patterns[0]);
+    if (!(f.len >= cfg.wheelMm - EPS)) return add('knurlShort', { len: f.len, min: cfg.wheelMm }, 'len', cfg.wheelMm);
+    if (f.at < -EPS || f.at + f.len > total + EPS) return add('knurlPastEnd', {}, 'len', total - f.at >= cfg.wheelMm ? total - f.at : undefined);
     const R = radiusAt(pts, f.at + f.len / 2);
-    if (!(R !== null && 2 * R >= cfg.minDiaMm - EPS)) return add(`the diameter is ${R === null ? R : 2 * R} mm; a knurl needs at least ${cfg.minDiaMm} mm.`);
+    if (!(R !== null && 2 * R >= cfg.minDiaMm - EPS)) return add('knurlThin', { dia: R === null ? 0 : 2 * R, min: cfg.minDiaMm }, 'at');
     for (let s = f.at + STEP; s < f.at + f.len - EPS; s += STEP) {
       const r = radiusAt(pts, s);
-      if (r === null || Math.abs(r - R) > EPS / 2) {
-        return add(`it needs a plain cylinder from ${f.at} to ${f.at + f.len} mm; the diameter changes there.`);
-      }
+      if (r === null || Math.abs(r - R) > EPS / 2) return add('knurlNotPlain', { from: f.at, to: f.at + f.len }, 'len');
     }
     // A bigger diameter just beside the knurl is in the wheel's reach and the simulator refuses the press there
     for (let s = Math.max(0, f.at - cfg.clearMm); s <= Math.min(total, f.at + f.len + cfg.clearMm); s += STEP) {
       const r = radiusAt(pts, s);
-      if (r !== null && r > R + EPS / 2) return add(`a bigger diameter is within ${cfg.clearMm} mm of it; the wheel needs clear room beside it.`);
+      if (r !== null && r > R + EPS / 2) return add('knurlNoRoom', { min: cfg.clearMm }, 'at');
     }
     (design.features ?? []).forEach((g, j) => {
       if (j === i || !onOutside(g)) return;
       const [a, b] = spanOf(g);
-      if (Math.min(b, f.at + f.len) - Math.max(a, f.at) > EPS) add(`it overlaps ${g.type === 'knurl' ? 'another knurl' : g.type} ${j + 1}.`);
+      if (Math.min(b, f.at + f.len) - Math.max(a, f.at) > EPS) add('knurlOverlap', { other: say(`type.${g.type}`), m: j + 1 }, 'at');
     });
   });
   return out;
@@ -66,7 +65,7 @@ export function lines(design, ctx) {
     const size = sizeOf(f);
     const station = ctx.station(wheel.tool, size, { tool: wheel.tool, size, offsetX: 0, offsetZ: 0, noseRadius: 0, tip: 0 });
     if (station === null) {
-      return { lines: [], warnings: ['The tool table is full. Free a station for the knurling wheel.'], failed: true };
+      return { lines: [], warnings: [say('fullKnurl')], failed: true };
     }
     const R = radiusAt(pts, f.at + f.len / 2);
     out.push(

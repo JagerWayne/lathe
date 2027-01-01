@@ -1,6 +1,7 @@
 // Part designer knurling: the wheel's sizes, what is refused, and the G-code the app's interpreter accepts.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import './texts.mjs';
 import { readFileSync } from 'node:fs';
 import { compile } from '../js/gcode/interpreter.js';
 import { designProgram, blankFor, checkDesign } from '../js/modules/design-program.js';
@@ -38,14 +39,14 @@ test('a knurl on a plain cylinder is accepted', () => {
 
 test('what the wheel cannot knurl is refused', () => {
   const msg = (d) => check(d, limits).map((p) => p.message).join(' | ');
-  assert.match(msg(design([sec(30, 24, 24)], [knurl(0, 20, 2.5)])), /pitch 2\.5 mm has no wheel/);
-  assert.match(msg(design([sec(30, 24, 24)], [knurl(0, 20, 1.6, 2)])), /pattern must be/);
-  assert.match(msg(design([sec(30, 24, 24)], [knurl(0, 1.5)])), /at least 2 mm/);
+  assert.match(msg(design([sec(30, 24, 24)], [knurl(0, 20, 2.5)])), /no wheel for a 2\.5 mm pitch/);
+  assert.match(msg(design([sec(30, 24, 24)], [knurl(0, 20, 1.6, 2)])), /unknown pattern/);
+  assert.match(msg(design([sec(30, 24, 24)], [knurl(0, 1.5)])), /shorter than the wheel/);
   assert.match(msg(design([sec(30, 24, 24)], [knurl(20, 20)])), /past the end/);
-  assert.match(msg(design([sec(30, 20, 24)], [knurl(0, 20)])), /plain cylinder/);
-  assert.match(msg(design([sec(30, 3, 3)], [knurl(0, 20)])), /needs at least 6 mm/);
+  assert.match(msg(design([sec(30, 20, 24)], [knurl(0, 20)])), /one plain diameter/);
+  assert.match(msg(design([sec(30, 3, 3)], [knurl(0, 20)])), /needs 6 mm or more/);
   assert.match(msg(design([sec(30, 24, 24)], [knurl(0, 20), groove(10, 3, 20)])), /overlaps groove 2/);
-  assert.match(msg(design([sec(30, 24, 24)], [knurl(0, 20), knurl(15, 10)])), /overlaps another knurl/);
+  assert.match(msg(design([sec(30, 24, 24)], [knurl(0, 20), knurl(15, 10)])), /overlaps knurling 2/);
   // Touching end to end is fine
   assert.deepEqual(check(design([sec(30, 24, 24)], [knurl(0, 10), knurl(10, 10)]), limits), []);
 });
@@ -88,13 +89,13 @@ test('the Add menu makes a knurl on the selected section, and refuses one that d
   const tooLong = build('knurl', { pattern: 'diamond', pitch: '1.6', offset: 10, len: 30 }, d, { kind: 'section', index: 0 }, 'on', limits);
   assert.match(tooLong.error, /must fit inside it/);
   const short = build('knurl', { pattern: 'diamond', pitch: '1.6', offset: 0, len: 1.5 }, d, { kind: 'section', index: 0 }, 'on', limits);
-  assert.match(short.error, /at least 2 mm/);
+  assert.match(short.error, /shorter than the wheel/);
 });
 
 test('a bigger diameter within clearMm of the knurl is refused: the wheel needs clear room beside it', () => {
   const msg = (d) => check(d, limits).map((p) => p.message).join(' | ');
   const neck = [sec(10, 24), sec(20, 16), sec(10, 24)];
-  assert.match(msg(design(neck, [knurl(10, 10)])), /bigger diameter is within 1 mm/);
+  assert.match(msg(design(neck, [knurl(10, 10)])), /too close to a wider section\. Leave 1 mm/);
   assert.deepEqual(check(design(neck, [knurl(11.2, 8)]), limits), []);
 });
 

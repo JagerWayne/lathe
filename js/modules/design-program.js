@@ -6,14 +6,14 @@
 // Bores, grooves, threads and milling are in their own modules, each exporting check(design, limits),
 // lines(design, ctx) and overrunMm(design).
 import { pickStation, toolWord } from '../gcode/mill-program.js';
-import { insertOf } from './insert.js';
+import { insertOf, flankProblems } from './insert.js';
 import { SHAPES, lengthOf as total, geometry, profilePoints, radiusAt, envelopeOf, expandSmooth } from './design-common.js';
 import * as boreOp from './design-bore.js';
 import * as grooveOp from './design-groove.js';
 import * as knurlOp from './design-knurl.js';
 import * as threadOp from './design-thread.js';
 import * as millOp from './design-mill.js';
-import { flankMessage } from './insert.js';
+import { problem, say } from './design-text.js';
 import { compile } from '../gcode/interpreter.js';
 
 export { profilePoints };
@@ -32,30 +32,32 @@ const blankDia = (design) => maxDia(design.sections) + BLANK.allowMm;
 const overrun = (design, limits) => Math.max(0, ...OPS.map((op) => op.overrunMm?.(design, limits) ?? 0));
 const blankLen = (design, facingMm, limits) => facingMm + total(design.sections) + overrun(design, limits) + BLANK.bladeMm + BLANK.clearanceMm + BLANK.gripMm;
 
-/** Problems with a design, as [{section, message}]; section is the index or null for the whole part. Empty = OK. */
+/** Problems with a design (design-text.js problem()); section, feature and bore are null for the whole part. Empty = OK. */
 export function checkDesign(design, limits) {
   const sections = design?.sections ?? [];
-  if (!sections.length) return [{ section: null, message: 'Draw at least one section.' }];
+  if (!sections.length) return [problem('noSections')];
   const out = [];
   const sectionMax = limits.maxDiaMm - BLANK.allowMm;   // the bar is a little over the largest section
   sections.forEach((s, i) => {
     const n = i + 1;
-    const add = (message) => out.push({ section: i, message: `Section ${n}: ${message}` });
-    if (!(s.len > 0)) add('length must be above zero.');
-    if (!(s.r1 >= 0 && s.r2 >= 0)) add('diameter cannot be negative.');
-    else if (2 * s.r1 > sectionMax || 2 * s.r2 > sectionMax) add(`diameter is more than ${sectionMax} mm.`);
-    else if (!(Math.max(s.r1, s.r2) > 0)) add('give it a diameter.');
-    if (!SHAPES.includes(s.shape) && s.shape !== 'spline') add('shape must be line, convex or concave.');
-    if (s.shape === 'spline' && s.midR.some((m) => !(m >= 0))) add('middle diameter cannot be negative.');
-    else if (s.shape === 'spline' && s.midR.some((m) => 2 * m > sectionMax + EPS)) add(`middle diameter is more than ${sectionMax} mm.`);
+    const add = (code, field, use) => out.push(problem(code, { n, max: sectionMax }, { section: i, field, use }));
+    const wider = (r) => 2 * r > sectionMax;
+    if (!(s.len > 0)) add('sectionLength', 'len');
+    if (!(s.r1 >= 0 && s.r2 >= 0)) add('sectionNegative', s.r1 >= 0 ? 'r2' : 'r1', 0);
+    else if (wider(s.r1) || wider(s.r2)) add('sectionTooWide', wider(s.r1) ? 'r1' : 'r2', sectionMax / 2);
+    else if (!(Math.max(s.r1, s.r2) > 0)) add('sectionNoDiameter', 'r1');
+    if (!SHAPES.includes(s.shape) && s.shape !== 'spline') add('sectionShape');
+    if (s.shape !== 'spline') return;
+    const low = s.midR.findIndex((m) => !(m >= 0));
+    const high = s.midR.findIndex((m) => 2 * m > sectionMax + EPS);
+    if (low >= 0) add('middleNegative', `mid${low}`, 0);
+    else if (high >= 0) add('middleTooWide', `mid${high}`, sectionMax / 2);
   });
-  const whole = (message) => out.push({ section: null, message });
+  const whole = (code, vars) => out.push(problem(code, vars));
   const len = total(sections);
-  if (len > limits.maxLenMm) whole(`the part is ${len.toFixed(1)} mm long; the lathe takes ${limits.maxLenMm} mm.`);
-  if (blankDia({ sections }) > limits.maxDiaMm) {
-    whole(`the bar would be ${blankDia({ sections }).toFixed(1)} mm across; the largest bar is ${limits.maxDiaMm} mm.`);
-  }
-  if (blankLen(design, BLANK.facingMm, limits) > BLANK.maxLenMm) whole(`the bar would be longer than ${BLANK.maxLenMm} mm.`);
+  if (len > limits.maxLenMm) whole('partTooLong', { len: len.toFixed(1), max: limits.maxLenMm });
+  if (blankDia({ sections }) > limits.maxDiaMm) whole('barTooWide', { dia: blankDia({ sections }).toFixed(1), max: limits.maxDiaMm });
+  if (blankLen(design, BLANK.facingMm, limits) > BLANK.maxLenMm) whole('barTooLong', { max: BLANK.maxLenMm });
   const groove = limits.groove;
   if (!out.length && groove) {
     // Dips under the running maximum: the parting blade must fit them and reach their floor
@@ -63,9 +65,11 @@ export function checkDesign(design, limits) {
     for (const d of envelopeOf(sections).dips) {
       const width = d.b - d.a;
       const depth = d.topR - d.lowR;
-      const add = (message) => out.push({ section: d.section, message: `Section ${d.section + 1}: ${message}` });
-      if (width < narrow - EPS) add(`the diameter drops over ${width.toFixed(1)} mm, narrower than the ${narrow} mm parting blade.`);
-      else if (depth > groove.reachMm + EPS) add(`the diameter drops ${depth.toFixed(1)} mm, deeper than the parting blade reaches (${groove.reachMm} mm).`);
+      const s = sections[d.section];
+      const where = { section: d.section, field: s.r1 < s.r2 ? 'r1' : 'r2' };
+      const vars = { n: d.section + 1, width: width.toFixed(1), min: narrow, depth: depth.toFixed(1), reach: groove.reachMm, dia: +(2 * (d.topR - groove.reachMm)).toFixed(2) };
+      if (width < narrow - EPS) out.push(problem('dipNarrow', vars, where));
+      else if (depth > groove.reachMm + EPS) out.push(problem('dipDeep', vars, { ...where, use: d.topR - groove.reachMm }));
     }
   }
   if (!out.length) for (const op of OPS) out.push(...op.check(design, limits));
@@ -80,18 +84,25 @@ export function finishEntry(tools) {
 
 /**
  * Back-flank warning for the outside profile (insert.js), or null. Warns only: the program is still written.
+ * section: the straight section whose slope it is (the card's length field cures it), else null.
  * shortcut: a curved section is judged by its chords, and a shoulder between sections is a flat wall.
  */
-export function flankWarning(design, tools) {
+export function flankProblem(design, tools) {
   const secs = geometry(expandSmooth(design.sections ?? []));
   const walls = [];
   secs.forEach((s, i) => {
     // insert.js is shared with the G-code side and takes diameters
-    walls.push({ z0: s.s0, d0: 2 * s.r1, z1: s.s1, d1: 2 * s.r2 });
+    walls.push({ z0: s.s0, d0: 2 * s.r1, z1: s.s1, d1: 2 * s.r2, card: s.shape === 'line' && design.sections[s.card].shape === 'line' ? s.card : null });
     if (secs[i + 1] && secs[i + 1].r1 !== s.r2) walls.push({ z0: s.s1, d0: 2 * s.r2, z1: s.s1, d1: 2 * secs[i + 1].r1 });
   });
-  return flankMessage(walls, insertOf(finishEntry(tools) ?? {}), 'Back flank: ');
+  const bad = flankProblems(walls, insertOf(finishEntry(tools) ?? {}))[0];
+  if (!bad) return null;
+  const vars = { at: (Math.round((bad.wall.z0 + bad.wall.z1) * 5) / 10 + 0).toFixed(1), limit: Math.floor(bad.limit ?? 0) };   // + 0: no -0.0
+  if (bad.face) return problem('flankShoulder', vars);
+  const section = bad.wall.card ?? null;
+  return { ...problem('flankSlope', vars, { section, ...(section !== null && { field: 'len' }) }), limit: bad.limit };
 }
+export const flankWarning = (design, tools) => flankProblem(design, tools)?.message ?? null;
 
 /** The bar the program needs, in mm. `limits` is part of the agreed interface and not needed here. */
 /** A size rounded up to the first standard bar at least that big (the size itself if none is); `sizes` null = no rounding. */
@@ -181,7 +192,7 @@ function buildProgram(design, { tools, cfg: base, faceZ, live, materialClass, ro
   }) : null;
   // A station that is not there would run some other cutter: write no program instead
   if ([rough, finish, face].includes(null)) {
-    return { text: '', toolsToAdd, warnings: ['The tool table is full. Free a station for the turning and facing tools.'] };
+    return { text: '', toolsToAdd, warnings: [say('fullTurning')] };
   }
 
   const std = roundBar ? cfg.standardBar : null;
@@ -273,9 +284,9 @@ function buildProgram(design, { tools, cfg: base, faceZ, live, materialClass, ro
     ...after
   );
   if (design.partOff && dia > cfg.partOffMaxDiaMm) {
-    warnings.push(`Part-off skipped: the bar is ${n3(dia)} mm across and the parting blade reaches ${cfg.partOffMaxDiaMm} mm. Cut it off by hand.`);
+    warnings.push(say('partOffTooWide', { dia: n3(dia), max: cfg.partOffMaxDiaMm }));
   } else if (design.partOff && part === null) {
-    warnings.push('Part-off skipped: the tool table is full. Free a station for the parting blade.');
+    warnings.push(say('partOffFull'));
   } else if (design.partOff) {
     // The kerf is the blade's width just past the back face, clear of the chuck grip
     cut.push(

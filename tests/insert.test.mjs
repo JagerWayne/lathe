@@ -1,6 +1,8 @@
 // Turning inserts (ISO 1832 code, holder angles) and the back-flank warnings.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import './texts.mjs';
+import './texts.mjs';
 import { readFileSync } from 'node:fs';
 import { insertOf, reachDeg, wallDeg, flankProblems, narrowerInsert, flankMessage, stepFlank, SHAPES } from '../js/modules/insert.js';
 import { flankWarning, finishEntry, designProgram } from '../js/modules/design-program.js';
@@ -96,8 +98,8 @@ test('the designer: the outside profile warns, a stepped shaft does not', () => 
   const shaft = fromStored({ sections: [{ len: 10, d1: 16, d2: 16, shape: 'line' }, { len: 15, d1: 24, d2: 24, shape: 'line' }] });
   assert.equal(flankWarning(shaft, tools), null);
   const steep = fromStored({ sections: [{ len: 5, d1: 10, d2: 27.32, shape: 'line' }] });   // 60 deg wall
-  assert.match(flankWarning(steep, tools), /^Back flank: /);
-  assert.match(flankWarning(steep, tools), /Try a D insert/);
+  assert.match(flankWarning(steep, tools), /too steep for the cutting tool/);
+  assert.match(flankWarning(steep, tools), /Make the slope 55° or less\./);
   const v = { 1: { tool: 'turnRH', noseRadius: 0.8, shape: 'V' } };
   assert.equal(flankWarning(steep, v), null);
   assert.equal(finishEntry({ 3: { tool: 'turnRH', noseRadius: 0.4 }, 4: { tool: 'turnLH', noseRadius: 1.6 } }).noseRadius, 0.4);
@@ -109,7 +111,7 @@ test('the designer program still writes, with the flank warning listed', () => {
   const p = designProgram(steep, { tools: config.tools, cfg, faceZ: config.facingAllowanceMm });
   assert.ok(p.text.length > 0);
   assert.equal(p.warnings.length, 1);
-  assert.match(p.warnings[0], /^Back flank: /);
+  assert.match(p.warnings[0], /^The slope at /);
 });
 
 test('G-code: compile reports the warning with its line, and the program still runs', () => {
