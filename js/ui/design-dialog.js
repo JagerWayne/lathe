@@ -18,6 +18,7 @@ import { remove, duplicate, resize, setFeature, addSections, move, addHole, toNe
 import { createView } from '../modules/design-view.js';
 import { fitView, geoFor, zoomAt, panBy, pinchView, snapPoint, lockAxis } from '../modules/side-view.js';
 import { ask } from './ask.js';
+import { cleanName, draftPart, needsOverwrite } from '../modules/part-names.js';
 
 const t = CONFIG.ui.designer;
 const $ = (id) => document.getElementById(id);
@@ -43,6 +44,7 @@ const SIZE_LISTS = {                              // the typed size of a feature
 const LIST = { section: 'sections', bore: 'bore', feature: 'features' };
 const DRAFT = 'lathe-design-draft';               // kept while the page is open and after a reload
 const SAVED = 'lathe-designs';                    // named designs on this phone
+const DRAFT_PART = 'lathe-design-part';          // the part on screen: its name, and the saved design it came from
 const MINE = 'lathe-my-shapes';                   // shapes the user saved from the designer on this phone
 const PLACE_TEXT = { before: t.placeBefore, after: t.placeAfter, replace: t.placeReplace, start: t.placeFree, end: t.placeChuck };
 // Picture menu icons: small SVG shapes, stroke only. An item's icon, else its id, picks one; the rest get the default.
@@ -91,7 +93,8 @@ const DEFAULT = {                                  // a two-step shaft: 10 mm, t
   features: []
 };
 let design = readDesign(read(DRAFT)) ?? clone(DEFAULT);
-const history = createHistory(design);
+let history = createHistory(design);              // undo steps of the part on screen: a new part starts again
+const same = (a, b) => JSON.stringify(readDesign(a)) === JSON.stringify(readDesign(b));   // compared as saved: key order and extra keys ignored
 
 let selection = null;                             // null | { kind, index }
 let problems = [];                                // checkDesign result for the design shown
@@ -108,13 +111,19 @@ let sideFit = null;                               // the fit transform: zoom is 
 let geo = null;                                   // the side view's frame last drawn
 let pointers = new Map();                         // side view: pointer id -> { x, y } in the svg, while down
 let gesture = { kind: 'idle' };                   // side view: idle | pan | drag | pinch | spent (ended; wait for fingers up)
-let name = '';                                    // the name typed for a saved design
+const part0 = draftPart(read(DRAFT_PART));
+let name = part0.name;                            // the part's name, kept with the draft
+let savedAs = part0.savedAs;                      // the saved design it was opened from or saved as
+let untouched = same(design, DEFAULT);            // nothing the user has made: replacing it asks nothing
 
 const shown = () => (add ? (add.preview ?? design) : design);   // the design the views and chips show
 const shownSel = () => (add ? add.selection : selection);
 
 const keepDraft = () => {
-  try { localStorage.setItem(DRAFT, JSON.stringify(design)); } catch { /* storage blocked: the draft is lost at reload */ }
+  try {
+    localStorage.setItem(DRAFT, JSON.stringify(design));
+    localStorage.setItem(DRAFT_PART, JSON.stringify({ name, savedAs }));
+  } catch { /* storage blocked: the draft is lost at reload */ }
 };
 
 function savedList() {
@@ -130,7 +139,7 @@ function storeSaved(list) {
   try { localStorage.setItem(SAVED, JSON.stringify(list)); return true; } catch { return false; }
 }
 /** True when the design on screen is the same as a saved one. */
-const isKept = () => savedList().some((e) => JSON.stringify(e.design) === JSON.stringify(design));
+const isKept = () => savedList().some((e) => same(e.design, design));
 
 /** Shapes the user saved from the designer: [{ name, entry }]; entry is what shapes.ownShape returned. */
 function myShapes() {
@@ -181,6 +190,7 @@ function apply(result) {
 /** Keeps the design as a step in the undo history (only when it changed) and redraws. */
 function commit() {
   note = { text: '', err: false, fix: null };
+  untouched = false;
   if (JSON.stringify(design) !== JSON.stringify(history.current())) history.push(clone(design));
   renderAll();
 }
@@ -608,6 +618,7 @@ function renderStack() {
     const newPick = !stack.key.startsWith(`[${JSON.stringify(selection)},`);
     editSyncs = [];
     const list = div('dz-stack');
+    list.append(partBar());
     const cards = (kind) => design[LIST[kind]].map((_, index) => card({ kind, index }, index + 1));
     const blankNow = !design.sections.length;
     const top = div('dz-top');
@@ -919,21 +930,125 @@ function openSaveShape() {
 
 function openStart() {
   const body = div('dz-list');
-  body.append(btn(t.newBlank, newBlank), ...STARTERS.map((s) => btn(s.label, () => replaceDesign(s.design, t.startAskText))));
+  body.append(btn(t.newBlank, newBlank), ...STARTERS.map((s) => btn(s.label, () => openDesigner({ next: s.design }))));
   showSheet(t.startTitle, body);
 }
 
 /** A blank canvas: nothing on it until the first part is added. Undo brings the old part back. */
-function newBlank() { replaceDesign(blank().design, t.startAskText); }
+function newBlank() { openDesigner({ next: blank().design }); }
 
-/** Puts another design on screen, after asking when the one on screen is not saved. */
-async function replaceDesign(next, askText) {
-  if (design.sections.length && !isKept() && (await ask(t.stlAskTitle, askText, [
-    { label: t.keep, value: false, primary: true },
+/**
+ * Puts a design on screen as the part `partName`, after asking when the design on screen has changes that are not
+ * saved. next: the design (null: only show the screen). from: the saved name it came from. fresh: nothing to lose.
+ * Undo starts again with the new part, so it cannot bring back the last part under this name.
+ */
+export async function openDesigner({ next = null, partName = '', from = null, askText = t.startAskText, fresh = false } = {}) {
+  if (next) {
+    const clean = readDesign(next);
+    if (!clean) return false;
+    if (!untouched && design.sections.length && !isKept() && (await ask(t.stlAskTitle, askText, [
+      { label: t.keep, value: false, primary: true },
+      { label: t.replace, value: true }
+    ])) !== true) return false;
+    design = clean;
+    history = createHistory(design);
+    name = partName.slice(0, 40);
+    savedAs = from;
+    untouched = fresh;
+    selection = null;
+    add = null;
+    panelMode = null;
+    editSyncs = [];
+    note = { text: '', err: false, fix: null };
+  }
+  if (!dialog.open) {
+    dialog.showModal();
+    view ??= createView($('design-3d'), {
+      onSelect: (sel) => { if (!add) select(sel); },
+      // A size tapped in the view: its box (len, d1 or d2 of the selected section)
+      onDim: (key) => { if (!add && selection) focusField(key); },
+      // A drag reports the section's length and the diameter of the end dragged; done=true at release
+      onDrag: (index, end, v, done) => {
+        if (add) return;
+        setPatch({ kind: 'section', index }, { len: v.len, [end === 'start' ? 'd1' : 'd2']: v.d }, false);
+        if (done && JSON.stringify(design) !== JSON.stringify(history.current())) commit();   // one undo step; the last valid value stays
+      },
+      // A tap near an end ring opens the edge items (chamfer, fillet) for that end
+      onEdge: (index, end) => { if (!add) { select({ kind: 'section', index }); openMenu(end); } }
+    });
+    add = null;
+    setViewMode(viewMode);
+  }
+  renderAll();
+  return true;
+}
+
+/** A new part: a blank canvas in this material, under this name. */
+export const newPart = (partName, material) => openDesigner({ next: { ...blank().design, material }, partName, fresh: true });
+/** The saved designs (My parts): [{ name, design }]. */
+export const savedParts = () => savedList();
+/** Takes a design out of My parts. The part on screen keeps its name, unless it was saved as this one. */
+export function removePart(n) {
+  if (!storeSaved(savedList().filter((e) => e.name !== n))) return false;
+  if (savedAs === n) { savedAs = null; keepDraft(); }
+  return true;
+}
+/** The name of the part on screen ('' when it has none). */
+export const currentPartName = () => name.trim();
+
+/** Saves the part on screen as `typed`. Another saved part with that name is replaced only after asking. */
+async function savePart(typed) {
+  const n = cleanName(typed);
+  if (!n) return flash(t.nameFirst, true);
+  const list = savedList();
+  if (needsOverwrite(list, n, savedAs) && (await ask(t.overwriteTitle, t.overwriteText.replace('{name}', n), [
+    { label: t.keepIt, value: false, primary: true },
     { label: t.replace, value: true }
   ])) !== true) return;
-  name = '';
-  apply({ design: clone(next), selection: null });
+  if (!storeSaved([...list.filter((e) => e.name !== n), { name: n, design: clone(design) }])) return flash(t.saveFailed, true);
+  name = n;
+  savedAs = n;
+  keepDraft();
+  flash(t.saved.replace('{name}', n));
+  partState();
+}
+
+/** The Save line: whether the part on screen is saved under its name as it is now. */
+function partState() {
+  const el = document.querySelector('.dz-part-state');
+  if (!el) return;
+  const n = name.trim();
+  const saved = !!n && savedList().some((e) => e.name === n && same(e.design, design));
+  el.textContent = saved ? t.partSaved : t.partUnsaved;
+  el.classList.toggle('dz-unsaved', !saved);
+}
+
+/** The part's name, material and Save, at the top of the stack. Saving sends the part to My parts. */
+function partBar() {
+  const bar = div('dz-part');
+  const input = Object.assign(document.createElement('input'), {
+    type: 'text', maxLength: 40, autocomplete: 'off', autocapitalize: 'off', spellcheck: false,
+    placeholder: t.namePlaceholder, value: name
+  });
+  input.setAttribute('aria-label', t.name);
+  input.addEventListener('input', () => { name = input.value.slice(0, 40); keepDraft(); partState(); });
+  const mat = document.createElement('select');
+  mat.className = 'dz-select';
+  mat.setAttribute('aria-label', t.material);
+  mat.append(...CONFIG.materials.materials.map((m) => new Option(m.label, m.id)));
+  mat.addEventListener('change', () => { design = { ...design, material: mat.value }; commit(); });
+  const state = Object.assign(document.createElement('span'), { className: 'dz-part-state' });
+  const top = div('dz-part-row');
+  top.append(input, btn(t.partSave, () => savePart(name), 'btn primary'));
+  const foot = div('dz-part-row');
+  foot.append(mat, state);
+  bar.append(top, foot);
+  editSyncs.push(() => {   // the name box is not rewritten while it has the keyboard
+    if (input.value !== name && document.activeElement !== input) input.value = name;
+    mat.value = design.material;
+    partState();
+  });
+  return bar;
 }
 
 function openMaterial() {
@@ -952,7 +1067,6 @@ function openSaved() {
     placeholder: t.namePlaceholder, value: name
   });
   input.setAttribute('aria-label', t.name);
-  input.addEventListener('input', () => { name = input.value; });
   const list = div('dz-chips');
   const empty = para(t.empty, 'design-hint');
   const drawList = () => {
@@ -960,16 +1074,7 @@ function openSaved() {
     empty.hidden = saved.length > 0;
     list.replaceChildren(...saved.map((e) => btn(e.name, () => openNamed(e.name), 'dz-chip')));
   };
-  const save = () => {
-    const n = input.value.trim().slice(0, 40);
-    if (!n) return flash(t.nameFirst, true);
-    const kept = savedList().filter((e) => e.name !== n);
-    kept.push({ name: n, design: clone(design) });
-    if (!storeSaved(kept)) return flash(t.saveFailed, true);
-    name = n;
-    flash(t.saved.replace('{name}', n));
-    drawList();
-  };
+  const save = async () => { await savePart(input.value); drawList(); };
   const del = async () => {
     const n = input.value.trim();
     if (!n) return flash(t.nameFirst, true);
@@ -979,21 +1084,14 @@ function openSaved() {
       { label: t.delete, value: true }
     ]);
     if (answer !== true) return;
-    if (!storeSaved(savedList().filter((e) => e.name !== n))) return flash(t.saveFailed, true);
+    if (!removePart(n)) return flash(t.saveFailed, true);
     input.value = '';
-    name = '';
     flash(t.deleted.replace('{name}', n));
     drawList();
   };
-  const openNamed = async (n) => {
+  const openNamed = (n) => {
     const entry = savedList().find((e) => e.name === n);
-    if (!entry) return;
-    if (!isKept() && (await ask(t.askTitle, t.askText.replace('{name}', n), [
-      { label: t.keep, value: false, primary: true },
-      { label: t.open, value: true }
-    ])) !== true) return;
-    name = n;
-    apply({ design: clone(entry.design), selection: null });
+    if (entry) openDesigner({ next: entry.design, partName: n, from: n, askText: t.askText.replace('{name}', n) });
   };
   const row = div('dz-row2');
   row.append(btn(t.save, save, 'btn primary'), btn(t.delete, del));
@@ -1036,6 +1134,7 @@ function renderAll() {
   renderMessages();
   renderHeader();
   renderPanel();
+  partState();
   renderView();
 }
 
@@ -1059,6 +1158,8 @@ stlInput.addEventListener('change', async () => {
   const next = readDesign(made?.design);
   if (!next) return flash(t.stlFailed, true);
   name = '';
+  savedAs = null;
+  untouched = false;
   apply({ design: next, selection: null });
   flash([t.stlDone, ...(made.warnings ?? [])].join(' '));
 });
@@ -1090,33 +1191,13 @@ $('design-redo').textContent = t.redo;
 $('design-write').textContent = t.write;
 $('design-view-3d').textContent = t.view3d;
 $('design-view-side').textContent = t.viewSide;
-$('btn-design').textContent = t.button;
 
 $('design-undo').addEventListener('click', () => { if (history.canUndo() && !add) { history.undo(); restoreFromHistory(); } });
 $('design-redo').addEventListener('click', () => { if (history.canRedo() && !add) { history.redo(); restoreFromHistory(); } });
 $('design-view-3d').addEventListener('click', () => setViewMode('3d'));
 $('design-view-side').addEventListener('click', () => setViewMode('side'));
 
-$('btn-design').addEventListener('click', () => {
-  if (dialog.open) return;
-  dialog.showModal();
-  view ??= createView($('design-3d'), {
-    onSelect: (sel) => { if (!add) select(sel); },
-    // A size tapped in the view: its box (len, d1 or d2 of the selected section)
-    onDim: (key) => { if (!add && selection) focusField(key); },
-    // A drag reports the section's length and the diameter of the end dragged; done=true at release
-    onDrag: (index, end, v, done) => {
-      if (add) return;
-      setPatch({ kind: 'section', index }, { len: v.len, [end === 'start' ? 'd1' : 'd2']: v.d }, false);
-      if (done && JSON.stringify(design) !== JSON.stringify(history.current())) commit();   // one undo step; the last valid value stays
-    },
-    // A tap near an end ring opens the edge items (chamfer, fillet) for that end
-    onEdge: (index, end) => { if (!add) { select({ kind: 'section', index }); openMenu(end); } }
-  });
-  add = null;
-  setViewMode(viewMode);
-  renderAll();
-});
+$('btn-design').addEventListener('click', () => openDesigner());
 $('design-close').addEventListener('click', () => dialog.close());
 dialog.addEventListener('close', () => {
   view?.dispose();

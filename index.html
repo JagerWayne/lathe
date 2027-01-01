@@ -50,8 +50,8 @@
       'js/input/keyboard.js', 'js/input/measure.js', 'js/kit.js', 'js/machine/carriage.js',
       'js/machine/batch.js', 'js/machine/chisel.js', 'js/machine/extras.js', 'js/machine/frame.js', 'js/machine/lamp.js',
       'js/machine/parts.js', 'js/machine/spindle.js', 'js/machine/tailstock.js', 'js/main.js',
-      'js/modules/audio.js', 'js/modules/blueprints.js', 'js/modules/cutters.js', 'js/modules/design-bore.js', 'js/modules/design-common.js', 'js/modules/design-estimate.js', 'js/modules/design-from-stl.js', 'js/modules/design-shapes.js', 'js/modules/design-standards.js', 'js/modules/side-view.js', 'js/modules/design-edit.js', 'js/modules/design-view.js', 'js/modules/design-groove.js', 'js/modules/design-knurl.js', 'js/modules/design-mill.js', 'js/modules/design-thread.js', 'js/modules/design-program.js', 'js/modules/export.js', 'js/modules/threemf.js',
-      'js/modules/hardware.js', 'js/modules/insert.js', 'js/modules/lesson.js', 'js/modules/materials.js', 'js/modules/mill-steps.js', 'js/modules/outline.js', 'js/modules/prefs.js', 'js/modules/stl-import.js', 'js/project/blueprint.js',
+      'js/modules/audio.js', 'js/modules/blueprints.js', 'js/modules/cutters.js', 'js/modules/design-bore.js', 'js/modules/design-common.js', 'js/modules/design-estimate.js', 'js/modules/design-from-stl.js', 'js/modules/design-shapes.js', 'js/modules/design-standards.js', 'js/modules/side-view.js', 'js/modules/design-edit.js', 'js/modules/design-view.js', 'js/modules/design-groove.js', 'js/modules/design-knurl.js', 'js/modules/design-mill.js', 'js/modules/design-thread.js', 'js/modules/design-program.js', 'js/modules/design-samples.js', 'js/modules/export.js', 'js/modules/threemf.js',
+      'js/modules/hardware.js', 'js/modules/insert.js', 'js/modules/lesson.js', 'js/modules/materials.js', 'js/modules/mill-steps.js', 'js/modules/outline.js', 'js/modules/part-names.js', 'js/modules/prefs.js', 'js/modules/stl-import.js', 'js/project/blueprint.js',
       'js/project/files.js', 'js/project/keep.js', 'js/project/part-save.js', 'js/project/parts.js', 'js/project/program-files.js', 'js/scene/fit.js',
       'js/scene/preview.js', 'js/scene/quality.js', 'js/scene/renderer.js', 'js/scene/surfaces.js', 'js/scene/toolpath.js',
       'js/sim/chips.js', 'js/sim/chuck-path.js', 'js/sim/collision.js', 'js/sim/cutting.js', 'js/sim/executor.js',
@@ -60,7 +60,7 @@
       'js/sim/tools.js', 'js/sim/update.js', 'js/sound.js', 'js/state.js', 'js/ui/cut-part.js',
       'js/ui/ask.js', 'js/ui/design-dialog.js', 'js/ui/dro.js', 'js/ui/drawing.js', 'js/ui/gcode-editor.js', 'js/ui/gcode-settings.js',
       'js/ui/gcode-tab.js', 'js/ui/gcode-run.js', 'js/ui/gcode-view.js', 'js/ui/gcode-widgets.js', 'js/ui/gcode-words.js',
-      'js/ui/help.js', 'js/ui/hud.js', 'js/ui/immersive.js', 'js/ui/milling.js', 'js/ui/offline.js', 'js/ui/panels.js', 'js/ui/parts-list.js', 'js/ui/photo.js', 'js/ui/pip-zoom.js', 'js/ui/pip.js', 'js/ui/project.js', 'js/ui/sheet.js', 'js/ui/stl-import-dialog.js',
+      'js/ui/help.js', 'js/ui/hud.js', 'js/ui/immersive.js', 'js/ui/milling.js', 'js/ui/offline.js', 'js/ui/panels.js', 'js/ui/part-cards.js', 'js/ui/parts-list.js', 'js/ui/photo.js', 'js/ui/pip-zoom.js', 'js/ui/pip.js', 'js/ui/project.js', 'js/ui/sheet.js', 'js/ui/stl-import-dialog.js',
       'js/ui/problems.js', 'js/ui/samples.js', 'js/ui/settings.js', 'js/ui/sidebar.js', 'js/ui/splash.js', 'js/ui/toast.js', 'js/ui/tool-picker.js', 'js/ui/whats-new.js',
       'js/ui/tool-preview.js',
       'js/ui/widget-dialog.js', 'js/ui/widgets.js', 'js/workpiece/mesh.js',
@@ -353,6 +353,22 @@
       <button class="btn primary" type="button" id="drawing-save"></button>
       <button class="btn" type="button" id="drawing-close" autofocus></button>
     </div>
+  </dialog>
+
+  <dialog id="new-part-dialog" class="name-dialog" aria-labelledby="new-part-title">
+    <h2 id="new-part-title"></h2>
+    <p id="new-part-hint" class="hint"></p>
+    <form id="new-part-form" class="dz-saved">
+      <label id="new-part-name-label" for="new-part-name"></label>
+      <input type="text" id="new-part-name" maxlength="40" autocomplete="off" autocapitalize="off" spellcheck="false" />
+      <label id="new-part-material-label" for="new-part-material"></label>
+      <select id="new-part-material"></select>
+      <p id="new-part-error" class="design-hint" role="alert" hidden></p>
+      <div class="row">
+        <button class="btn" type="button" id="new-part-cancel"></button>
+        <button class="btn primary" type="submit" id="new-part-create"></button>
+      </div>
+    </form>
   </dialog>
 
   <dialog id="design-dialog" class="design-dialog" aria-labelledby="design-title">
@@ -850,6 +866,23 @@
 
       <div class="tab-panel" id="tab-project">
         <div class="card">
+          <div class="card-title"><span id="part-card-title"></span></div>
+          <div class="row">
+            <button class="btn primary" id="btn-part-new"></button>
+            <button class="btn" id="btn-design"></button>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-title"><span id="my-parts-title"></span></div>
+          <ul class="part-rows" id="my-parts"></ul>
+          <div class="hint" id="my-parts-empty" hidden></div>
+        </div>
+        <div class="card">
+          <div class="card-title"><span id="samples-card-title"></span></div>
+          <div class="hint" id="samples-hint"></div>
+          <div id="project-samples"></div>
+        </div>
+        <div class="card">
           <div class="card-title"><span>Blueprint Challenge</span></div>
           <select id="sel-blueprint" aria-label="Blueprint"></select>
           <div class="row">
@@ -862,10 +895,6 @@
           <div class="card-title"><span id="parts-title"></span></div>
           <div class="hint" id="parts-hint"></div>
           <ul class="parts-list" id="parts-list"></ul>
-        </div>
-        <div class="card">
-          <div class="card-title"><span>Design</span></div>
-          <button class="btn primary" id="btn-design"></button>
         </div>
         <div class="card">
           <div class="card-title"><span>Files</span></div>
