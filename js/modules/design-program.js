@@ -132,15 +132,15 @@ export function designProgram(design, opts) {
     const r = buildProgram(design, opts, comp);
     const alarms = r.text ? alarmsOf(r, opts) : [];
     if (r.text && !alarms.length) {
-      const off = [!comp.outside && 'the outside', hasBore && !comp.bore && 'the bore'].filter(Boolean);
-      if (!off.length) return r;
-      return { ...r, warnings: [...r.warnings, `Nose compensation is off for ${off.join(' and ')}: ${reason}.`] };
+      if (comp.outside && (comp.bore || !hasBore)) return r;
+      return { ...r, warnings: [...r.warnings, noseOff(!comp.outside, hasBore && !comp.bore, reason)] };
     }
     reason ??= (alarms[0]?.message ?? 'the nose cannot cut this path').replace(/\.$/, '');
   }
-  const off = ['the outside', hasBore && 'the bore'].filter(Boolean).join(' and ');
-  return { ...none, warnings: [...none.warnings, `Nose compensation is off for ${off}: ${reason}.`] };
+  return { ...none, warnings: [...none.warnings, noseOff(true, hasBore, reason)] };
 }
+
+const noseOff = (outside, hole, reason) => say(outside && hole ? 'noseOffBoth' : outside ? 'noseOffOutside' : 'noseOffHole', { reason });
 
 // The interpreter's alarms for a built program: nose compensation that cannot cut the path shows up here
 function alarmsOf(p, opts) {

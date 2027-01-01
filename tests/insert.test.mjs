@@ -65,9 +65,9 @@ test('a shoulder is not a taper problem; it needs end clearance', () => {
 });
 
 test('the message names the wall and the narrower insert', () => {
-  const text = flankMessage([at(60, 12)], C, 'Back flank: ');
-  assert.match(text, /^Back flank: a wall at 17\.0 mm is 60 deg/);
-  assert.match(text, /Try a D insert \(55 deg nose\)/);
+  const text = flankMessage([at(60, 12)], C);
+  assert.match(text, /^The wall at 17\.0 mm is 60° from the axis/);
+  assert.match(text, /a turning tool with a 55° tip/);
   assert.equal(flankMessage([at(20)], C), null);
 });
 

@@ -10,6 +10,8 @@
 // reached by the end edge when front + clearance > 0. Upgrade to a real clash check if the limits prove wrong on the
 // machine.
 
+import { say } from './design-text.js';
+
 /** ISO 1832 shape letter -> nose angle in degrees. R (round) has no angle: it is taken as 90. */
 export const SHAPES = { R: null, S: 90, C: 80, W: 80, T: 60, D: 55, V: 35 };
 /** ISO 1832 clearance letter -> clearance angle in degrees. */
@@ -72,17 +74,14 @@ export function narrowerInsert(walls, ins) {
   return null;
 }
 
-/** Warning text for the first unreachable wall, with a narrower insert to try; null when every wall is reachable. */
-export function flankMessage(walls, ins, prefix = '') {
-  const bad = flankProblems(walls, ins);
-  if (!bad.length) return null;
-  const p = bad[0];
+/** Warning text for the first unreachable wall, with a narrower tip to try; null when every wall is reachable. */
+export function flankMessage(walls, ins) {
+  const p = flankProblems(walls, ins)[0];
+  if (!p) return null;
   const at = (Math.round((p.wall.z0 + p.wall.z1) * 5) / 10 + 0).toFixed(1);   // + 0: no -0.0
-  const more = bad.length > 1 ? ` (${bad.length} walls)` : '';
-  if (p.face) return `${prefix}the shoulder at ${at} mm has no end clearance: the holder's front angle plus the clearance must be above 0${more}.`;
+  if (p.face) return say('flankShoulder', { at });
   const narrow = narrowerInsert(walls, ins);
-  const hint = narrow ? `Try a ${narrow} insert (${SHAPES[narrow]} deg nose).` : 'No narrower insert in the table reaches it.';
-  return `${prefix}a wall at ${at} mm is ${p.angle.toFixed(0)} deg from the axis; this insert reaches ${p.limit.toFixed(0)} deg.${more} ${hint}`;
+  return say(narrow ? 'flankWallNarrow' : 'flankWall', { at, angle: p.angle.toFixed(0), limit: p.limit.toFixed(0), tip: SHAPES[narrow] });
 }
 
 const G01 = /\bG0?1(?!\d)/i;

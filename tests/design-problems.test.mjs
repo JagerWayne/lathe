@@ -19,13 +19,13 @@ const sel = (kind, index) => ({ kind, index });
 const fix = (d, re) => E.fixesFor(d, checkDesign(d, limits)[0], limits).find((f) => re.test(f.label));
 
 test('every code in the designer modules has a text, and the texts hold no tool codes or jargon', () => {
-  const src = readdirSync(new URL('../js/modules/', import.meta.url)).filter((f) => /^design-/.test(f))
+  const src = readdirSync(new URL('../js/modules/', import.meta.url)).filter((f) => /^design-|^insert\./.test(f))
     .map((f) => read(`js/modules/${f}`)).join('\n');
   const used = [...src.matchAll(/\b(?:problem|say|no|add|refuse|whole)\(\s*'([A-Za-z.]+)'/g)].map((m) => m[1]);
   assert.ok(used.length > 80, `${used.length} codes found`);
   assert.deepEqual([...new Set(used)].filter((c) => !TEXTS[c]), []);
   for (const [code, text] of Object.entries(TEXTS)) {
-    assert.doesNotMatch(text, /\bG\d\d|\bT\d{4}|insert|boring bar|parting|end mill|flute|\bbore\b|chord/i, code);
+    assert.doesNotMatch(text, /\bG\d\d|\bT\d{4}|\binsert\b|boring bar|parting|end mill|flute|\bbore\b|chord/i, code);
   }
 });
 

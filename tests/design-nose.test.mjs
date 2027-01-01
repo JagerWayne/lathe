@@ -3,6 +3,7 @@
 // solid (the outside's running maximum, the bore, and the bar beyond the back face) is never below the nose radius.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import './texts.mjs';
 import { readFileSync } from 'node:fs';
 import { compile } from '../js/gcode/interpreter.js';
 import { designProgram, blankFor, BLANK } from '../js/modules/design-program.js';
@@ -128,7 +129,7 @@ for (const [name, d] of Object.entries(CASES)) {
   test(`${name}: compensated program compiles with no alarm, and its centre path clears the part`, () => {
     const { p, r } = build(d);
     assert.deepEqual(r.alarms, [], JSON.stringify(r.alarms));
-    assert.ok(!p.warnings.some((w) => /Nose compensation is off/.test(w)), p.warnings.join(' | '));
+    assert.ok(!p.warnings.some((w) => /Nose radius correction is off/.test(w)), p.warnings.join(' | '));
     assert.ok(p.text.includes('G42') || p.text.includes('G41'), 'the program uses nose compensation');
     assert.deepEqual(gouges(r.steps, d).slice(0, 5), []);
   });
@@ -138,7 +139,7 @@ for (const s of STARTERS.map((x) => ({ id: x.id, design: fromStored(x.design) })
   test(`starter ${s.id}: compiles with no alarm and no gouge`, () => {
     const { p, r } = build(s.design);
     assert.deepEqual(r.alarms, [], JSON.stringify(r.alarms));
-    assert.ok(!p.warnings.some((w) => /Nose compensation is off/.test(w)), p.warnings.join(' | '));
+    assert.ok(!p.warnings.some((w) => /Nose radius correction is off/.test(w)), p.warnings.join(' | '));
     assert.deepEqual(gouges(r.steps, s.design).slice(0, 5), []);
   });
 }
@@ -165,7 +166,7 @@ test('a path the nose cannot cut is written without compensation, with a warning
   const { p, r } = buildWith(CASES.boredStep, bad);
   assert.deepEqual(r.alarms, []);
   assert.ok(p.text.length > 0, 'a program is still written');
-  assert.ok(p.warnings.includes('Nose compensation is off for the outside: Tool tip 12 must be 0 to 9.'), p.warnings.join(' | '));
+  assert.ok(p.warnings.includes('Nose radius correction is off for the outside: Tool tip 12 must be 0 to 9. Check small curves and slopes.'), p.warnings.join(' | '));
   assert.ok(!/G42 G00/.test(p.text), 'no outside approach on G42');
   assert.ok(/G41 G00/.test(p.text), 'the bore keeps its compensation');
   assert.deepEqual(gouges(r.steps, CASES.boredStep).slice(0, 5), []);
@@ -175,6 +176,6 @@ test('when both the outside and the bore fail, both fall back and the warning na
   const bad = { ...config.tools, 2: { ...config.tools[2], tip: 12 }, 6: { ...config.tools[6], tip: 12 } };
   const { p, r } = buildWith(CASES.boredStep, bad);
   assert.deepEqual(r.alarms, []);
-  assert.ok(p.warnings.some((w) => /^Nose compensation is off for the outside and the bore: /.test(w)), p.warnings.join(' | '));
+  assert.ok(p.warnings.some((w) => /^Nose radius correction is off for the outside and the hole: /.test(w)), p.warnings.join(' | '));
   assert.ok(!/G4[12] G00/.test(p.text));
 });

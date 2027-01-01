@@ -36,8 +36,8 @@ const stable = (v) => JSON.stringify(v, (k, x) => (x && typeof x === 'object' &&
   ? Object.fromEntries(Object.keys(x).sort().map((key) => [key, x[key]])) : x));
 const sectionMax = (limits) => limits.maxDiaMm - BLANK.allowMm;
 const typeName = (f) => say(`type.${f.type}`);
-const refuse = (code, vars) => ({ error: say(code, vars) });
-const cannot = (what, code, vars) => ({ error: `${what}. ${say(code, vars)}` });
+const refuse = (code, vars) => ({ error: say(code, vars), code });
+const cannot = (what, code, vars) => ({ error: `${what}. ${say(code, vars)}`, code });
 // Where a feature starts and ends from the free end (a hole's at is its centre)
 const spanOf = (f) => (f.type === 'crossHole' ? [f.at - f.holeR, f.at + f.holeR] : [f.at, f.at + (f.len ?? f.width ?? 0)]);
 // Index of the section or bore section holding z (the last one at or past its end)
@@ -64,7 +64,7 @@ export function commit(before, next, selection, limits, what) {
   const now = checkDesign(next, limits);
   if (now.length && (!was.length || now.length > was.length)) {
     const p = now.find((q) => !was.some((w) => w.code === q.code && w.section === q.section && w.feature === q.feature)) ?? now[0];
-    return { error: `${what}. ${p.message}`, problem: p, fixes: fixesFor(next, p, limits) };
+    return { error: `${what}. ${p.message}`, code: p.code, problem: p, fixes: fixesFor(next, p, limits) };
   }
   return { design: next, selection };
 }
@@ -275,10 +275,10 @@ export function insert(design, sel, side, limits) {
   else [r1, r2] = [s.r2, Math.min(s.r2 + 1, sectionMax(limits) / 2)];
   const g = geometry(secs)[i];
   const moved = reflow(design.features ?? [], before ? g.s0 : g.s1, LEN);
-  if (moved.error) return { error: `Cannot insert. ${moved.error}` };
+  if (moved.error) return { error: `${say('cannotInsert')}. ${moved.error}` };
   const sections = [...secs.slice(0, k), { len: LEN, r1, r2, shape: 'line' }, ...secs.slice(k)];
   const next = followLength({ ...design, sections, features: moved.features }, design);
-  return commit(design, next, { kind: 'section', index: k }, limits, 'Cannot insert');
+  return commit(design, next, { kind: 'section', index: k }, limits, say('cannotInsert'));
 }
 
 function insertBore(design, j, side, limits) {
@@ -291,7 +291,7 @@ function insertBore(design, j, side, limits) {
   else if (j < bore.length - 1) [r1, r2] = [bore[j].r2, bore[j + 1].r1];
   else [r1, r2] = [bore[j].r2, bore[j].r2];
   const nb = [...bore.slice(0, k), { len: LEN, r1, r2, shape: 'line' }, ...bore.slice(k)];
-  return commit(design, { ...design, bore: nb }, { kind: 'bore', index: k }, limits, 'Cannot insert');
+  return commit(design, { ...design, bore: nb }, { kind: 'bore', index: k }, limits, say('cannotInsert'));
 }
 
 /** A copy of the selected section (or bore section) right after it, as a cylinder at its end radius. */
@@ -303,17 +303,17 @@ export function duplicate(design, sel, limits) {
     if (!bore[j]) return refuse('selectItem');
     const dup = { len: bore[j].len, r1: bore[j].r2, r2: bore[j].r2, shape: 'line' };
     const nb = [...bore.slice(0, j + 1), dup, ...bore.slice(j + 1)];
-    return commit(design, { ...design, bore: nb }, { kind: 'bore', index: j + 1 }, limits, 'Cannot duplicate');
+    return commit(design, { ...design, bore: nb }, { kind: 'bore', index: j + 1 }, limits, say('cannotDuplicate'));
   }
   if (sel?.kind !== 'section' || !secs[sel.index]) return refuse('selectItem');
   const i = sel.index;
   const s = secs[i];
   const g = geometry(secs)[i];
   const moved = reflow(design.features ?? [], g.s1, s.len);
-  if (moved.error) return { error: `Cannot duplicate. ${moved.error}` };
+  if (moved.error) return { error: `${say('cannotDuplicate')}. ${moved.error}` };
   const sections = [...secs.slice(0, i + 1), { len: s.len, r1: s.r2, r2: s.r2, shape: 'line' }, ...secs.slice(i + 1)];
   const next = followLength({ ...design, sections, features: moved.features }, design);
-  return commit(design, next, { kind: 'section', index: i + 1 }, limits, 'Cannot duplicate');
+  return commit(design, next, { kind: 'section', index: i + 1 }, limits, say('cannotDuplicate'));
 }
 
 /** Removes the selected section (or bore section). Features wholly inside a removed section go with it. */
@@ -325,21 +325,21 @@ export function remove(design, sel, limits) {
     if (!bore[j]) return refuse('selectItem');
     const nb = bore.filter((_, k) => k !== j);
     const selection = nb.length ? { kind: 'bore', index: Math.min(j, nb.length - 1) } : null;
-    return commit(design, { ...design, bore: nb }, selection, limits, 'Cannot remove');
+    return commit(design, { ...design, bore: nb }, selection, limits, say('cannotRemove'));
   }
   if (sel?.kind === 'feature' && design.features?.[sel.index]) {
     const features = design.features.filter((_, k) => k !== sel.index);
-    return commit(design, { ...design, features }, null, limits, 'Cannot remove');
+    return commit(design, { ...design, features }, null, limits, say('cannotRemove'));
   }
   if (sel?.kind !== 'section' || !secs[sel.index]) return refuse('selectItem');
   if (secs.length < 2) return refuse('minSection');
   const i = sel.index;
   const g = geometry(secs)[i];
   const moved = reflow(design.features ?? [], g.s1, -(g.s1 - g.s0), [g.s0, g.s1]);
-  if (moved.error) return { error: `Cannot remove. ${moved.error}` };
+  if (moved.error) return { error: `${say('cannotRemove')}. ${moved.error}` };
   const sections = secs.filter((_, k) => k !== i);
   const next = followLength({ ...design, sections, features: moved.features }, design);
-  return commit(design, next, { kind: 'section', index: Math.min(i, sections.length - 1) }, limits, 'Cannot remove');
+  return commit(design, next, { kind: 'section', index: Math.min(i, sections.length - 1) }, limits, say('cannotRemove'));
 }
 
 // keep: the edit stands even with checkDesign problems (the card shows them); a length must stay above 0
@@ -357,7 +357,7 @@ export function resize(design, sel, patch, limits, keep = false) {
     const j = sel.index;
     if (!bore[j]) return refuse('selectItem');
     const nb = bore.map((s, k) => (k === j ? { ...s, ...pick(patch) } : s));
-    return settle(design, { ...design, bore: nb }, sel, limits, 'Cannot resize', keep, nb[j].len);
+    return settle(design, { ...design, bore: nb }, sel, limits, say('cannotResize'), keep, nb[j].len);
   }
   const secs = design.sections;
   if (sel?.kind !== 'section' || !secs[sel.index]) return refuse('selectItem');
@@ -381,7 +381,7 @@ export function resize(design, sel, patch, limits, keep = false) {
   }
   const sections = secs.map((x, k) => (k === i ? s : x));
   const next = followLength({ ...design, sections, features }, design);
-  return settle(design, next, sel, limits, 'Cannot resize', keep, s.len);
+  return settle(design, next, sel, limits, say('cannotResize'), keep, s.len);
 }
 
 /** Moves a section (or bore section) one place: dir -1 towards the free end, +1 towards the chuck. */
@@ -394,7 +394,7 @@ export function move(design, sel, dir, limits) {
   if (!list[j]) return refuse(dir < 0 ? 'atFreeEnd' : 'atChuckEnd');
   const swapped = [...list];
   [swapped[i], swapped[j]] = [list[j], list[i]];
-  if (sel.kind === 'bore') return commit(design, { ...design, bore: swapped }, { kind: 'bore', index: j }, limits, 'Cannot move');
+  if (sel.kind === 'bore') return commit(design, { ...design, bore: swapped }, { kind: 'bore', index: j }, limits, say('cannotMove'));
   // The two sections trade places; a feature wholly inside one of them goes with it, one across their edge blocks the move
   const [a, b] = [Math.min(i, j), Math.max(i, j)];
   const g = geometry(design.sections);
@@ -406,7 +406,7 @@ export function move(design, sel, dir, limits) {
     const inside = (k) => p >= g[k].s0 - EPS && q <= g[k].s1 + EPS;
     if (inside(a)) features.push({ ...f, at: r3(f.at + design.sections[b].len) });
     else if (inside(b)) features.push({ ...f, at: r3(f.at - design.sections[a].len) });
-    else if (q > z0 + EPS && p < z1 - EPS) return cannot('Cannot move', 'featureInWay', { type: typeName(f), at: fmt(p), edge: fmt(p < g[a].s1 ? g[a].s1 : z1) });
+    else if (q > z0 + EPS && p < z1 - EPS) return cannot(say('cannotMove'), 'featureInWay', { type: typeName(f), at: fmt(p), edge: fmt(p < g[a].s1 ? g[a].s1 : z1) });
     else features.push(f);
   }
   // No commit: a move that adds a checkDesign problem is still made, and the card shows it
@@ -425,7 +425,7 @@ export function setFeature(design, index, patch, limits) {
     if (!ok) return refuse(k === 'side' ? 'notSide' : 'notNumber');
   }
   const features = list.map((x, k) => (k === index ? { ...f, ...patch } : x));
-  return commit(design, { ...design, features }, { kind: 'feature', index }, limits, `Cannot change the ${f.type}`);
+  return commit(design, { ...design, features }, { kind: 'feature', index }, limits, say('cannotChange', { type: typeName(f) }));
 }
 
 // Feature candidates for the selected section, most natural first. Each is { feats, main }: the new
@@ -524,7 +524,8 @@ export function addFeature(design, sel, type, limits) {
     if (probs.length <= was) return { design: next, selection: { kind: 'feature', index: base + c.main } };
     why ??= probs[0];
   }
-  return { error: `Cannot add a ${type} to section ${i + 1}. ${why?.message ?? say('noSizeFits', { len: fmt(ctx.L) })}` };
+  const what = say('cannotFeature', { type: say(`type.${type}`), n: i + 1 });
+  return why ? { error: `${what}. ${why.message}`, code: why.code } : cannot(what, 'noSizeFits', { len: fmt(ctx.L) });
 }
 
 /** Adds a bore from the free end: the largest diameter (near half the smallest outside) that passes checkDesign. */
@@ -545,10 +546,10 @@ export function addBore(design, limits) {
       const next = { ...design, bore: [{ len: depth, r1: d / 2, r2: d / 2, shape: 'line' }] };
       const probs = checkDesign(next, limits);
       if (!probs.length) return { design: next, selection: { kind: 'bore', index: 0 } };
-      why ??= probs[0].message;
+      why ??= probs[0];
     }
   }
-  return { error: `Cannot add a hole. ${why ?? say('tooThinForHole')}` };
+  return why ? { error: `${say('cannotHole')}. ${why.message}`, code: why.code } : cannot(say('cannotHole'), 'tooThinForHole');
 }
 
 /** "+ Hole": the first hole, or a narrower step deeper inside the one there is. */
@@ -578,7 +579,7 @@ export function toNeck(design, sel, limits) {
   if (i === null) return refuse('selectSection');
   const r = neckDesign(design, i, limits);
   if (r.error) return r;
-  return commit(design, r.design, r.selection, limits, 'Cannot make a neck');
+  return commit(design, r.design, r.selection, limits, say('cannotNeck'));
 }
 
 // The neck as a design, not yet checked: section i keeps the radius it had before the step, and a groove cuts it down.
@@ -607,7 +608,7 @@ export function flip(design, limits) {
   const sections = [...design.sections].reverse().map((s) => ({ ...s, r1: s.r2, r2: s.r1, ...(s.midR && { midR: [...s.midR].reverse() }) }));
   const moved = (design.features ?? []).map((f) => ({ ...f, at: r3(T - (f.type === 'crossHole' ? f.at : f.at + (f.len ?? f.width ?? 0))) }));
   const next = { ...design, sections, bore: [...bore].reverse().map((s) => ({ ...s, r1: s.r2, r2: s.r1 })), features: moved };
-  return commit(design, next, null, limits, 'Cannot flip');
+  return commit(design, next, null, limits, say('cannotFlip'));
 }
 
 /** Undo and redo for a design. One entry per push; a push identical to the current design is ignored. */

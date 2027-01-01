@@ -197,7 +197,7 @@ function apply(result) {
 function commit() {
   note = { text: '', err: false };
   untouched = false;
-  if (bad?.patch && sameSel(bad.sel, selection)) retryBad();   // another size may have made room for it
+  if (bad && sameSel(bad.sel, selection)) { if (bad.patch) retryBad(); }   // another size may have made room for it
   else bad = null;
   if (JSON.stringify(design) !== JSON.stringify(history.current())) history.push(clone(design));
   renderAll();
@@ -247,7 +247,8 @@ function tryPatch(base, sel, patch) {
  * The fixes for a refused entry: the nearest size that is taken, and for flats a wider section. make(v): the patch
  * for the field's value v.
  */
-function refusedFixes(base, sel, fd, make, typed) {
+function refusedFixes(base, sel, { fd, make, value: typed }) {
+  if (fd.options) return [];
   const item = base[LIST[sel.kind]][sel.index];
   const out = [];
   const good = (fd.get ?? ((x) => x?.[fd.key]))(item);
@@ -268,15 +269,13 @@ function setPatch(sel, patch, final, entry = null) {
     design = base;
     if (!entry) { renderAll(); flash(r.error, true); return false; }
     const { fd, make, value, text } = entry;
-    bad = {
-      sel, key: fd.key, text, patch, message: r.problem?.message ?? r.error,
-      fixes: fd.options ? [] : refusedFixes(base, sel, fd, make, value)
-    };
+    bad = { sel, key: fd.key, text, patch, entry, message: r.problem?.message ?? r.error, fixes: refusedFixes(base, sel, entry) };
     note = { text: '', err: false };
     renderAll();
     return false;
   }
-  if (entry && bad?.key === entry.fd.key && sameSel(bad.sel, sel)) bad = null;
+  // The refused box goes when it is answered, or when a drag or switch changes the same item
+  if (sameSel(bad?.sel, sel) && (!entry || bad.key === entry.fd.key)) bad = null;
   design = r.design;
   if (final) commit();
   else { note = { text: '', err: false }; renderAll(); }
@@ -286,13 +285,14 @@ function setPatch(sel, patch, final, entry = null) {
 /** After another size was taken: the refused one goes in if it now can, else its reason is brought up to date. */
 function retryBad() {
   const r = tryPatch(design, bad.sel, bad.patch);
-  if (r.error) { bad = { ...bad, message: r.problem?.message ?? r.error, fixes: [] }; return; }
+  if (r.error) { bad = { ...bad, message: r.problem?.message ?? r.error, fixes: refusedFixes(design, bad.sel, bad.entry) }; return; }
   design = r.design;
   bad = null;
 }
 
 /** A box that holds no usable number keeps it, and says so. */
 function refuseText(sel, fd, text) {
+  design = history.current();                    // a size half rubbed out (20, 2, nothing) is not the new size
   bad = { sel, key: fd.key, text, message: say('typeNumber'), fixes: [] };
   renderAll();
 }
@@ -506,6 +506,7 @@ svg.addEventListener('pointermove', (e) => {
     const r = applyList(base, h.edits(v, z));
     if (r.error) { flash(r.error, true); return; }
     design = r.design;
+    bad = null;
     note = { text: '', err: false };
     renderAll();
   }
