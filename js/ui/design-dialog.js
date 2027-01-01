@@ -521,7 +521,7 @@ function cardBody(sel) {
   body.append(...fieldsFor(sel).map((fd) => fieldRow(fd, () => itemAt(sel)?.[fd.key], (v, final) => setPatch(sel, fd.both ? { d1: v, d2: v } : { [fd.key]: v }, final), done)));
   if (sel.kind !== 'feature' && itemAt(sel).shape !== 'line') body.append(curveSwitch(sel));
   const actions = div('dz-actions');
-  if (sel.kind !== 'feature') {
+  if (sel.kind === 'section') {
     const last = design[LIST[sel.kind]].length - 1;
     const up = btn(t.moveUp, () => apply(move(design, sel, -1, LIMITS)));
     const down = btn(t.moveDown, () => apply(move(design, sel, 1, LIMITS)));
@@ -563,7 +563,7 @@ function card(sel, number) {
     typing only refreshes the boxes, so the phone's keyboard stays open. */
 function renderStack() {
   const panel = $('design-panel');
-  const key = JSON.stringify([selection, design.sections.length, design.bore.length, design.features.map((f) => f.type), design.partOff]);
+  const key = JSON.stringify([selection, design.sections.length, design.bore.length, design.features.map((f) => f.type), design.sections.map((s) => s.shape), design.bore.map((s) => s.shape), design.partOff]);
   if (key !== stack.key || !panel.querySelector('.dz-stack')) {
     const scrolled = panel.querySelector('.dz-stack')?.scrollTop ?? 0;
     const newPick = !stack.key.startsWith(`[${JSON.stringify(selection)},`);
@@ -772,9 +772,17 @@ function sizeOptions(list, current) {
   return values.map((v) => [String(v), String(v)]);
 }
 
+/** − / + on a hole go only to sizes that can be cut: the drills (a single-step hole), then the boring bar's range. */
+function holeStep(v, dir) {
+  const min = LIMITS.bore.minDiaMm;
+  const sizes = design.bore.length === 1 ? [...LIMITS.live.drillAxial.sizes] : [];
+  for (let d = min; d <= LIMITS.maxDiaMm; d += 0.5) sizes.push(d);
+  return (dir > 0 ? sizes.find((s) => s > v) : sizes.filter((s) => s < v).pop()) ?? v;
+}
+
 function fieldsFor(sel) {
   if (sel.kind === 'bore' && itemAt(sel).d1 === itemAt(sel).d2) {
-    return [{ key: 'd1', label: t.diameter, step: STEP.d1, both: true }, { key: 'len', label: t.depth, step: STEP.len }];
+    return [{ key: 'd1', label: t.diameter, step: STEP.d1, both: true, next: holeStep }, { key: 'len', label: t.depth, step: STEP.len }];
   }
   if (sel.kind !== 'feature') {
     return [
@@ -818,7 +826,7 @@ function fieldRow(fd, get, set, done) {
   const step = fd.step ?? STEP[fd.key] ?? 1;
   const input = Object.assign(document.createElement('input'), { type: 'number', inputMode: 'decimal', step: int ? '1' : '0.5', min: String(fd.min ?? 0) });
   const bump = (dir) => {
-    const v = Math.max(int ? 1 : 0, +(Number(get()) + dir * step).toFixed(2));
+    const v = fd.next ? fd.next(Number(get()), dir) : Math.max(int ? 1 : 0, +(Number(get()) + dir * step).toFixed(2));
     set(int ? Math.round(v) : v, true);
     input.value = fmt(get());
   };
