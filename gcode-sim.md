@@ -15,7 +15,7 @@ Status: first release built in version 0.6 (G-code tab). Version 0.7 added C axi
 **Not built**
 
 - Nose radius compensation (G40 is accepted, G41/G42 are rejected).
-- G73, G74, G71 Type II, G34, tapping and boring cycles G84, G85, G88 and G89.
+- G73, G74, G34, tapping and boring cycles G84, G85, G88 and G89.
 - G09, G10, G22/G23, G27, G30, G52, G53.
 - Chamfer and corner rounding words (`,C` `,R`), macros and variables.
 - Other dialects (Fanuc B/C, Haas, LinuxCNC), timeline scrubbing, lessons.
@@ -137,8 +137,8 @@ Section 16 explains what each code does on a lathe.
 
 Arc rules:
 
-- R positive: arc of 180 degrees or less. R negative: more than 180 degrees [C].
-- If start radius and end radius differ by more than the tolerance, raise alarm 020.
+- R positive: arc of 180 degrees or less. R negative: more than 180 degrees, up to 359.999 degrees; a longer sweep raises alarm 020 [C].
+- If start radius and end radius differ by more than the tolerance, raise alarm 020. The tolerance is 0.002 mm (0.0002 in in G20 mode). A program rounded to 0.001 mm can, in the worst case, be off by about 0.0022 mm with I and K; R arcs are not affected.
 - The app has a rear tool post view and a front tool post machine. **Define the arc direction with a test part before release**, and show it in the help page.
 
 ### 5.2 Setup and modes
@@ -180,9 +180,9 @@ G71 P10 Q20 U0.4 W0.1 F0.25   (profile N10-N20, finish stock X diameter, Z)
 ```
 
 - Type I: the first profile block moves X only. X and Z go one way only.
-- Type II: the first profile block moves X and Z. Pockets are allowed [S].
+- Type II: the first profile block also moves Z (for example `G00 X40. W0.`). Pockets are allowed [S]. Z may not turn back.
 - F, S and T inside P-Q are ignored during roughing.
-- The first profile block must be G00 or G01 (alarm 065).
+- The first profile block must be G00 or G01 and must move X (alarm 065).
 - Negative U = boring.
 
 **G72 — rough facing along X**: `G72 W R` then `G72 P Q U W F`. The first profile block moves Z only.
@@ -947,7 +947,7 @@ G71 P_ Q_ U(finish X) W(finish Z) F_ S_ T_
 ```
 
 - **Type I:** the first profile block moves X only. X and Z must each go one way only.
-- **Type II:** the first profile block moves X and Z. The profile may have pockets [S]. It needs a control that supports it.
+- **Type II:** the first profile block moves X and also has the other axis (Z), for example `G00 X40. W0.`. The profile may have pockets: X may turn back, Z may not. W (G71) or U (G72) is not applied to a profile with a pocket, and a warning says so [S].
 - **Boring:** U in line 2 is negative. A is inside the hole.
 - **Example:** see 16.10.
 - **Mistakes:** A inside the stock or inside the profile. Positive U in a bore. A depth with a diameter value in line 1. F only inside the profile, so roughing uses an old F.

@@ -51,7 +51,7 @@ import { LIVE_TOOLS, drillMoves, polarPoints, cylinderPoints } from './milling.j
 import { arcPoints } from './arcs.js';
 import { NoseComp } from './nose-comp.js';
 import { stepFlank } from '../modules/insert.js';
-import { turningCycle, facingCycle, threadCycle, multiThreadCycle, roughCycle, grooveCycle } from './cycles.js';
+import { turningCycle, facingCycle, threadCycle, multiThreadCycle, roughCycle, grooveCycle, returnMoves } from './cycles.js';
 
 const INCH = 25.4;
 const MOVES = { 0: 'rapid', 1: 'feed', 2: 'feed', 3: 'feed', 32: 'thread' };
@@ -703,7 +703,7 @@ class Machine {
       opt.i = (words.I?.value ?? 0) * this.scale;
       opt.k = (words.K?.value ?? 0) * this.scale;
     } else throw new Alarm('020', 'An arc needs R, or I and K.');
-    return arcPoints(from, to, opt, { tolerance: this.s.arcTolerance ?? 0.02, maxPoints: this.maxSteps });
+    return arcPoints(from, to, opt, { tolerance: this.scale === 1 ? this.s.arcTolerance ?? 0.002 : (this.s.arcToleranceInch ?? 0.0002) * INCH, maxPoints: this.maxSteps });
   }
 
   singleCycle(code, words, hasAxis) {
@@ -794,22 +794,25 @@ class Machine {
     const a = this.at;
     const contour = [];
     let entry = 'rapid';
+    let type2 = false;
     this.profile(first, last, a, (block, m) => {
       if (m.first) {
         const need = code === 71 ? ['X', 'U'] : ['Z', 'W'];
         const other = code === 71 ? ['Z', 'W'] : ['X', 'U'];
-        if (!need.some((k) => m.words[k]) || other.some((k) => m.words[k])) {
-          throw new Alarm('065', `The first ${name} profile block must move ${need[0]} only.`);
-        }
+        if (!need.some((k) => m.words[k])) throw new Alarm('065', `The first ${name} profile block must move ${need[0]}.`);
+        type2 = other.some((k) => m.words[k]);     // type II: the first block also has the other axis
         entry = m.code === 0 ? 'rapid' : 'feed';
       }
       for (const p of m.points) contour.push(p);
     });
+    const notes = [];
+    this.roughBoring = (words.U?.value ?? 0) < 0;   // G70 returns on the air side of a bore or of an outside pocket
     const moves = roughCycle(code === 71 ? 'z' : 'x', a, contour, {
-      ...this.stored[code], entry,
+      ...this.stored[code], entry, type2, notes,
       u: (words.U?.value ?? 0) * this.scale,
       w: (words.W?.value ?? 0) * this.scale
     });
+    for (const note of notes) this.warn(note);
     this.run(moves);
     return last > i ? last + 1 : null;            // carry on after the profile
   }
@@ -819,6 +822,7 @@ class Machine {
     const [first, last] = this.profileRange(words);
     const a = this.at;
     const caller = { line: this.line, feed: this.feed };
+    const contour = [];
     this.profile(first, last, a, (block, m) => {
       this.newBlock(block);
       if (m.f) this.feed = m.f.value * this.scale;
@@ -828,11 +832,14 @@ class Machine {
         this.spindle();
       }
       const arc = m.code === 2 || m.code === 3;
-      for (const p of m.points) this.move(m.code === 0 ? 'rapid' : 'feed', p, arc ? { arc: true } : undefined);
+      for (const p of m.points) {
+        contour.push(p);
+        this.move(m.code === 0 ? 'rapid' : 'feed', p, arc ? { arc: true } : undefined);
+      }
     });
     this.line = caller.line;
     this.newBlock({ line: caller.line, n: null });
-    this.move('rapid', a);
+    this.run(returnMoves(a, contour, this.roughBoring));
     this.feed = caller.feed;
   }
 
