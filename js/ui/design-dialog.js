@@ -477,7 +477,7 @@ function renderHeader() {
 
 // Cutting time and bar the program would need (js/modules/design-estimate.js); hidden while the design has problems
 function renderEstimate() {
-  const est = problems.length ? null : estimateDesign(design, { tools: getSettings().tools, cfg: CONFIG.gcode.designProgram, faceZ: CONFIG.gcode.facingAllowanceMm, live: CONFIG.tools.liveTools, limits: LIMITS, materialClass: classOf() });
+  const est = problems.length ? null : estimateDesign(design, { tools: getSettings().tools, cfg: CONFIG.gcode.designProgram, faceZ: CONFIG.gcode.facingAllowanceMm, live: CONFIG.tools.liveTools, limits: LIMITS, materialClass: classOf(), roundBar: getSettings().roundBar });
   const el = $('design-estimate');
   el.hidden = !est;
   if (!est) return;
@@ -1025,7 +1025,7 @@ $('design-write').addEventListener('click', () => {
   if (lock.blocked()) return flash(t.locked, true);
   let out;
   try {
-    out = designProgram(clone(design), { tools: getSettings().tools, cfg: CONFIG.gcode.designProgram, faceZ: CONFIG.gcode.facingAllowanceMm, live: CONFIG.tools.liveTools, materialClass: classOf() });
+    out = designProgram(clone(design), { tools: getSettings().tools, cfg: CONFIG.gcode.designProgram, faceZ: CONFIG.gcode.facingAllowanceMm, live: CONFIG.tools.liveTools, materialClass: classOf(), roundBar: getSettings().roundBar });
   } catch (err) {
     return flash(err.message || t.failed, true);
   }

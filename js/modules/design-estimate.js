@@ -28,12 +28,12 @@ function cycleSeconds(steps) {
 }
 
 /** { seconds, bar: {diaMm, lenMm} } for a design that checks clean and writes a program that compiles, else null. */
-export function estimateDesign(design, { tools, cfg, faceZ, live, limits, materialClass }) {
+export function estimateDesign(design, { tools, cfg, faceZ, live, limits, materialClass, roundBar = false }) {
   if (!design?.sections?.length || checkDesign(design, limits).length) return null;
-  const prog = designProgram(design, { tools, cfg, faceZ, live, materialClass });
+  const prog = designProgram(design, { tools, cfg, faceZ, live, materialClass, roundBar });
   if (!prog.text) return null;
   const settings = { ...CONFIG.gcode, ...getSettings(), tools: { ...tools, ...prog.toolsToAdd }, blockDelete: false };
   const program = compile(prog.text, settings);
   if (program.alarms.length) return null;
-  return { seconds: cycleSeconds(program.steps), bar: blankFor(design, limits) };
+  return { seconds: cycleSeconds(program.steps), bar: blankFor(design, limits, roundBar ? cfg.standardBar : null) };
 }

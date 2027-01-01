@@ -66,7 +66,7 @@ class Machine {
     this.blocks = [];
     this.warnings = [];
     this.maxSteps = settings.maxSteps ?? 100000;
-    this.work = { x: 0, z: 0, ...(settings.workOffsets?.G54 ?? {}) };
+    this.work = { x: 0, z: 0, ...(settings.workOffsets?.[settings.startOffset ?? 'G54'] ?? {}) };
     this.toolOffset = { x: 0, z: 0 };
     this.shift = { x: 0, z: 0 };                 // G50 X Z
     this.station = 0;
@@ -744,7 +744,7 @@ class Machine {
       this.allow(words, [letter, 'R'], `the first ${name} line`);
       this.stored[code] = {
         depth: words[letter] ? words[letter].value * this.scale : this.stored[code]?.depth,
-        retract: words.R ? words.R.value * this.scale : this.stored[code]?.retract ?? 0.5
+        retract: words.R ? words.R.value * this.scale : this.stored[code]?.retract ?? this.s.retractMm ?? 0.5
       };
       return null;
     }
@@ -817,7 +817,7 @@ class Machine {
     if (size && shift > size) this.warn(`G75: the Z shift ${shift} mm is wider than the ${size} mm tool; ridges will stay.`, words.Q.col);
     this.run(grooveCycle(a, {
       x: to.x, z: to.z, peck: this.microns(words.P), shift,
-      retract: this.stored[75] ?? 0.5, relief: (words.R?.value ?? 0) * this.scale
+      retract: this.stored[75] ?? this.s.retractMm ?? 0.5, relief: (words.R?.value ?? 0) * this.scale
     }));
   }
 

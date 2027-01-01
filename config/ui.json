@@ -498,6 +498,18 @@
   "holdRepeatMs": 120,
   "undoLimit": 40,
   "keepAwake": true,
+  "chuckCrashWarning": "The tool, post or cross-slide runs into the chuck on this move. Move clear of the chuck before you start.",
+  "setup": {
+    "startOffset": "Start with",
+    "zeroHere": "Set Z zero here",
+    "zeroHint": "Puts program Z0 at the tool tip, for the offset you pick.",
+    "clearances": "Clearances (mm)",
+    "safe": "Tool change clearance",
+    "safeZ": "Tool change Z clearance",
+    "drill": "Drill clearance",
+    "retract": "Retract radius (G71, G75)",
+    "roundBar": "Round designer bars up to standard sizes"
+  },
   "undoStrokeGapMs": 700,
   "handwheels": {
     "_about": "Travel in cm for one full turn when dragging a 3D handwheel.",
