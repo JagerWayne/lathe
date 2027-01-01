@@ -88,8 +88,9 @@
 
 
     "groove": {
-      "_about": "Grooves, necks and dips cut with the parting blade (js/modules/design-groove.js). bladesMm: the parting sizes in config/tools.json (parting.sizes); each cut uses the widest that fits its width, so the narrowest cut is the smallest size. bladeMm: the blade a design-edit neck is made with. reachMm: the blade's reach (tools.json parting reachCm), the deepest floor from the largest diameter. clearanceMm: radial gap to the part before each plunge. roughAllowMm: radial stock a dip's rough pass leaves for the trace. G75 peckMm = radial depth per peck (P), stepMm = Z step between passes (Q, at most the blade width), retractMm = R. The G01 trace then finishes the floor.",
+      "_about": "Grooves, necks and dips cut with the parting blade (js/modules/design-groove.js). bladesMm: the parting sizes in config/tools.json (parting.sizes); each cut uses the widest that fits its width, so the narrowest cut is the smallest size. bladeMm: the blade a design-edit neck is made with. reachMm: the blade's reach (tools.json parting reachCm), the deepest floor from the largest diameter. clearanceMm: radial gap to the part before each plunge. roughAllowMm: radial stock a dip's rough pass leaves for the trace. G75 peckMm = radial depth per peck (P), stepMm = Z step between passes (Q, at most the blade width), retractMm = R. The G01 trace then cuts the floor, at most layerMm of radius a pass.",
       "bladesMm": [1, 1.5, 2, 3, 4, 5, 6],
+      "layerMm": 1,
       "bladeMm": 3,
       "roughAllowMm": 0.3,
       "reachMm": 52,

@@ -59,7 +59,7 @@
     "_about": "A short note after an update, shown once on the first load of that version. Keys are the version numbers in config/version.json: the entry for the release being pushed must have the same number. Nothing shows for a version with no entry.",
     "close": "Got it",
     "notes": {
-      "0.48": {
+      "0.49": {
         "title": "What's new",
         "items": [
           "Your part is saved and can be continued after a reload.",
@@ -70,7 +70,8 @@
           "Import an STL (Project tab) and machine it.",
           "Part designer: + Add shapes, threads, grooves, hex heads, chamfers and fillets; balls and necks; drag to resize.",
           "Part designer: knurling, cutting time and bar size, speeds to suit the material.",
-          "Fixed: parts with balls or several necks no longer stop with alarm 911."
+          "Fixed: parts with balls or several necks no longer stop with alarm 911.",
+          "Fixed: steep dips and narrowing cones no longer overload the motor (alarm 913)."
         ]
       }
     }

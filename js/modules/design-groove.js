@@ -134,14 +134,21 @@ export function dipLines(dips, design, ctx) {
     const centres = [];
     for (let c = lo; c < hi; c += TRACE_MM) centres.push(c);
     centres.push(hi);
-    let floor = 0;
-    centres.forEach((c, j) => {
-      floor = maxDiaIn(pts, Math.max(0, c - h), Math.min(T, c + h));
-      if (j === 0) out.push(`G00 Z${edgeOf(ctx, c, size)}`);
-      out.push(`G01 X${ctx.x(floor)} Z${edgeOf(ctx, c, size)} F${cfg.finishFeed}`);
-    });
-    // The trace can end over a bigger section past the dip: retract outwards from there, never in
-    out.push(`G00 X${ctx.x(Math.max(top, floor) + 2 * cfg.clearanceMm)}`);
+    const floors = centres.map((c) => maxDiaIn(pts, Math.max(0, c - h), Math.min(T, c + h)));
+    // The trace takes at most layerMm of radius a pass: one deep bite stalls the motor
+    const lowest = Math.min(...floors);
+    let level = roughD;
+    do {
+      level = Math.max(lowest, level - 2 * cfg.layerMm);
+      const ds = floors.map((d) => Math.max(d, level));
+      out.push(`G00 Z${edgeOf(ctx, centres[0], size)}`);
+      centres.forEach((c, j) => {
+        if (j > 0 && j < ds.length - 1 && ds[j] === ds[j - 1] && ds[j] === ds[j + 1]) return;   // mid-flat
+        out.push(`G01 X${ctx.x(ds[j])} Z${edgeOf(ctx, c, size)} F${cfg.finishFeed}`);
+      });
+      // The trace can end over a bigger section past the dip: retract outwards from there, never in
+      out.push(`G00 X${ctx.x(Math.max(top, ds[ds.length - 1]) + 2 * cfg.clearanceMm)}`);
+    } while (level > lowest);
   }
   return { lines: out, warnings: [], failed: false };
 }

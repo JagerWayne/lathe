@@ -116,3 +116,26 @@ test('no rapid move of the blade enters the part (balls, several dips, a groove 
     assert.ok(checked > 3, `only ${checked} rapids checked`);
   }
 });
+
+test('the dip trace takes at most layerMm of radius a pass (one deep bite stalls the motor)', async () => {
+  const { designProgram } = await import('../js/modules/design-program.js');
+  const tools = JSON.parse(readFileSync(new URL('../config/tools.json', import.meta.url)));
+  const d = design([{ len: 10, d1: 24, d2: 12, shape: 'line' }], []);   // a cone narrowing to the chuck: all dip
+  const { text } = designProgram(d, { tools: tools.tools ?? tools, cfg, faceZ: 1, live: tools.liveTools });
+  const stock = new Map();   // Z step -> diameter left, starting from the turned 24
+  let from = null;
+  for (const line of text.split(/\r?\n/)) {
+    if (!line.startsWith('G01')) { from = null; continue; }
+    const to = [+/X([\d.]+)/.exec(line)?.[1], +/Z(-?[\d.]+)/.exec(line)?.[1]];
+    if (to.some(Number.isNaN)) continue;
+    const [x0, z0] = from ?? to, n = Math.max(1, Math.round(Math.abs(to[1] - z0) * 10));
+    for (let k = from ? 1 : 0; k <= n; k++) {
+      const key = Math.round((z0 + ((to[1] - z0) * k) / n) * 10), x = x0 + ((to[0] - x0) * k) / n;
+      const was = stock.get(key) ?? 24;
+      assert.ok(was - x <= 2 * cfg.groove.layerMm + 0.5, `${line} takes ${(was - x).toFixed(2)} off the diameter`);
+      stock.set(key, Math.min(was, x));
+    }
+    from = to;
+  }
+  assert.ok(Math.min(...stock.values()) < 13);
+});
