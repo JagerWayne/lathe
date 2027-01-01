@@ -49,6 +49,7 @@ import { Alarm } from './alarms.js';
 import { parse, MILL_M_CODES } from './parser.js';
 import { LIVE_TOOLS, drillMoves, polarPoints, cylinderPoints } from './milling.js';
 import { arcPoints } from './arcs.js';
+import { stepFlank } from '../modules/insert.js';
 import { turningCycle, facingCycle, threadCycle, multiThreadCycle, roughCycle, grooveCycle } from './cycles.js';
 
 const INCH = 25.4;
@@ -879,5 +880,7 @@ export function compile(source, settings = {}) {
   for (const b of parsed) if (!skipped(b)) for (const e of b.errors) add(e, b.line);
   if (runtime) add(runtime.error, runtime.line);
   alarms.sort((a, b) => a.line - b.line);
+  // Back flank: a turning insert that cannot reach a feed wall (a warning: the program still runs)
+  for (const w of stepFlank(machine.steps, settings.tools, source.split('\n'))) if (machine.warnings.length < 100) machine.warnings.push(w);
   return { steps: machine.steps, alarms, warnings: machine.warnings, blocks: machine.blocks };
 }

@@ -6,12 +6,14 @@
 // Bores, grooves, threads and milling are in their own modules, each exporting check(design, limits),
 // lines(design, ctx) and overrunMm(design).
 import { pickStation, toolWord } from '../gcode/mill-program.js';
+import { insertOf } from './insert.js';
 import { SHAPES, lengthOf as total, geometry, profilePoints, diaAt, envelopeOf } from './design-common.js';
 import * as boreOp from './design-bore.js';
 import * as grooveOp from './design-groove.js';
 import * as knurlOp from './design-knurl.js';
 import * as threadOp from './design-thread.js';
 import * as millOp from './design-mill.js';
+import { flankMessage } from './insert.js';
 
 export { profilePoints };
 // Cutting order: bore before the outside, then grooves, threads and milling; part-off stays last
@@ -65,6 +67,26 @@ export function checkDesign(design, limits) {
   }
   if (!out.length) for (const op of OPS) out.push(...op.check(design, limits));
   return out;
+}
+
+/** The turning entry that cuts the outside: the smallest-nose turning station, as designProgram finishes with it. */
+export function finishEntry(tools) {
+  const turns = Object.values(tools ?? {}).filter((t) => t.tool === 'turnRH' || t.tool === 'turnLH');
+  return turns.sort((a, b) => b.noseRadius - a.noseRadius).at(-1) ?? null;
+}
+
+/**
+ * Back-flank warning for the outside profile (insert.js), or null. Warns only: the program is still written.
+ * shortcut: a curved section is judged by its chord, and a shoulder between sections is a flat wall.
+ */
+export function flankWarning(design, tools) {
+  const secs = geometry(design.sections ?? []);
+  const walls = [];
+  secs.forEach((s, i) => {
+    walls.push({ z0: s.s0, d0: s.d1, z1: s.s1, d1: s.d2 });
+    if (secs[i + 1] && secs[i + 1].d1 !== s.d2) walls.push({ z0: s.s1, d0: s.d2, z1: s.s1, d1: secs[i + 1].d1 });
+  });
+  return flankMessage(walls, insertOf(finishEntry(tools) ?? {}), 'Back flank: ');
 }
 
 /** The bar the program needs, in mm. `limits` is part of the agreed interface and not needed here. */
@@ -169,6 +191,8 @@ export function designProgram(design, { tools, cfg: base, faceZ, live, materialC
   warnings.push(...dipped.warnings);
   if (dipped.failed) failed = true;
   if (failed) return { text: '', toolsToAdd, warnings };
+  const flank = flankWarning(design, tools);
+  if (flank) warnings.push(flank);
 
   const cut = [];
   const aX = x(dia + 2);
