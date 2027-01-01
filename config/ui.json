@@ -62,6 +62,7 @@
       "0.56": {
         "title": "What's new",
         "items": [
+          "Designer programs use tool nose compensation on their finishing passes.",
           "The Project tab has New part and My parts: name a part, pick its material, and it starts blank.",
           "Sample programs can now be opened in the part designer with Edit in designer."
         ]
