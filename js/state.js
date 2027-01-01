@@ -34,6 +34,7 @@ export const state = {
   mountedSize: {},                         // tool key -> chosen size
   manualChisel: d.chisel,
   chiselWidthMm: physics.chisel.width.default,
+  chiselSize: {},                          // manual tool key -> chosen width mm
   chiselDepthMm: physics.chisel.depth.default,
   grit: physics.sanding.defaultGrit,
   compoundAngle: 0,

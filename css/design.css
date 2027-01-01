@@ -189,8 +189,12 @@
 .dz-actions .btn:disabled { opacity: 0.4; }
 .dz-check { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 4px; font-size: 14px; }
 .dz-check input { width: 24px; height: 24px; flex: 0 0 auto; accent-color: #ffd166; }
-.dz-addrow { flex-shrink: 0; display: grid; grid-template-columns: 1.4fr 1.2fr 1fr; gap: 6px; padding-top: 8px; }
-.dz-addrow .btn { min-height: 52px; padding: 0 4px; font-size: 15px; }
+.dz-addrow { flex-shrink: 0; display: grid; grid-template-columns: 1.4fr 1.15fr 1.05fr 1fr; gap: 6px; padding-top: 8px; }
+.dz-addrow .btn { min-height: 52px; padding: 0 2px; font-size: 14px; white-space: nowrap; }
+.dz-addrow .btn:disabled, .dz-top .btn:disabled { opacity: 0.4; }
+.dz-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.dz-top .btn { min-height: 44px; font-size: 13px; }
+.dz-curve { flex-shrink: 0; margin: 8px 0; }
 /* The picture menu, the Add form's place buttons and the fix rows */
 .dz-menu { display: flex; flex-direction: column; gap: 6px; }
 .dz-group { margin: 6px 0 0; font-size: 13px; color: var(--text-dim); }

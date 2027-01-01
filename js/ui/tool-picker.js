@@ -34,12 +34,12 @@ function setMode(mode) {
   if (state.carvingMode !== mode) $(`btn-mode-${mode}`).click();
 }
 
-function chiselWidths(toolWidth) {
+function chiselWidths(def) {
   const { min, max, step } = CONFIG.physics.chisel.width;
   // Same rounding as the slider, so the highlighted width matches what gets applied
   const fit = (w) => Math.min(max, Math.max(min, min + Math.round((w - min) / step) * step));
-  const listed = (CONFIG.ui.pickerChiselWidthsMm ?? DEFAULT_WIDTHS_MM).filter((w) => w >= min && w <= max);
-  return [...new Set([...listed, toolWidth].map(fit))].sort((a, b) => a - b);
+  const listed = (def.widthsMm ?? CONFIG.ui.pickerChiselWidthsMm ?? DEFAULT_WIDTHS_MM).filter((w) => w >= min && w <= max);
+  return [...new Set([...listed, def.widthMm].map(fit))].sort((a, b) => a - b);
 }
 
 // ---- The tree ----------------------------------------------------------------
@@ -88,7 +88,7 @@ function handheldTools() {
         preview: { kind: 'chisel', key, grit: id },
         apply: () => pick() && press('grit-chips', 'value', id)
       }))
-      : () => chiselWidths(def.widthMm).map((mm) => ({
+      : () => chiselWidths(def).map((mm) => ({
         id: String(mm),
         name: `${mm} mm`,
         current: current && state.chiselWidthMm === mm,
@@ -101,7 +101,7 @@ function handheldTools() {
           return true;
         }
       }));
-    const widths = chiselWidths(def.widthMm);
+    const widths = chiselWidths(def);
     const usual = widths.reduce((a, b) => (Math.abs(b - def.widthMm) < Math.abs(a - def.widthMm) ? b : a));
     return { id: key, name, note: subtitle, current, use, children: variants, preferred: String(usual) };
   });

@@ -395,7 +395,7 @@ export function createHardware(config, { materials = {} } = {}) {
     const bladeW = shape.profile.widthMm / 10;
     if (def.model === 'blade') centred(0, Math.min(def.holder.width, bladeW), def.holder.from, def.holder.to);
     if (def.model === 'ground' || def.model === 'threadExternal') centred(0, def.shank.width, def.shank.from, def.shank.to);
-    if (def.model === 'knurl') centred(0, 1.2, 0.5, 4.4);
+    if (def.model === 'knurl') centred(0, Math.min(1.2, bladeW + 0.4), 0.5, 4.4);   // holder is a little wider than the wheel
     if (def.model === 'bar') {
       const xEnd = shape.profile.xMax / 10;
       const ends = shape.outline.filter(([x]) => Math.abs(x - shape.profile.xMax) < 1e-6).map((p) => p[1] / 10);

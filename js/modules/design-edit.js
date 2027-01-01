@@ -8,10 +8,9 @@
 //   duplicate(design, sel, limits)      remove(design, sel, limits)
 //   resize(design, sel, patch, limits, keep = false)  patch = { len?, d1?, d2?, shape? } (section or bore); keep: a checkDesign problem stays
 //   move(design, sel, dir, limits)      dir -1 = towards the free end, +1 = towards the chuck
-//   setCut(design, sel, on, limits)     on: section cut out of the stock as a bore segment; off: bore segment back to a section
 //   setFeature(design, index, patch, limits)
 //   addFeature(design, sel, type, limits)   on the selected section; type may be 'groove', 'thread', ...
-//   addBore(design, limits)             toNeck(design, sel, limits)        flip(design, limits)
+//   addHole(design, limits)             toNeck(design, sel, limits)        flip(design, limits)
 //   createHistory(design) -> { current(), push(design), undo(), redo(), canUndo(), canRedo() }
 //   STARTERS = [{ id, label, design }]
 //   selectionAt(design, z, radius) -> selection   z mm from the free end, radius mm of the point tapped
@@ -314,53 +313,6 @@ export function move(design, sel, dir, limits) {
   return { design: { ...design, sections: swapped, features }, selection: { kind: 'section', index: j } };
 }
 
-/** on: cuts section sel out of the stock as a hole (a bore segment). off: turns bore segment sel back into a section at the chuck end. */
-export function setCut(design, sel, on, limits) {
-  const bore = design.bore ?? [];
-  if (!on) {
-    const j = sel?.kind === 'bore' ? sel.index : -1;
-    if (!bore[j]) return { error: 'Select a bore section first.' };
-    const end = design.sections[design.sections.length - 1];
-    const s = { len: bore[j].len, d1: end.d2, d2: end.d2, shape: 'line' };
-    const next = { ...design, sections: [...design.sections, s], bore: bore.filter((_, k) => k !== j) };
-    return commit(design, next, { kind: 'section', index: design.sections.length }, limits, 'Cannot put it back');
-  }
-  const secs = design.sections;
-  if (sel?.kind !== 'section' || !secs[sel.index]) return { error: 'Select a section first.' };
-  if (secs.length < 2) return { error: 'Cannot cut it out: a part needs at least one section.' };
-  const i = sel.index;
-  const g = geometry(secs)[i];
-  const moved = reflow(design.features ?? [], g.s1, -(g.s1 - g.s0), [g.s0, g.s1]);
-  if (moved.error) return { error: `Cannot cut it out: ${moved.error}` };
-  const rest = secs.filter((_, k) => k !== i);
-  // The hole can be no longer than the part that is left after the holes already there
-  const room = lengthOf(rest) - lengthOf(bore);
-  if (room <= EPS) return { error: 'Cannot cut it out: the hole already goes the full length of the part.' };
-  const cfg = limits.bore;
-  const prevEnd = bore.length ? bore[bore.length - 1].d2 : Infinity;
-  const top = Math.min(Math.floor(Math.min(...rest.flatMap((x) => [x.d1, x.d2])) - 2 * cfg.minWallMm + EPS), prevEnd);
-  const fit = (d) => Math.max(cfg.minDiaMm, Math.min(d, top));
-  const f1 = fit(secs[i].d1);
-  const f2 = fit(secs[i].d2);
-  // Like addBore: the fitted diameters first, then smaller ones; the longest depth first, then shallower
-  const dias = [[f1, f2]];
-  for (let c = Math.floor(Math.max(f1, f2)); c >= Math.ceil(cfg.minDiaMm); c--) dias.push([Math.min(f1, c), Math.min(f2, c)]);
-  const L = Math.min(secs[i].len, room);
-  const lens = [...new Set([L, L - 4, L / 2, 15, 10])].filter((d) => d > EPS && d <= room + EPS);
-  const base = { ...design, sections: rest, features: moved.features };
-  const was = checkDesign(design, limits).length;
-  let why = null;
-  for (const [d1, d2] of dias) {
-    for (const len of lens) {
-      const next = { ...base, bore: [...bore, { len, d1, d2, shape: 'line' }] };
-      const probs = checkDesign(next, limits);
-      if (probs.length <= was) return { design: next, selection: { kind: 'bore', index: bore.length } };
-      why ??= probs[0].message;
-    }
-  }
-  return { error: `Cannot cut it out: ${why ?? 'no hole size fits'}` };
-}
-
 /** Changes settings of one feature (not its type). Values are numbers; side is 'in' or 'out'. */
 export function setFeature(design, index, patch, limits) {
   const list = design.features ?? [];
@@ -480,22 +432,38 @@ export function addBore(design, limits) {
   if (design.bore?.length) return { error: 'This part already has a bore. Edit it instead.' };
   const cfg = limits.bore;
   const T = lengthOf(design.sections);
-  const dMin = Math.min(...design.sections.flatMap((s) => [s.d1, s.d2]));
-  const top = Math.floor(dMin - 2 * cfg.minWallMm + EPS);
-  const dias = [];
-  for (let d = Math.ceil(cfg.minDiaMm); d <= top; d++) dias.push(d);
-  dias.sort((a, b) => Math.abs(a - dMin / 2) - Math.abs(b - dMin / 2));
-  const depths = [...new Set([T, T - 4, T / 2, 15, 10].filter((d) => d > 0 && d <= T + EPS))];
+  const secs = geometry(design.sections);
+  const depths = [...new Set([10, T / 2, 5, 3, T].filter((d) => d > 0 && d <= T + EPS))];
   let why = null;
-  for (const d of dias) {
-    for (const depth of depths) {
+  for (const depth of depths) {
+    // The wall only has to hold where the hole is: the narrowest outside within its depth
+    const dMin = Math.min(...secs.filter((s) => s.s0 < depth - EPS).flatMap((s) => [s.d1, s.d2]));
+    const top = dMin - 2 * cfg.minWallMm + EPS;
+    const dias = [...(limits.live?.drillAxial?.sizes ?? [])];   // drilled only; wider ones are bored
+    for (let d = Math.ceil(cfg.minDiaMm); d <= top; d++) dias.push(d);
+    for (const d of dias.filter((x) => x <= top).sort((a, b) => Math.abs(a - dMin / 2) - Math.abs(b - dMin / 2))) {
       const next = { ...design, bore: [{ len: depth, d1: d, d2: d, shape: 'line' }] };
       const probs = checkDesign(next, limits);
       if (!probs.length) return { design: next, selection: { kind: 'bore', index: 0 } };
       why ??= probs[0].message;
     }
   }
-  return { error: `Cannot add a bore: ${why ?? `the part is too thin; the boring bar cuts from ${cfg.minDiaMm} mm`}` };
+  return { error: `Cannot add a hole: ${why ?? 'the part is too thin for one'}` };
+}
+
+/** "+ Hole": the first hole, or a narrower step deeper inside the one there is. */
+export function addHole(design, limits) {
+  const bore = design.bore ?? [];
+  if (!bore.length) return addBore(design, limits);
+  const last = bore[bore.length - 1];
+  const left = lengthOf(design.sections) - lengthOf(bore);
+  for (let d = Math.floor(last.d2 - 1); d >= limits.bore.minDiaMm; d--) {
+    for (const len of [5, 3, 2].filter((l) => l <= left + EPS)) {
+      const next = { ...design, bore: [...bore, { len, d1: d, d2: d, shape: 'line' }] };
+      if (!checkDesign(next, limits).length) return { design: next, selection: { kind: 'bore', index: bore.length } };
+    }
+  }
+  return { error: 'No room for another step in the hole. Change the diameter or depth of the one there is.' };
 }
 
 // A neck for section s after prev: a plain cylinder at the diameter it may keep, and the groove that cuts it

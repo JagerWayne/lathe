@@ -6,7 +6,7 @@ import { lengthOf, profilePoints, diaAt } from './design-common.js';
 import { toolWord } from '../gcode/mill-program.js';
 
 // The 60 degree cutters in config/tools.json (threadExt and threadInt). A pitch not in here has no cutter.
-export const PITCHES = [1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4, 6];
+export const PITCHES = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4, 6];
 const HEIGHT = { out: 0.6134, in: 0.5413 };     // thread depth per mm of pitch
 const WALL_MM = 1;                              // least metal (diameter) left outside an inside thread
 const BORE_MIN = 9;                             // the internal bar does not fit a smaller bore

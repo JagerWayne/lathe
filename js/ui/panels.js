@@ -553,7 +553,7 @@ function pickMounted(key) {
 }
 function pickChisel(key) {
   state.manualChisel = key;
-  state.chiselWidthMm = THREE.MathUtils.clamp(tools.manualTools[key].widthMm, physics.chisel.width.min, physics.chisel.width.max);
+  state.chiselWidthMm = THREE.MathUtils.clamp(state.chiselSize[key] ?? tools.manualTools[key].widthMm, physics.chisel.width.min, physics.chisel.width.max);
   $('rng-chisel-w').value = state.chiselWidthMm;
   $('val-chisel-w').textContent = `${state.chiselWidthMm} mm`;
   $('grit-chips').hidden = !tools.manualTools[key].abrasive;
@@ -561,6 +561,7 @@ function pickChisel(key) {
 }
 on('rng-chisel-w', () => {
   state.chiselWidthMm = Number($('rng-chisel-w').value);
+  state.chiselSize[state.manualChisel] = state.chiselWidthMm;
   $('val-chisel-w').textContent = `${state.chiselWidthMm} mm`;
   rebuildChisel();
 }, 'input');

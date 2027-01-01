@@ -1,12 +1,13 @@
 // Part designer: bores. Pure: no DOM. Format: design-common.js.
 // A bore is drilled with the axial drill, then turned with the boring bar: G71 with a negative U
-// (the sample cycles, as in the "nut" sample), then G70. It runs before the outside.
+// (the sample cycles, as in the "nut" sample), then G70. It runs before the outside. A single straight hole whose
+// diameter is a drill size is drilled only (drillOnly), so holes under 9 mm are possible.
 import { toolWord } from '../gcode/mill-program.js';
 import { SHAPES, lengthOf, geometry, arcOf, profilePoints, diaAt } from './design-common.js';
 
 // Constants of the cutter set and the drill, not machine settings: the drill sizes are the axial
 // drills in config/tools.json (liveTools.drillAxial), and a twist drill's point is 118 degrees.
-const DRILL_SIZES = [2, 3, 4, 5, 6, 8];
+export const DRILL_SIZES = [1, 1.5, 2, 3, 4, 5, 6, 8];
 const DRILL_UNDER = 1;           // mm: the drill stays this far under the smallest bore (finish stock is 0.8)
 const TIP_DEG = 118;
 const EPS = 1e-6;
@@ -20,11 +21,13 @@ function planOf(design) {
   const bore = design.bore ?? [];
   if (!bore.length) return null;
   const dMin = Math.min(...bore.flatMap((s) => [s.d1, s.d2]));
-  const drill = DRILL_SIZES.filter((s) => s <= dMin - DRILL_UNDER + EPS).pop() ?? null;
+  const s0 = bore[0];
+  const drillOnly = bore.length === 1 && s0.shape === 'line' && s0.d1 === s0.d2 && DRILL_SIZES.includes(s0.d1);
+  const drill = drillOnly ? s0.d1 : DRILL_SIZES.filter((s) => s <= dMin - DRILL_UNDER + EPS).pop() ?? null;
   const depth = lengthOf(bore);
   // The drill goes one drill point past the bore's end (a real drilled hole has that cone). Without
   // it the simulator's turret hits the solid floor on the way out of a blind bore.
-  return { dMin, depth, drill, tipMm: drill !== null ? pointLen(drill) : 0 };
+  return { dMin, depth, drill, drillOnly, tipMm: drill !== null ? pointLen(drill) : 0 };
 }
 
 /** Problems with the bore, as [{section, feature, message}]. limits.bore: the "bore" block of config. */
@@ -52,11 +55,13 @@ export function check(design, limits) {
 
   const p = planOf(design);
   const T = lengthOf(design.sections);
-  if (p.dMin < cfg.minDiaMm - EPS) add(`the smallest bore is ${fmt(p.dMin)} mm; the boring bar cuts from ${cfg.minDiaMm} mm.`);
+  if (!p.drillOnly && p.dMin < cfg.minDiaMm - EPS) {
+    add(`the smallest bore is ${fmt(p.dMin)} mm; the boring bar cuts from ${cfg.minDiaMm} mm. A hole under ${cfg.minDiaMm} mm is drilled only, at one of these sizes: ${DRILL_SIZES.join(', ')} mm.`);
+  }
   if (p.drill === null) add(`no drill fits the smallest bore (${fmt(p.dMin)} mm).`);
   if (p.depth > T + EPS) add(`the bore is ${fmt(p.depth)} mm deep; the part is ${fmt(T)} mm long.`);
   const reach = Math.min(cfg.maxReachMm, cfg.reachPerDia * p.dMin);
-  if (p.depth > reach + EPS) {
+  if (!p.drillOnly && p.depth > reach + EPS) {
     add(`the bore is ${fmt(p.depth)} mm deep; the boring bar reaches ${fmt(reach)} mm at ${fmt(p.dMin)} mm across (${cfg.reachPerDia} times its diameter, at most ${cfg.maxReachMm} mm).`);
   }
   // A blind bore's drill point goes past its end, so that is what is left of the floor after drilling
@@ -109,15 +114,15 @@ export function lines(design, ctx) {
   const none = (message) => ({ lines: [], warnings: [message], failed: true });
   if (p.drill === null) return none('Bore: no drill fits the smallest bore. Make the bore wider.');
   const drillSt = ctx.station('drillAxial', p.drill, { tool: 'drillAxial', size: p.drill, offsetX: 0, offsetZ: 0, noseRadius: 0, tip: 0 });
-  const barSt = ctx.station('boring', null, { tool: 'boring', size: null, offsetX: 0, offsetZ: 0, noseRadius: 0.4, tip: 2 });
-  if (drillSt === null || barSt === null) return none('Bore: the tool table is full. Free a station for the drill and the boring bar.');
+  const barSt = p.drillOnly ? null : ctx.station('boring', null, { tool: 'boring', size: null, offsetX: 0, offsetZ: 0, noseRadius: 0.4, tip: 2 });
+  if (drillSt === null || (!p.drillOnly && barSt === null)) return none('Bore: the tool table is full. Free a station for the drill and the boring bar.');
 
   const { x, z } = ctx;
   const startZ = ctx.cfg.startZ;
   const aX = p.drill;                                   // start point A: the drilled hole's diameter
   const drillEnd = p.depth + p.tipMm;
   const out = [
-    `(BORE: DRILL ${n3(p.drill)} MM, THEN BORING BAR)`,
+    p.drillOnly ? `(HOLE: DRILL ${n3(p.drill)} MM)` : `(BORE: DRILL ${n3(p.drill)} MM, THEN BORING BAR)`,
     `G00 X${x(ctx.cfg.parkX)} Z${n3(ctx.cfg.parkZ)}`,   // clear the face before the turret moves in
     'G97',                                              // live tools need constant rpm, not G96
     'M09',
@@ -134,6 +139,7 @@ export function lines(design, ctx) {
     'G99',
     `G00 X${x(ctx.cfg.parkX)} Z${n3(ctx.cfg.parkZ)}`
   ];
+  if (p.drillOnly) return { lines: out, warnings: [], failed: false };
 
   // Profile from the free end inwards: diameter never grows, so G71 (internal) cuts outwards from A
   const profile = [];

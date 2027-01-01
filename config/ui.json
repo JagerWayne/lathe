@@ -59,9 +59,11 @@
     "_about": "A short note after an update, shown once on the first load of that version. Keys are the version numbers in config/version.json: the entry for the release being pushed must have the same number. Nothing shows for a version with no entry.",
     "close": "Got it",
     "notes": {
-      "0.50": {
+      "0.51": {
         "title": "What's new",
         "items": [
+          "Thinner tools: 2 and 4 mm knurling wheels, thinner chisels, end mills and drills, and holes from 1 mm.",
+          "Designer: + Hole asks only for diameter and depth, curves have two buttons, and you can start a blank part.",
           "New part designer: stack parts with + Cylinder and + Curve, then type the sizes.",
           "Move, copy or delete a part. Tick a box to cut it out as a hole, or to cut the finished part off the bar.",
           "Your part is saved and can be continued after a reload.",
@@ -219,13 +221,16 @@
     "taper": "Taper",
     "curve": "Curve",
     "hole": "Hole",
-    "holes": "Holes (cut out, from the free end)",
-    "cutOut": "Cut out of the stock (hole)",
+    "holes": "Hole (from the free end)",
+    "addHole": "+ Hole",
+    "diameter": "Diameter Ø mm",
+    "depth": "Depth mm",
+    "holeSize": "Ø{start}, {len} mm deep",
+    "newBlank": "New blank part",
+    "blankHint": "Blank canvas. Tap + Cylinder or + Curve to start.",
     "addCylinder": "+ Cylinder",
     "addCurve": "+ Curve",
     "moreMenu": "More…",
-    "holeStarts": "A hole starts at the free end.",
-    "holeShort": "The hole is {len} mm deep, the most that fits.",
     "moveUp": "Move up",
     "moveDown": "Move down",
     "copy": "Copy",
@@ -462,7 +467,9 @@
     {"key": "boring", "name": "Boring Bar", "short": "Boring", "subtitle": "Enlarge a hole", "use": "Enlarges a drilled hole. Feed in along the bore, slowly."},
     {"key": "threadExt", "name": "60° Thread Ext", "short": "Thr Ext","subtitle": "Use half-nut", "use": "Cuts an outside thread. Engage the half-nut and feed along the bar."},
     {"key": "threadInt", "name": "60° Thread Int", "short": "Thr Int","subtitle": "Inside a bore", "use": "Cuts an inside thread in a bore. Engage the half-nut and feed along."},
-    {"key": "knurl", "name": "Knurling", "short": "Knurl", "subtitle": "Press grip texture", "use": "Presses a grip texture into the bar. Feed along with power feed."}
+    {"key": "knurl", "name": "Knurling", "short": "Knurl", "subtitle": "Press grip texture", "use": "Presses a grip texture into the bar. Feed along with power feed."},
+    {"key": "knurl4", "name": "Knurling 4 mm", "short": "Knurl 4", "subtitle": "Press grip texture, narrow", "use": "A 4 mm wheel: presses a grip texture into a short knurl. Feed along with power feed."},
+    {"key": "knurl2", "name": "Knurling 2 mm", "short": "Knurl 2", "subtitle": "Press grip texture, narrowest", "use": "A 2 mm wheel: presses a grip texture into a very short knurl. Feed along with power feed."}
   ],
   "chisels": [
     {"key": "skew", "name": "Skew Chisel", "short": "Skew", "subtitle": "Crisp shearing cuts", "use": "Makes clean shearing cuts. Rest it on the tool rest and feed along the bar."},

@@ -40,7 +40,7 @@ test('what the wheel cannot knurl is refused', () => {
   const msg = (d) => check(d, limits).map((p) => p.message).join(' | ');
   assert.match(msg(design([sec(30, 24, 24)], [knurl(0, 20, 2.5)])), /pitch 2\.5 mm has no wheel/);
   assert.match(msg(design([sec(30, 24, 24)], [knurl(0, 20, 1.6, 2)])), /pattern must be/);
-  assert.match(msg(design([sec(30, 24, 24)], [knurl(0, 6)])), /at least 8 mm/);
+  assert.match(msg(design([sec(30, 24, 24)], [knurl(0, 1.5)])), /at least 2 mm/);
   assert.match(msg(design([sec(30, 24, 24)], [knurl(20, 20)])), /past the end/);
   assert.match(msg(design([sec(30, 20, 24)], [knurl(0, 20)])), /plain cylinder/);
   assert.match(msg(design([sec(30, 3, 3)], [knurl(0, 20)])), /needs at least 6 mm/);
@@ -87,8 +87,8 @@ test('the Add menu makes a knurl on the selected section, and refuses one that d
   assert.deepEqual(ok.design.features, [{ type: 'knurl', at: 4, len: 16, pitch: 1.6, pattern: 3 }]);
   const tooLong = build('knurl', { pattern: 'diamond', pitch: '1.6', offset: 10, len: 30 }, d, { kind: 'section', index: 0 }, 'on', limits);
   assert.match(tooLong.error, /must fit inside it/);
-  const short = build('knurl', { pattern: 'diamond', pitch: '1.6', offset: 0, len: 5 }, d, { kind: 'section', index: 0 }, 'on', limits);
-  assert.match(short.error, /at least 8 mm/);
+  const short = build('knurl', { pattern: 'diamond', pitch: '1.6', offset: 0, len: 1.5 }, d, { kind: 'section', index: 0 }, 'on', limits);
+  assert.match(short.error, /at least 2 mm/);
 });
 
 test('a bigger diameter within clearMm of the knurl is refused: the wheel needs clear room beside it', () => {
@@ -96,4 +96,27 @@ test('a bigger diameter within clearMm of the knurl is refused: the wheel needs 
   const neck = [sec(10, 24), sec(20, 16), sec(10, 24)];
   assert.match(msg(design(neck, [knurl(10, 10)])), /bigger diameter is within 1 mm/);
   assert.deepEqual(check(design(neck, [knurl(11.2, 8)]), limits), []);
+});
+
+test('a knurl takes the widest wheel that fits its length, and each wheel is as wide as its outline', () => {
+  const wheelOf = (len) => Object.values(designProgram(design([sec(30, 24, 24)], [knurl(0, len)]), { tools: {}, cfg: config.designProgram, faceZ: config.facingAllowanceMm }).toolsToAdd).map((t) => t.tool).filter((t) => t.startsWith('knurl'));
+  assert.deepEqual(wheelOf(8), ['knurl']);
+  assert.deepEqual(wheelOf(7.9), ['knurl4']);
+  assert.deepEqual(wheelOf(4), ['knurl4']);
+  assert.deepEqual(wheelOf(3.9), ['knurl2']);
+  assert.deepEqual(wheelOf(2), ['knurl2']);
+  for (const w of config.designProgram.knurl.wheels) {
+    const xs = tools.mountedTools[w.tool].outline.map((p) => p[0]);
+    assert.equal(Math.max(...xs) - Math.min(...xs), w.widthMm, w.tool);
+  }
+});
+
+test('the 2 mm and 4 mm wheels knurl with no alarm, and the 8 mm table entry keeps its meaning', () => {
+  assert.deepEqual(check(design([sec(30, 24, 24)], [knurl(0, 2)]), limits), []);
+  assert.deepEqual(check(design([sec(30, 24, 24)], [knurl(0, 3.9, 1.6, 3)]), limits), []);
+  for (const len of [2, 4, 7.9]) {
+    const { alarms } = runs(design([sec(30, 24, 24)], [knurl(0, len, 1.6, 4)]));
+    assert.deepEqual(alarms, [], `len ${len}`);
+  }
+  assert.ok(tools.mountedTools.knurl.sizes.includes(1.16));
 });

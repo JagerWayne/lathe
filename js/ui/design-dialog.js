@@ -14,7 +14,7 @@ import { normalise, FEATURES } from '../modules/design-common.js';
 import * as thread from '../modules/design-thread.js';
 import * as shapes from '../modules/design-shapes.js';
 import { designFromStl } from '../modules/design-from-stl.js';
-import { remove, duplicate, resize, setFeature, addSections, move, setCut, toNeck, flip, createHistory, STARTERS, selectionAt } from '../modules/design-edit.js';
+import { remove, duplicate, resize, setFeature, addSections, move, addHole, toNeck, flip, createHistory, STARTERS, selectionAt } from '../modules/design-edit.js';
 import { createView } from '../modules/design-view.js';
 import { ask } from './ask.js';
 
@@ -28,7 +28,6 @@ const HIT = 30;                                   // px: a touch this close to a
 const MIN_LEN = 0.5;                              // mm
 const MIN_D = 0;                                  // mm; 0 = a pointed or rounded nose
 const LIMITS = { maxDiaMm: CONFIG.gcode.designProgram.maxBarDiaMm, maxLenMm: CONFIG.machine.stock.length.max * 10, bore: CONFIG.gcode.designProgram.bore, groove: CONFIG.gcode.designProgram.groove, live: CONFIG.tools.liveTools, mill: CONFIG.gcode.designProgram.mill, knurl: CONFIG.gcode.designProgram.knurl };
-const SHAPES = Object.keys(t.shapes);
 const SIDED = ['groove', 'thread'];               // features with a side: out or in
 const INTS = ['sides', 'count', 'teeth'];         // typed as whole numbers
 const PITCHES = thread.PITCHES ?? [1, 1.5, 2, 3, 4, 6];
@@ -99,7 +98,6 @@ let selection = null;                             // null | { kind, index }
 let problems = [];                                // checkDesign result for the design shown
 let note = { text: '', err: false, fix: null };   // a message for the status line; fix: { index, design } when a neck or flip can cure it
 let panelMode = null;                             // null (the stack) | 'add' (the Add form) | 'menu' | 'sheet'
-let cutUndo = null;                               // { after, before }: unticking "cut out" right away puts the part back
 let stack = { key: '', syncs: [] };               // the cards on screen: rebuilt only when their list changes
 let editSyncs = [];                               // the Add form's boxes: refreshed after each change
 let add = null;                                   // the Add form: { item, sel, place, fields, values, endTouched, preview, selection, error, fixes }
@@ -239,6 +237,10 @@ function setPatch(sel, patch, final) {
 const LEN = 10;                                   // mm: a new cylinder or curve
 /** Stacks a cylinder or a curve after the open card, or at the chuck end, starting from the diameter there. */
 function addPart(shape) {
+  if (!design.sections.length) {                      // the first part on a blank canvas
+    const first = { len: 20, d1: 16, d2: shape === 'line' ? 16 : 24, shape };
+    return apply({ design: { ...design, sections: [first], bore: [], features: [] }, selection: { kind: 'section', index: 0 } });
+  }
   const index = selection?.kind === 'section' ? selection.index : design.sections.length - 1;
   const prev = design.sections[index];
   const from = prev.d2 > 0 ? prev.d2 : Math.max(prev.d1, LEN);
@@ -246,28 +248,16 @@ function addPart(shape) {
   const news = shape === 'line' ? { len: LEN, d1: other, d2: other, shape } : { len: LEN, d1: from, d2: other, shape };
   apply(addSections(design, { kind: 'section', index }, 'after', [news], [], LIMITS, t.addFailed));
 }
-/** Ticks or unticks "cut out". A hole is not where the part was, so the untick just after the tick takes it back. */
-function cutPart(sel, on) {
-  const before = design;
-  if (!on && cutUndo?.after === JSON.stringify(design)) return apply({ design: cutUndo.before, selection: cutUndo.selection });
-  const r = setCut(design, sel, on, LIMITS);
-  if (r.error) { flash(on ? `${t.holeStarts} ${r.error}` : r.error, true); return false; }
-  const was = design.sections[sel.index]?.len;
-  const cutSel = selection;
-  apply(r);
-  if (on) {
-    cutUndo = { after: JSON.stringify(design), before, selection: cutSel };
-    const depth = design.bore.at(-1).len;
-    if (depth < was) flash(t.holeShort.replace('{len}', fmt(depth)));
-  }
-  return true;
-}
 function copySel() {
   if (selection.kind !== 'section') return apply(duplicate(design, selection, LIMITS));
   const entry = shapes.ownShape(design, selection);   // keeps the curve and its features
   apply(shapes.build('own', entry, design, selection, 'after', LIMITS));
 }
-function deleteSel() { apply(remove(design, selection, LIMITS)); }
+function deleteSel() {
+  if (selection.kind === 'section' && design.sections.length === 1) return apply(blank());
+  apply(remove(design, selection, LIMITS));
+}
+const blank = () => ({ design: { ...design, sections: [], bore: [], features: [], partOff: false }, selection: null });
 
 /** Corner handles in the side view. Each one knows which section patches move it (edits(v, z)). */
 function handles() {
@@ -327,6 +317,7 @@ const halfPoints = (g, pts) => pts.map((p) => `${g.x(p.z).toFixed(1)},${g.y(p.d)
 const mirrorPoints = (g, pts) => pts.map((p) => `${g.x(p.z).toFixed(1)},${(2 * g.cy - g.y(p.d)).toFixed(1)}`).reverse();
 
 function drawEditor() {
+  if (!design.sections.length) return svg.replaceChildren();
   const W = Math.round(svg.clientWidth);
   const H = Math.round(svg.clientHeight);
   if (W < 40 || H < 40) return;                  // hidden or not laid out yet
@@ -382,7 +373,7 @@ function drawEditor() {
 
 // A corner is moved relative to where the touch started (no jump); a touch that does not move picks a section
 svg.addEventListener('pointerdown', (e) => {
-  if (!geo || drag || add) return;
+  if (!geo || drag || add || !design.sections.length) return;
   const r = svg.getBoundingClientRect();
   const x = e.clientX - r.left;
   const y = e.clientY - r.top;
@@ -455,7 +446,7 @@ function renderMessages() {
   const d = shown();
   const nodes = [];
   if (add?.error) nodes.push(para(add.error, 'dz-err'), ...fixRows(add.fixes ?? []));
-  for (const p of problems.slice(0, 3)) {
+  for (const p of d.sections.length ? problems.slice(0, 3) : []) {   // a blank part has its own hint
     const sel = problemSel(p, d);
     if (sel) nodes.push(btn(p.message, () => select(sel), 'dz-prob'));
     else nodes.push(para(p.message));
@@ -500,7 +491,7 @@ const cardName = (sel) => {
   const item = itemAt(sel);
   if (sel.kind === 'feature') return t.types[item.type];
   const what = item.shape !== 'line' ? t.curve : item.d1 === item.d2 ? t.cylinder : t.taper;
-  return sel.kind === 'bore' ? `${t.hole}: ${what}` : what;
+  return sel.kind === 'bore' ? t.hole : what;
 };
 
 function tick(label, on, set, cls) {
@@ -511,13 +502,26 @@ function tick(label, on, set, cls) {
   return row;
 }
 
+/** A curve is one of two: bulging out or curving in. */
+function curveSwitch(sel) {
+  const seg = div('dz-seg dz-curve');
+  seg.setAttribute('role', 'group');
+  const picks = [['convex', t.shapes.convex], ['concave', t.shapes.concave]].map(([id, label]) => {
+    const b = btn(label, () => setPatch(sel, { shape: id }, true));
+    editSyncs.push(() => b.setAttribute('aria-pressed', String(itemAt(sel)?.shape === id)));
+    seg.append(b);
+    return b;
+  });
+  return seg;
+}
+
 function cardBody(sel) {
   const body = div('dz-fields dz-card-body');
   const done = () => { if (JSON.stringify(design) !== JSON.stringify(history.current())) commit(); };
-  body.append(...fieldsFor(sel).map((fd) => fieldRow(fd, () => itemAt(sel)?.[fd.key], (v, final) => setPatch(sel, { [fd.key]: v }, final), done)));
+  body.append(...fieldsFor(sel).map((fd) => fieldRow(fd, () => itemAt(sel)?.[fd.key], (v, final) => setPatch(sel, fd.both ? { d1: v, d2: v } : { [fd.key]: v }, final), done)));
+  if (sel.kind !== 'feature' && itemAt(sel).shape !== 'line') body.append(curveSwitch(sel));
   const actions = div('dz-actions');
   if (sel.kind !== 'feature') {
-    body.append(tick(t.cutOut, sel.kind === 'bore', (on) => cutPart(sel, on), 'dz-check dz-cutbox'));
     const last = design[LIST[sel.kind]].length - 1;
     const up = btn(t.moveUp, () => apply(move(design, sel, -1, LIMITS)));
     const down = btn(t.moveDown, () => apply(move(design, sel, 1, LIMITS)));
@@ -548,7 +552,8 @@ function card(sel, number) {
     if (!item) return;
     title.textContent = `${number}. ${cardName(sel)}`;
     sizes.textContent = sel.kind === 'feature' ? t.cardAt.replace('{at}', fmt(item.at))
-      : t.cardSize.replace('{len}', fmt(item.len)).replace('{start}', fmt(item.d1)).replace('{end}', fmt(item.d2));
+      : (sel.kind === 'bore' && item.d1 === item.d2 ? t.holeSize : t.cardSize)
+        .replace('{len}', fmt(item.len)).replace('{start}', fmt(item.d1)).replace('{end}', fmt(item.d2));
     box.classList.toggle('bad', problems.some((p) => sameSel(problemSel(p), sel)));
   });
   return box;
@@ -565,12 +570,21 @@ function renderStack() {
     editSyncs = [];
     const list = div('dz-stack');
     const cards = (kind) => design[LIST[kind]].map((_, index) => card({ kind, index }, index + 1));
-    list.append(para(t.freeEnd, 'dz-end'), ...cards('section'), para(t.chuckEnd, 'dz-end'));
+    const blankNow = !design.sections.length;
+    const top = div('dz-top');
+    const fresh = btn(t.newBlank, newBlank);
+    fresh.disabled = blankNow;
+    top.append(para(blankNow ? '' : t.freeEnd, 'dz-end'), fresh);
+    list.append(top);
+    if (blankNow) list.append(para(t.blankHint, 'design-hint'));
+    else list.append(...cards('section'), para(t.chuckEnd, 'dz-end'));
     if (design.bore.length) list.append(heading(t.holes), ...cards('bore'));
     if (design.features.length) list.append(heading(t.features), ...cards('feature'));
-    list.append(tick(t.partOff, design.partOff, (on) => { design = { ...design, partOff: on }; commit(); return true; }, 'dz-check dz-partoff'));
+    if (!blankNow) list.append(tick(t.partOff, design.partOff, (on) => { design = { ...design, partOff: on }; commit(); return true; }, 'dz-check dz-partoff'));
     const row = div('dz-addrow');
-    row.append(btn(t.addCylinder, () => addPart('line'), 'btn primary'), btn(t.addCurve, () => addPart('convex'), 'btn primary'), btn(t.moreMenu, () => openMenu()));
+    const hole = btn(t.addHole, () => apply(addHole(design, LIMITS)), 'btn primary');
+    hole.disabled = blankNow;
+    row.append(btn(t.addCylinder, () => addPart('line'), 'btn primary'), btn(t.addCurve, () => addPart('convex'), 'btn primary'), hole, btn(t.moreMenu, () => openMenu()));
     panel.replaceChildren(list, row);
     stack = { key, syncs: editSyncs };
     editSyncs = [];
@@ -646,12 +660,12 @@ const tileGrid = (nodes) => {
     edge items only (chamfer, fillet) for that end, the way onEdge asks for them. */
 function openMenu(edge = null) {
   const body = div('dz-menu');
-  for (const g of shapes.MENU ?? []) {
+  for (const g of design.sections.length ? shapes.MENU ?? [] : []) {
     const items = g.items.filter((it) => !edge || it.places?.includes('edge'));
     if (!items.length) continue;
     body.append(heading(g.group), tileGrid(items.map((it) => tile(it, edge))));
   }
-  const mine = edge ? [] : myShapes();
+  const mine = edge || !design.sections.length ? [] : myShapes();
   if (mine.length) body.append(heading(t.myShapes), tileGrid(mine.map(ownTile)));
   if (!body.children.length) body.append(para(t.menuEmpty, 'design-hint'));
   if (!edge) {
@@ -759,13 +773,15 @@ function sizeOptions(list, current) {
 }
 
 function fieldsFor(sel) {
+  if (sel.kind === 'bore' && itemAt(sel).d1 === itemAt(sel).d2) {
+    return [{ key: 'd1', label: t.diameter, step: STEP.d1, both: true }, { key: 'len', label: t.depth, step: STEP.len }];
+  }
   if (sel.kind !== 'feature') {
     return [
-      { key: 'len', label: t.length, step: STEP.len },
+      { key: 'len', label: sel.kind === 'bore' ? t.depth : t.length, step: STEP.len },
       // Start and End are always both shown; End follows Start until End is changed (coupled)
       { key: 'd1', label: t.start, step: STEP.d1 },
-      { key: 'd2', label: t.end, step: STEP.d2 },
-      { key: 'shape', label: t.shape, options: SHAPES.map((id) => [id, t.shapes[id]]) }
+      { key: 'd2', label: t.end, step: STEP.d2 }
     ];
   }
   const f = design.features[sel.index];
@@ -856,13 +872,16 @@ function openSaveShape() {
 
 function openStart() {
   const body = div('dz-list');
-  body.append(...STARTERS.map((s) => btn(s.label, () => replaceDesign(s.design, t.startAskText))));
+  body.append(btn(t.newBlank, newBlank), ...STARTERS.map((s) => btn(s.label, () => replaceDesign(s.design, t.startAskText))));
   showSheet(t.startTitle, body);
 }
 
+/** A blank canvas: nothing on it until the first part is added. Undo brings the old part back. */
+function newBlank() { replaceDesign(blank().design, t.startAskText); }
+
 /** Puts another design on screen, after asking when the one on screen is not saved. */
 async function replaceDesign(next, askText) {
-  if (!isKept() && (await ask(t.stlAskTitle, askText, [
+  if (design.sections.length && !isKept() && (await ask(t.stlAskTitle, askText, [
     { label: t.keep, value: false, primary: true },
     { label: t.replace, value: true }
   ])) !== true) return;

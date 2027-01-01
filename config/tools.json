@@ -32,10 +32,10 @@
     "_about": "Powered cutters on the tool post. sizes and discDia in mm; flute length = clamp(dia * fluteDias, fluteMinMm, fluteMaxMm); motor boxes in cm.",
     "fluteDias": 3, "fluteMinMm": 16, "fluteMaxMm": 30, "drillPointDeg": 118, "teeth": 4,
     "motor": {"radius": 0.9, "length": 2.2},
-    "endRadial": {"name": "Radial End Mill", "use": "Mills flats and slots in the side of the bar. Feed in toward the centre.", "kind": "radial", "sizes": [3, 4, 6, 8, 10, 16, 20], "defaultSize": 6},
-    "endAxial": {"name": "Axial End Mill", "use": "Mills the end of the bar, cutter in line with it. Feed in along the axis.", "kind": "axial", "sizes": [3, 4, 6, 8, 10], "defaultSize": 6},
-    "drillRadial": {"name": "Radial Drill", "use": "Drills a hole across the side of the bar. Feed straight in.", "kind": "radial", "drill": true, "sizes": [2, 3, 4, 5, 6, 8], "defaultSize": 4},
-    "drillAxial": {"name": "Axial Drill", "use": "Drills a hole in the end of the bar. Feed straight in, along the axis.", "kind": "axial", "drill": true, "sizes": [2, 3, 4, 5, 6, 8], "defaultSize": 4},
+    "endRadial": {"name": "Radial End Mill", "use": "Mills flats and slots in the side of the bar. Feed in toward the centre.", "kind": "radial", "sizes": [1, 2, 3, 4, 6, 8, 10, 16, 20], "defaultSize": 6},
+    "endAxial": {"name": "Axial End Mill", "use": "Mills the end of the bar, cutter in line with it. Feed in along the axis.", "kind": "axial", "sizes": [1, 2, 3, 4, 6, 8, 10], "defaultSize": 6},
+    "drillRadial": {"name": "Radial Drill", "use": "Drills a hole across the side of the bar. Feed straight in.", "kind": "radial", "drill": true, "sizes": [1, 1.5, 2, 3, 4, 5, 6, 8], "defaultSize": 4},
+    "drillAxial": {"name": "Axial Drill", "use": "Drills a hole in the end of the bar. Feed straight in, along the axis.", "kind": "axial", "drill": true, "sizes": [1, 1.5, 2, 3, 4, 5, 6, 8], "defaultSize": 4},
     "gear": {"name": "Gear Cutter", "use": "Cuts one tooth gap at a time. Feed in to depth, then divide for the next.", "kind": "gear", "modules": [0.5, 1, 1.5, 2], "defaultSize": {"module": 1, "number": 3}}
   },
   "mountedTools": {
@@ -133,8 +133,8 @@
     "form": {
       "name": "Round-Nose Form",
       "unit": "mm",
-      "sizes": [2, 3, 4, 6, 8, 10, 12],
-      "labels": ["2 mm", "3 mm", "4 mm", "6 mm", "8 mm", "10 mm", "12 mm"],
+      "sizes": [1, 1.5, 2, 3, 4, 6, 8, 10, 12],
+      "labels": ["1 mm", "1.5 mm", "2 mm", "3 mm", "4 mm", "6 mm", "8 mm", "10 mm", "12 mm"],
       "defaultSize": 6,
       "model": "ground",
       "shape": "round",
@@ -146,8 +146,8 @@
     "threadExt": {
       "name": "60° Thread (ext)",
       "unit": "mm",
-      "sizes": [1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4, 6],
-      "labels": ["60° 1 mm", "60° 1.25 mm", "60° 1.5 mm", "60° 1.75 mm", "60° 2 mm", "60° 2.5 mm", "60° 3 mm", "60° 4 mm", "60° 6 mm"],
+      "sizes": [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4, 6],
+      "labels": ["60° 0.5 mm", "60° 0.75 mm", "60° 1 mm", "60° 1.25 mm", "60° 1.5 mm", "60° 1.75 mm", "60° 2 mm", "60° 2.5 mm", "60° 3 mm", "60° 4 mm", "60° 6 mm"],
       "defaultSize": 4,
       "model": "threadExternal",
       "shape": "vee",
@@ -161,8 +161,8 @@
     "threadInt": {
       "name": "60° Thread (int)",
       "unit": "mm",
-      "sizes": [1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4, 6],
-      "labels": ["60° 1 mm", "60° 1.25 mm", "60° 1.5 mm", "60° 1.75 mm", "60° 2 mm", "60° 2.5 mm", "60° 3 mm", "60° 4 mm", "60° 6 mm"],
+      "sizes": [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4, 6],
+      "labels": ["60° 0.5 mm", "60° 0.75 mm", "60° 1 mm", "60° 1.25 mm", "60° 1.5 mm", "60° 1.75 mm", "60° 2 mm", "60° 2.5 mm", "60° 3 mm", "60° 4 mm", "60° 6 mm"],
       "defaultSize": 4,
       "model": "bar",
       "shape": "vee",
@@ -191,6 +191,42 @@
         [-4, 0],
         [4, 0],
         [4, 16]
+      ],
+      "finish": 0.5
+    },
+    "knurl2": {
+      "name": "Knurling 2 mm",
+      "unit": "mm",
+      "_sizes": "As knurl: pattern plus pitch in cm. The wheel is 2 mm wide.",
+      "sizes": [1.1, 1.16, 1.2, 3.1, 3.16, 3.2, 4.1, 4.16, 4.2],
+      "labels": ["Diamond 1.0 mm", "Diamond 1.6 mm", "Diamond 2.0 mm", "Straight 1.0 mm", "Straight 1.6 mm", "Straight 2.0 mm", "Diagonal 1.0 mm", "Diagonal 1.6 mm", "Diagonal 2.0 mm"],
+      "defaultSize": 1.2,
+      "model": "knurl",
+      "shape": "polygon",
+      "knurl": true,
+      "outline": [
+        [-1, 16],
+        [-1, 0],
+        [1, 0],
+        [1, 16]
+      ],
+      "finish": 0.5
+    },
+    "knurl4": {
+      "name": "Knurling 4 mm",
+      "unit": "mm",
+      "_sizes": "As knurl: pattern plus pitch in cm. The wheel is 4 mm wide.",
+      "sizes": [1.1, 1.16, 1.2, 3.1, 3.16, 3.2, 4.1, 4.16, 4.2],
+      "labels": ["Diamond 1.0 mm", "Diamond 1.6 mm", "Diamond 2.0 mm", "Straight 1.0 mm", "Straight 1.6 mm", "Straight 2.0 mm", "Diagonal 1.0 mm", "Diagonal 1.6 mm", "Diagonal 2.0 mm"],
+      "defaultSize": 1.2,
+      "model": "knurl",
+      "shape": "polygon",
+      "knurl": true,
+      "outline": [
+        [-2, 16],
+        [-2, 0],
+        [2, 0],
+        [2, 16]
       ],
       "finish": 0.5
     },
@@ -247,8 +283,8 @@
     "square": {
       "name": "Square Nose",
       "unit": "mm",
-      "sizes": [2, 3, 4, 6, 8, 10],
-      "labels": ["2 mm", "3 mm", "4 mm", "6 mm", "8 mm", "10 mm"],
+      "sizes": [1, 1.5, 2, 3, 4, 6, 8, 10],
+      "labels": ["1 mm", "1.5 mm", "2 mm", "3 mm", "4 mm", "6 mm", "8 mm", "10 mm"],
       "defaultSize": 6,
       "model": "ground",
       "shape": "ground",
@@ -264,6 +300,7 @@
     "skew": {
       "name": "Skew Chisel",
       "widthMm": 8,
+      "widthsMm": [2, 4, 6, 8, 12],
       "front": "skew",
       "skewAngle": 25,
       "model": "flat",
@@ -273,6 +310,7 @@
     "roughing": {
       "name": "Roughing Gouge",
       "widthMm": 15,
+      "widthsMm": [4, 8, 12, 15],
       "front": "parabola",
       "sag": 0.12,
       "model": "gouge",
@@ -282,6 +320,7 @@
     "spindle": {
       "name": "Spindle Gouge",
       "widthMm": 8,
+      "widthsMm": [2, 4, 6, 8],
       "front": "ellipse",
       "noseRatio": 1.2,
       "model": "gouge",
@@ -291,6 +330,7 @@
     "detail": {
       "name": "Detail Gouge",
       "widthMm": 6,
+      "widthsMm": [2, 4, 6],
       "front": "ellipse",
       "noseRatio": 2.2,
       "model": "gouge",
@@ -300,6 +340,7 @@
     "bowl": {
       "name": "Bowl Gouge",
       "widthMm": 10,
+      "widthsMm": [4, 6, 8, 10],
       "front": "ellipse",
       "noseRatio": 0.8,
       "model": "gouge",
@@ -309,6 +350,7 @@
     "scraper": {
       "name": "Round-Nose Scraper",
       "widthMm": 10,
+      "widthsMm": [2, 4, 6, 10],
       "front": "ellipse",
       "noseRatio": 1.0,
       "model": "flat",
@@ -318,6 +360,7 @@
     "diamond": {
       "name": "Diamond Parting",
       "widthMm": 4,
+      "widthsMm": [2, 3, 4],
       "front": "vee",
       "slope": 0.8,
       "model": "flat",
@@ -327,6 +370,7 @@
     "spiral": {
       "name": "Spiraling Wheel",
       "widthMm": 6,
+      "widthsMm": [2, 4, 6, 8],
       "front": "flat",
       "model": "spiral",
       "backMm": 8,

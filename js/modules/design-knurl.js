@@ -1,6 +1,6 @@
 // Part designer: knurling, a grip texture pressed into a plain outside cylinder by the knurl wheel. Pure: no DOM.
-// Format: design-common.js. The wheel is wheelMm wide; its centre runs from the feature's start + wheelMm/2 to its
-// end - wheelMm/2, so the grip covers exactly at..at+len. The wheel sinks pressMm into the bar (the simulator
+// Format: design-common.js. The widest wheel (config/gcode.json knurl.wheels: 8, 4 or 2 mm) that fits the length is used;
+// its centre runs from the feature's start + half its width to its end - half its width, so the grip covers exactly at..at+len. The wheel sinks pressMm into the bar (the simulator
 // refuses more than 1.5 mm). Tool size = pattern + pitch / 10, the knurl sizes in config/tools.json.
 import { lengthOf, profilePoints, diaAt } from './design-common.js';
 import { toolWord } from '../gcode/mill-program.js';
@@ -59,11 +59,12 @@ export function lines(design, ctx) {
   const cfg = ctx.cfg.knurl;
   const pts = profilePoints(design);
   const out = [];
-  const h = cfg.wheelMm / 2;
   const clear = ctx.barDia + 2 * cfg.clearanceMm;   // outside the bar: every move to and from here is clear
   for (const { f } of knurls(design)) {
+    const wheel = cfg.wheels.find((w) => w.widthMm <= f.len + EPS);
+    const h = wheel.widthMm / 2;
     const size = sizeOf(f);
-    const station = ctx.station('knurl', size, { tool: 'knurl', size, offsetX: 0, offsetZ: 0, noseRadius: 0, tip: 0 });
+    const station = ctx.station(wheel.tool, size, { tool: wheel.tool, size, offsetX: 0, offsetZ: 0, noseRadius: 0, tip: 0 });
     if (station === null) {
       return { lines: [], warnings: ['The tool table is full. Free a station for the knurling wheel.'], failed: true };
     }

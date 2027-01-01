@@ -28,7 +28,7 @@ const num = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0;
 
 /** A design from storage or a file, or null if it is not one. Values out of range are left for the checks. */
 export function normalise(raw, { materials, defaultMaterial }) {
-  if (!raw || typeof raw !== 'object' || !Array.isArray(raw.sections) || !raw.sections.length) return null;
+  if (!raw || typeof raw !== 'object' || !Array.isArray(raw.sections)) return null;   // no sections: a blank part
   const list = (v) => (Array.isArray(v) ? v : []);
   const section = (s) => (s && num(s.len) && num(s.d1) && num(s.d2) && SHAPES.includes(s.shape)
     ? { len: s.len, d1: s.d1, d2: s.d2, shape: s.shape } : null);

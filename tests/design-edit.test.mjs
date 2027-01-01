@@ -267,27 +267,6 @@ test('move works on bore sections; a bore move that breaks a rule is refused', (
   assert.match(E.move(wider, sel('bore', 1), -1, limits).error, /^Cannot move: /);
 });
 
-test('setCut: a section cut out becomes a hole, and a hole put back becomes a section', () => {
-  const d = design([sec(10, 20), sec(10, 30), sec(10, 24)]);
-  const cut = E.setCut(d, sel('section', 1), true, limits);
-  assert.equal(outcome(cut, 'cut out'), 'ok');
-  assert.deepEqual(cut.selection, sel('bore', 0));
-  assert.equal(cut.design.sections.length, 2);
-  assert.equal(cut.design.bore.length, 1);
-  assert.equal(cut.design.bore[0].len, 10);
-  assert.ok(cut.design.bore[0].d1 <= 17);
-  const back = E.setCut(cut.design, sel('bore', 0), false, limits);
-  assert.equal(outcome(back, 'put back'), 'ok');
-  assert.deepEqual(back.selection, sel('section', 2));
-  assert.deepEqual(back.design.bore, []);
-  assert.deepEqual(back.design.sections[2], sec(10, 24));
-});
-
-test('setCut refuses the last section, and a put-back with no hole selected', () => {
-  assert.match(E.setCut(design([sec(10, 20)]), sel('section', 0), true, limits).error, /at least one section/);
-  assert.match(E.setCut(design([sec(10, 20), sec(10, 24)]), sel('section', 0), false, limits).error, /bore section/);
-});
-
 test('resize with keep: a checkDesign problem stays on the card; a feature crossing still refuses', () => {
   const d = design([sec(10, 20)], [{ type: 'groove', side: 'out', at: 2, width: 4, dia: 10 }]);
   const kept = E.resize(d, sel('section', 0), { d1: 200, d2: 200 }, limits, true);
@@ -313,4 +292,16 @@ test('a kept length never strands a feature past the end of its section', () => 
   assert.match(E.resize(bolt, sel, { len: 2 }, limits, true).error, /does not fit in 2 mm/);
   const r = E.resize(bolt, sel, { len: 25 }, limits, true);
   assert.equal(r.design.features.find((f) => f.type === 'flats').at, 25);
+});
+
+test('addHole: a hole on the default two-step part, a narrower step inside a wide one', () => {
+  const d = design([sec(20, 10), sec(30, 16)]);
+  const r = E.addHole(d, limits);
+  assert.equal(r.error, undefined);
+  assert.equal(r.selection.kind, 'bore');
+  const wide = E.addHole(design([sec(30, 30)]), limits);
+  assert.equal(wide.error, undefined);
+  const two = E.addHole(wide.design, limits);
+  assert.equal(two.design.bore.length, 2);
+  assert.ok(two.design.bore[1].d1 < two.design.bore[0].d1);
 });

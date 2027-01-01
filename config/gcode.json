@@ -116,13 +116,14 @@
       "tip": {"out": 8, "in": 6}
     },
     "knurl": {
-      "_about": "Knurling for the part designer (js/modules/design-knurl.js). The wheel is wheelMm wide (minDiaMm: the least bar it is pressed into; clearMm: how far a bigger diameter may stand beside it) and its centre runs from the feature's start + wheelMm/2 to its end - wheelMm/2, so the grip covers the whole length. pressMm: how far the wheel sinks into the bar (the simulator refuses more than 1.5 mm). rpm: spindle speed. feedMmRev: feed along; plungeMmRev: feed in and out. clearanceMm: gap to the bar when the wheel is clear. pitchesMm: the pitches a wheel comes in. patterns: 1 diamond, 3 straight, 4 diagonal. The tool size is pattern + pitch / 10 (1.16 = diamond 1.6 mm), as in config/tools.json knurl.sizes.",
+      "_about": "Knurling for the part designer (js/modules/design-knurl.js). The wheels (wheels: widthMm and the tool in config/tools.json) are 8, 4 and 2 mm wide; a knurl takes the widest that fits its length, and wheelMm is the narrowest (the least knurl length). minDiaMm: the least bar it is pressed into; clearMm: how far a bigger diameter may stand beside it. The wheel's centre runs from the feature's start + half its width to its end - half its width, so the grip covers the whole length. pressMm: how far the wheel sinks into the bar (the simulator refuses more than 1.5 mm). rpm: spindle speed. feedMmRev: feed along; plungeMmRev: feed in and out. clearanceMm: gap to the bar when the wheel is clear. pitchesMm: the pitches a wheel comes in. patterns: 1 diamond, 3 straight, 4 diagonal. The tool size is pattern + pitch / 10 (1.16 = diamond 1.6 mm), as in config/tools.json knurl.sizes.",
       "rpm": 180,
       "feedMmRev": 0.2,
       "plungeMmRev": 0.05,
       "pressMm": 0.8,
       "clearanceMm": 2,
-      "wheelMm": 8,
+      "wheelMm": 2,
+      "wheels": [{"widthMm": 8, "tool": "knurl"}, {"widthMm": 4, "tool": "knurl4"}, {"widthMm": 2, "tool": "knurl2"}],
       "minDiaMm": 6,
       "clearMm": 1,
       "pitchesMm": [1, 1.6, 2],

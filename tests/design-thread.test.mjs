@@ -88,3 +88,17 @@ test('the coarse metric pitches M8, M12 and M20 are cut at their lead, with a cu
     assert.match(p.text, new RegExp(`F${P}\\n|F${P}$`, 'm'));
   }
 });
+
+test('the 0.5 and 0.75 mm pitches have cutters, and their G76 lines compile with no alarm', () => {
+  for (const P of [0.5, 0.75]) {
+    for (const side of ['out', 'in']) {
+      const d = side === 'out' ? design([sec(30, 24, 24)], [thread(0, 20, P), groove(20, 3, 20.5)]) : design([sec(40, 30, 30)], [thread(0, 20, P, 'in'), groove(20, 3, 17, 'in')], [sec(40, 14, 14)]);
+      assert.deepEqual(check(d), [], `${P} ${side}`);
+      const p = designProgram(d, { tools: { ...config.tools }, cfg: config.designProgram, faceZ: config.facingAllowanceMm });
+      assert.deepEqual(p.warnings, []);
+      const b = blankFor(d, limits);
+      const r = compile(p.text, { ...config, tools: { ...config.tools, ...p.toolsToAdd }, workOffsets: { G54: { x: 0, z: b.lenMm - config.facingAllowanceMm } }, start: { x: 150, z: 50 } });
+      assert.deepEqual(r.alarms, [], `${P} ${side}`);
+    }
+  }
+});
