@@ -4,13 +4,13 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { compile } from '../js/gcode/interpreter.js';
 import { checkDesign, blankFor, designProgram } from '../js/modules/design-program.js';
-import { shapeAt } from '../js/modules/design-common.js';
+import { shapeAt, fromStored, toStored } from '../js/modules/design-common.js';
 
 const config = JSON.parse(readFileSync(new URL('../config/gcode.json', import.meta.url)));
 const cfg = config.designProgram;
 const limits = { maxDiaMm: cfg.maxBarDiaMm, maxLenMm: 200, groove: cfg.groove };
 const sec = (len, d1, d2, shape = 'line') => ({ len, d1, d2, shape });
-const design = (sections, features = []) => ({ material: 'maple', partOff: false, sections, features });
+const design = (sections, features = []) => fromStored({ material: 'maple', partOff: false, sections, features });
 const groove = (at, width, dia, side = 'out') => ({ type: 'groove', side, at, width, dia });
 const messages = (d, lim = limits) => checkDesign(d, lim).map((p) => p.message);
 
@@ -82,7 +82,8 @@ test('a full tool table with no parting blade writes no program', () => {
 
 test('no rapid move of the blade enters the part (balls, several dips, a groove beside them)', async () => {
   const { designProgram } = await import('../js/modules/design-program.js');
-  const { profilePoints, diaAt } = await import('../js/modules/design-common.js');
+  const { profilePoints, radiusAt } = await import('../js/modules/design-common.js');
+  const diaAt = (pts, z) => { const r = radiusAt(pts, z); return r === null ? null : 2 * r; };   // the model holds radii
   const tools = JSON.parse(readFileSync(new URL('../config/tools.json', import.meta.url)));
   const s = (len, d1, d2 = d1, shape = 'line') => ({ len, d1, d2, shape });
   const parts = [
@@ -105,7 +106,7 @@ test('no rapid move of the blade enters the part (balls, several dips, a groove 
           // program Z is the blade's far edge: the blade (1 mm here) covers part z from -pz - 1 to -pz
           for (let q = -pz - 1 + 0.01; q < -pz; q += 0.1) {
             const g = d.features.find((f) => q > f.at && q < f.at + f.width);   // already cut by the groove
-            const dia = g ? g.dia : diaAt(pts, q);
+            const dia = g ? 2 * g.floorR : diaAt(pts, q);
             if (dia !== null) assert.ok(px >= dia - 0.01, `${line}: X${px.toFixed(2)} is inside ${dia.toFixed(2)} at z ${q.toFixed(2)}`);
           }
         }

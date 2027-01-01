@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { insertOf, reachDeg, wallDeg, flankProblems, narrowerInsert, flankMessage, stepFlank, SHAPES } from '../js/modules/insert.js';
 import { flankWarning, finishEntry, designProgram } from '../js/modules/design-program.js';
 import { compile } from '../js/gcode/interpreter.js';
+import { fromStored } from '../js/modules/design-common.js';
 
 const config = JSON.parse(readFileSync(new URL('../config/gcode.json', import.meta.url)));
 const near = (a, b, tol = 1e-6) => assert.ok(Math.abs(a - b) <= tol, `${a} != ${b}`);
@@ -92,9 +93,9 @@ test('G-code: a turning station with a steep feed gets one warning on that feed 
 
 test('the designer: the outside profile warns, a stepped shaft does not', () => {
   const tools = config.tools;
-  const shaft = { sections: [{ len: 10, d1: 16, d2: 16, shape: 'line' }, { len: 15, d1: 24, d2: 24, shape: 'line' }] };
+  const shaft = fromStored({ sections: [{ len: 10, d1: 16, d2: 16, shape: 'line' }, { len: 15, d1: 24, d2: 24, shape: 'line' }] });
   assert.equal(flankWarning(shaft, tools), null);
-  const steep = { sections: [{ len: 5, d1: 10, d2: 27.32, shape: 'line' }] };   // 60 deg wall
+  const steep = fromStored({ sections: [{ len: 5, d1: 10, d2: 27.32, shape: 'line' }] });   // 60 deg wall
   assert.match(flankWarning(steep, tools), /^Back flank: /);
   assert.match(flankWarning(steep, tools), /Try a D insert/);
   const v = { 1: { tool: 'turnRH', noseRadius: 0.8, shape: 'V' } };
@@ -104,7 +105,7 @@ test('the designer: the outside profile warns, a stepped shaft does not', () => 
 
 test('the designer program still writes, with the flank warning listed', () => {
   const cfg = config.designProgram;
-  const steep = { material: 'maple', partOff: false, sections: [{ len: 5, d1: 10, d2: 27.32, shape: 'line' }] };
+  const steep = fromStored({ material: 'maple', partOff: false, sections: [{ len: 5, d1: 10, d2: 27.32, shape: 'line' }] });
   const p = designProgram(steep, { tools: config.tools, cfg, faceZ: config.facingAllowanceMm });
   assert.ok(p.text.length > 0);
   assert.equal(p.warnings.length, 1);

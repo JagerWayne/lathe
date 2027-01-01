@@ -3,12 +3,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { blankFor, designProgram } from '../js/modules/design-program.js';
+import { fromStored } from '../js/modules/design-common.js';
 
 const config = JSON.parse(readFileSync(new URL('../config/gcode.json', import.meta.url)));
 const cfg = config.designProgram;
 const limits = { maxDiaMm: cfg.maxBarDiaMm, maxLenMm: 200, groove: cfg.groove };
 const sec = (len, d1, d2, shape = 'line') => ({ len, d1, d2, shape });
-const part = { material: 'maple', partOff: false, sections: [sec(10, 16, 16), sec(15, 24, 24)] };   // 24 mm + 2 mm allowance = 26 mm
+const part = fromStored({ material: 'maple', partOff: false, sections: [sec(10, 16, 16), sec(15, 24, 24)] });   // 24 mm + 2 mm allowance = 26 mm
 
 test('without rounding the blank is the part plus allowances', () => {
   const b = blankFor(part, limits);
@@ -23,7 +24,7 @@ test('with the standard bars a blank rounds up to the next bar size', () => {
 });
 
 test('a size above the last standard bar is kept', () => {
-  const big = { ...part, sections: [sec(10, 120, 120)] };
+  const big = fromStored({ ...part, sections: [sec(10, 120, 120)] });
   assert.equal(blankFor(big, { ...limits, maxDiaMm: 200 }, cfg.standardBar).diaMm, 122);
 });
 

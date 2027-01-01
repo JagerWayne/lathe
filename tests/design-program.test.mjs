@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { compile } from '../js/gcode/interpreter.js';
 import { arcPoints } from '../js/gcode/arcs.js';
 import { checkDesign, blankFor, profilePoints, designProgram, BLANK } from '../js/modules/design-program.js';
-import { envelopeOf } from '../js/modules/design-common.js';
+import { envelopeOf, fromStored } from '../js/modules/design-common.js';
 import { bladeFor } from '../js/modules/design-groove.js';
 
 const config = JSON.parse(readFileSync(new URL('../config/gcode.json', import.meta.url)));
@@ -13,7 +13,13 @@ const cfg = config.designProgram;
 const limits = { maxDiaMm: cfg.maxBarDiaMm, maxLenMm: 200, groove: cfg.groove };
 const near = (a, b, tol = 1e-6) => assert.ok(Math.abs(a - b) <= tol, `${a} != ${b}`);
 const sec = (len, d1, d2, shape = 'line') => ({ len, d1, d2, shape });
-const design = (sections, extra = {}) => ({ material: 'maple', partOff: false, sections, ...extra });
+const design = (sections, extra = {}) => fromStored({ material: 'maple', partOff: false, sections, ...extra });
+// The model holds radii; these read it back in diameters
+const points = (d) => profilePoints(d).map((p) => ({ z: p.z, d: 2 * p.r }));
+const envelope = (sections) => {
+  const e = envelopeOf(sections);
+  return { pieces: e.pieces.map((p) => ({ ...p, d0: 2 * p.r0, d1: 2 * p.r1 })), dips: e.dips.map((d) => ({ ...d, top: 2 * d.topR, low: 2 * d.lowR })) };
+};
 const total = (d) => d.sections.reduce((t, s) => t + s.len, 0);
 
 // Every program is compiled with the bar the screen would mount (G54 Z = bar length less the facing)
@@ -64,37 +70,37 @@ test('checkDesign passes a valid part and names the rule that fails', () => {
 });
 
 test('profilePoints: a step is two points at one z; arcs bulge the right way', () => {
-  const steps = profilePoints(CASES.steppedShaft);
+  const steps = points(CASES.steppedShaft);
   const atTen = steps.filter((p) => p.z === 10).map((p) => p.d);
   assert.deepEqual(atTen, [16, 24]);
-  assert.equal(profilePoints(CASES.taper).at(-1).z, 20);
+  assert.equal(points(CASES.taper).at(-1).z, 20);
   // Convex: outside the chord between the ends; concave: inside it
   const chord = (d1, d2, z) => d1 + (d2 - d1) * z / 10;
-  const convex = profilePoints(CASES.convexArc);
-  const concave = profilePoints(design([sec(10, 4, 24, 'concave')]));
+  const convex = points(CASES.convexArc);
+  const concave = points(design([sec(10, 4, 24, 'concave')]));
   const mid = (pts) => pts.reduce((best, p) => (Math.abs(p.z - 5) < Math.abs(best.z - 5) ? p : best));
   assert.ok(mid(convex).d > chord(4, 24, mid(convex).z) + 5, 'convex bulges outward');
   assert.ok(mid(concave).d < chord(4, 24, mid(concave).z) - 5, 'concave cuts inward');
   // Far end of a rounded nose from diameter 0 sits on the axis at z = 0
-  assert.equal(profilePoints(CASES.roundNoseFromZero)[0].d, 0);
+  assert.equal(points(CASES.roundNoseFromZero)[0].d, 0);
 });
 
 test('envelopeOf: the running maximum is cut by G71, the parts under it are dips', () => {
   // A ball: rising to 20 at z = 13, falling back to 6 at z = 20, then the stem. The falling side and the stem are one dip.
-  assert.deepEqual(envelopeOf(CASES.ball.sections).dips.map((d) => [d.a, d.b, d.top, d.low, d.section]), [[13, 26, 20, 6, 2]]);
+  assert.deepEqual(envelope(CASES.ball.sections).dips.map((d) => [d.a, d.b, d.top, d.low, d.section]), [[13, 26, 20, 6, 2]]);
   // A double taper: the second and third sections sit under the first one's 20 mm, so one dip from 10 to 30
-  assert.deepEqual(envelopeOf(CASES.doubleTaper.sections).dips.map((d) => [d.a, d.b, d.top, d.low, d.section]), [[10, 30, 20, 10, 1]]);
+  assert.deepEqual(envelope(CASES.doubleTaper.sections).dips.map((d) => [d.a, d.b, d.top, d.low, d.section]), [[10, 30, 20, 10, 1]]);
   // The envelope is never smaller than the one before it, and a rising section is split where it crosses the maximum
   let top = 0;
-  for (const p of envelopeOf(CASES.doubleTaper.sections).pieces) {
+  for (const p of envelope(CASES.doubleTaper.sections).pieces) {
     assert.ok(p.d0 >= top - 1e-9 && p.d1 >= top - 1e-9, 'envelope never gets smaller');
     top = Math.max(top, p.d1);
   }
-  const split = envelopeOf([sec(10, 10, 30)]).pieces;   // rising through 20 at z = 5: flat-free, one line, no dip
+  const split = envelope(fromStored({ sections: [sec(10, 10, 30)] }).sections).pieces;   // rising through 20 at z = 5: flat-free, one line, no dip
   assert.equal(split.length, 1);
-  assert.deepEqual(envelopeOf([sec(10, 20, 20), sec(10, 10, 30)]).dips.map((d) => [d.a, d.b]), [[10, 15]]);   // flat dip to the crossing
+  assert.deepEqual(envelope(fromStored({ sections: [sec(10, 20, 20), sec(10, 10, 30)] }).sections).dips.map((d) => [d.a, d.b]), [[10, 15]]);   // flat dip to the crossing
   // An arc that rises through the maximum keeps its centre: the split piece is the same arc
-  const arc = envelopeOf([sec(10, 20, 20), sec(10, 6, 30, 'convex')]).pieces.at(-1);
+  const arc = envelope(fromStored({ sections: [sec(10, 20, 20), sec(10, 6, 30, 'convex')] }).sections).pieces.at(-1);
   assert.ok(arc.arc && arc.arc.convex && Math.abs(arc.d0 - 20) < 1e-6);
 });
 
@@ -187,7 +193,7 @@ test('material class speeds replace the defaults; a class not listed keeps them'
 test('arcs stay one-way whichever side is longer', () => {
   for (const shape of ['convex', 'concave']) {
     for (const [len, d2] of [[20, 16], [3, 26], [10, 26]]) {
-      const pts = profilePoints({ sections: [{ len, d1: 6, d2, shape }] });
+      const pts = points(fromStored({ sections: [{ len, d1: 6, d2, shape }] }));
       pts.slice(1).forEach((p, i) => {
         assert.ok(p.z >= pts[i].z - 1e-6 && p.d >= pts[i].d - 1e-6, `${shape} ${len}/${d2} turns back`);
       });

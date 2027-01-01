@@ -1,18 +1,18 @@
 // Part designer: the 3D view the user taps. See design-common.js for the format.
 //
 //   createView(container, { onSelect(selection), onInsert(sectionIndex, 'before'|'after'),
-//                           onDim(key 'len'|'d1'|'d2'),
-//                           onDrag(sectionIndex, 'start'|'end', {len, d}, done),
+//                           onDim(key 'len'|'r1'|'r2'),
+//                           onDrag(sectionIndex, 'start'|'end', {len, r}, done),
 //                           onEdge(sectionIndex, 'start'|'end') })
 //     -> { show(design, selection, { mode }), resetView(), dispose() }
 // selection = null | { kind: 'section'|'bore'|'feature', index }
 // mode 'select' (default): + markers add a section before/after the selected one.
 // mode 'edit': a handle at each end of the selected section instead. Dragging it along the axis sets len,
-//   dragging it radially sets that end's diameter (0.5 mm steps). onDrag reports the whole pair {len, d}
+//   dragging it radially sets that end's size (0.5 mm steps of diameter). onDrag reports the whole pair {len, r}
 //   (the one not dragged is unchanged) with done=false while dragging and done=true at release; the caller
 //   applies it and calls show again. The view never edits the design. A tap near an end ring of any section
 //   calls onEdge. The selected section's size labels (length, Start, End diameter) are tappable: onDim(key).
-// The design's diameters may get smaller towards the chuck (balls, necks): nothing here assumes they grow.
+// The design's radii may get smaller towards the chuck (balls, necks): nothing here assumes they grow.
 import * as THREE from 'three';
 import { shapeAt, geometry as spans, profilePoints, lengthOf } from './design-common.js';
 
@@ -62,7 +62,7 @@ function addStyle() {
 }
 
 // Distance range (mm from the free end) a feature covers, as shapeAt reads it.
-const span = (f) => (f.type === 'crossHole' ? [f.at - f.dia / 2, f.at + f.dia / 2] : [f.at, f.at + (f.len ?? f.width ?? 0)]);
+const span = (f) => (f.type === 'crossHole' ? [f.at - f.holeR, f.at + f.holeR] : [f.at, f.at + (f.len ?? f.width ?? 0)]);
 
 // Surface of the design: outer and inner walls and both end rings, sampled at every edge and at most every
 // total/160 mm. Gears get more angles. Each vertex keeps its z, its wall and its base colour (threads are a band).
@@ -129,7 +129,7 @@ function sample(design) {
   geo.setAttribute('color', colAttr);
   geo.setIndex(idx);
   geo.computeVertexNormals();
-  const maxR = Math.max(...profilePoints({ sections: design.sections }).map((p) => p.d)) / 2;
+  const maxR = Math.max(...profilePoints({ sections: design.sections }).map((p) => p.r));
   return { geo, base: colour, colAttr, zOf, inOf, total, maxR };
 }
 
@@ -243,7 +243,7 @@ export function createView(container, {
     b.addEventListener('click', () => onDim(k));
     return b;
   };
-  const dims = { len: dim('len'), d1: dim('d1'), d2: dim('d2') };
+  const dims = { len: dim('len'), r1: dim('r1'), r2: dim('r2') };
   const handleEl = {};
   for (const end of ['start', 'end']) {
     handleEl[end] = document.createElement('div');
@@ -251,7 +251,7 @@ export function createView(container, {
     handleEl[end].hidden = true;
     handleEl[end].setAttribute('aria-hidden', 'true');
   }
-  ui.append(tools, before, after, freeLabel, chuckLabel, dims.len, dims.d1, dims.d2, handleEl.start, handleEl.end);
+  ui.append(tools, before, after, freeLabel, chuckLabel, dims.len, dims.r1, dims.r2, handleEl.start, handleEl.end);
   container.append(canvas, ui);
 
   let part = null;                 // {mesh, geo, base, colAttr, zOf, inOf, total, maxR}
@@ -355,12 +355,13 @@ export function createView(container, {
     return { x: ((v.x + 1) / 2) * container.clientWidth, y: ((1 - v.y) / 2) * container.clientHeight };
   }
 
-  // The end ring of section index at one end: the centre's x (cm), the radius (cm) and the diameter (mm)
+  // The end ring of section index at one end: the centre's x (cm), the radius (cm) and the model radius (mm)
   function ringOf(index, end) {
     const g = spans(design.sections)[index];
     const sec = design.sections[index];
     const start = end === 'start';
-    return { zc: (start ? g.s0 : g.s1) / 10, r: (start ? sec.d1 : sec.d2) / 20, d: start ? sec.d1 : sec.d2, len: sec.len, start };
+    const mm = start ? sec.r1 : sec.r2;
+    return { zc: (start ? g.s0 : g.s1) / 10, r: mm / 10, mm, len: sec.len, start };
   }
 
   // The handle of the selected section's end: on the top silhouette of its ring, 90 degrees round from the
@@ -368,7 +369,7 @@ export function createView(container, {
   // split them.) Returns its screen position and the screen steps per cm outward along the axis and across
   // the radius.
   function handleAt(index, end) {
-    const { zc, r, d, len } = ringOf(index, end);
+    const { zc, r, mm, len } = ringOf(index, end);
     const off = camera.position.clone().sub(target);
     const base = Math.atan2(off.z, off.y);
     const top = (th) => project(zc, r * Math.cos(th), r * Math.sin(th));
@@ -380,7 +381,7 @@ export function createView(container, {
     const pr = project(zc, (r + 0.1) * uy, (r + 0.1) * uz);
     const sA = { x: (pa.x - p.x) / 0.1, y: (pa.y - p.y) / 0.1 };
     const sR = { x: (pr.x - p.x) / 0.1, y: (pr.y - p.y) / 0.1 };
-    return { index, end, x: p.x, y: p.y, sA, sR, len0: len, d0: d };
+    return { index, end, x: p.x, y: p.y, sA, sR, len0: len, r0: mm };
   }
 
   function handleHit(x, y) {
@@ -412,13 +413,13 @@ export function createView(container, {
     return best;
   }
 
-  // Lengths (mm) and diameters (mm) after a drag: a and b are the cm moved outward (away from the section) along
+  // Length (mm) and radius (mm) after a drag: a and b are the cm moved outward (away from the section) along
   // the axis and radially. Outward at either end makes the section longer or wider.
   const snap = (v) => Math.max(STEP, Math.round(v / STEP) * STEP);
   function dragValues(dr, a, b) {
     return {
       len: dr.lock === 'len' ? snap(dr.len0 + a * 10) : dr.len0,
-      d: dr.lock === 'd' ? snap(dr.d0 + 2 * b * 10) : dr.d0
+      r: dr.lock === 'r' ? snap(2 * dr.r0 + 2 * b * 10) / 2 : dr.r0          // snapped as a diameter
     };
   }
 
@@ -449,7 +450,7 @@ export function createView(container, {
     const g = sec ? spans(design.sections)[selection.index] : null;
     const edit = mode === 'edit' && !!g;
     const hideAll = () => {
-      for (const el of [before, after, freeLabel, chuckLabel, dims.len, dims.d1, dims.d2, handleEl.start, handleEl.end]) {
+      for (const el of [before, after, freeLabel, chuckLabel, dims.len, dims.r1, dims.r2, handleEl.start, handleEl.end]) {
         el.hidden = true;
       }
     };
@@ -467,17 +468,17 @@ export function createView(container, {
     // The selected section's length above it, its Start and End diameters below each end
     const GAP = 0.6;   // cm
     if (g) {
-      place(dims.len, at((g.s0 + g.s1) / 20, Math.max(sec.d1, sec.d2) / 20 + GAP, 0));
-      const p1 = at(g.s0 / 10, -sec.d1 / 20 - GAP, 0);
-      const p2 = at(g.s1 / 10, -sec.d2 / 20 - GAP, 0);
+      place(dims.len, at((g.s0 + g.s1) / 20, Math.max(sec.r1, sec.r2) / 10 + GAP, 0));
+      const p1 = at(g.s0 / 10, -sec.r1 / 10 - GAP, 0);
+      const p2 = at(g.s1 / 10, -sec.r2 / 10 - GAP, 0);
       if (Math.abs(p1.x - p2.x) < 110 && Math.abs(p1.y - p2.y) < 40) p2.y = p1.y + 40;   // a short section: stagger them
-      place(dims.d1, p1);
-      place(dims.d2, p2);
+      place(dims.r1, p1);
+      place(dims.r2, p2);
       dims.len.textContent = `${fmt(sec.len)} mm`;
-      dims.d1.textContent = `Start Ø ${fmt(sec.d1)}`;
-      dims.d2.textContent = `End Ø ${fmt(sec.d2)}`;
+      dims.r1.textContent = `Start Ø ${fmt(2 * sec.r1)}`;
+      dims.r2.textContent = `End Ø ${fmt(2 * sec.r2)}`;
     } else {
-      dims.len.hidden = dims.d1.hidden = dims.d2.hidden = true;
+      dims.len.hidden = dims.r1.hidden = dims.r2.hidden = true;
     }
     for (const end of ['start', 'end']) {
       if (!edit) {
@@ -489,9 +490,9 @@ export function createView(container, {
     }
     if (g && !edit) {
       // Each marker sits beyond its end, pushed away from the section's middle, so the two stay apart on screen
-      const b = at(g.s0 / 10, sec.d1 / 20, 0);
-      const a = at(g.s1 / 10, sec.d2 / 20, 0);
-      const m = at((g.s0 + g.s1) / 20, ((sec.d1 + sec.d2) / 4) / 10, 0);
+      const b = at(g.s0 / 10, sec.r1 / 10, 0);
+      const a = at(g.s1 / 10, sec.r2 / 10, 0);
+      const m = at((g.s0 + g.s1) / 20, ((sec.r1 + sec.r2) / 2) / 10, 0);
       const push = (p) => {
         const dx = p.x - m.x;
         const dy = p.y - m.y;
@@ -568,11 +569,11 @@ export function createView(container, {
         drag.moved = true;
       }
       const { a, b } = splitMove(drag, dx, dy);
-      if (!drag.lock) drag.lock = Math.abs(a) * Math.hypot(drag.sA.x, drag.sA.y) >= Math.abs(b) * Math.hypot(drag.sR.x, drag.sR.y) ? 'len' : 'd';
+      if (!drag.lock) drag.lock = Math.abs(a) * Math.hypot(drag.sA.x, drag.sA.y) >= Math.abs(b) * Math.hypot(drag.sR.x, drag.sR.y) ? 'len' : 'r';
       const v = dragValues(drag, a, b);
       const sent = drag.v;
       drag.v = v;
-      if (!sent || sent.len !== v.len || sent.d !== v.d) onDrag(drag.index, drag.end, v, false);
+      if (!sent || sent.len !== v.len || sent.r !== v.r) onDrag(drag.index, drag.end, v, false);
       return;
     }
     if (pts.size > 1) {

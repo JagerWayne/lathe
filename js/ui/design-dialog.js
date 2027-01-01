@@ -10,7 +10,7 @@ import { getSettings, setSettings } from '../sim/executor.js';
 import { loadWrittenProgram } from './gcode-tab.js';
 import { checkDesign, profilePoints, designProgram, flankWarning } from '../modules/design-program.js';
 import { estimateDesign } from '../modules/design-estimate.js';
-import { normalise, FEATURES, midsFor } from '../modules/design-common.js';
+import { normalise, fromStored, toStored, FEATURES, midRFor } from '../modules/design-common.js';
 import * as thread from '../modules/design-thread.js';
 import * as shapes from '../modules/design-shapes.js';
 import { designFromStl } from '../modules/design-from-stl.js';
@@ -28,13 +28,14 @@ const SVG = 'http://www.w3.org/2000/svg';
 const PAD = 26;                                   // px round the profile: room for the corner handles
 const HIT = 30;                                   // px: a touch this close to a corner picks it
 const MIN_LEN = 0.5;                              // mm
-const MIN_D = 0;                                  // mm; 0 = a pointed or rounded nose
+const MIN_R = 0;                                  // mm; 0 = a pointed or rounded nose
 const LIMITS = { maxDiaMm: CONFIG.gcode.designProgram.maxBarDiaMm, maxLenMm: CONFIG.machine.stock.length.max * 10, bore: CONFIG.gcode.designProgram.bore, groove: CONFIG.gcode.designProgram.groove, live: CONFIG.tools.liveTools, mill: CONFIG.gcode.designProgram.mill, knurl: CONFIG.gcode.designProgram.knurl };
 const SIDED = ['groove', 'thread'];               // features with a side: out or in
 const INTS = ['sides', 'count', 'teeth'];         // typed as whole numbers
 const PITCHES = thread.PITCHES ?? [1, 1.5, 2, 3, 4, 6];
 const LIVE = CONFIG.tools.liveTools;               // cutter sizes: the end mills, drills and gear cutters on the post
-const STEP = { len: 1, at: 1, width: 0.5, dia: 0.5, d1: 0.5, d2: 0.5, depth: 0.5, across: 0.5, module: 0.25 };
+const STEP = { len: 1, at: 1, width: 0.5, dia: 0.5, depth: 0.5, across: 0.5, module: 0.25 };
+const FEATURE_DIA = ['floorR', 'holeR'];          // radii in the model, shown and typed as the diameter "dia"
 const FIXABLE = /smaller|give it a diameter/;      // a problem a neck or a flip can cure
 const SIZE_LISTS = {                              // the typed size of a feature that must be a cutter size
   slot: { width: LIVE.endRadial.sizes },
@@ -81,18 +82,19 @@ const btn = (label, onClick, cls = 'btn') => {
   return b;
 };
 
-const readDesign = (raw) => normalise(raw, {
+const readDesign = (raw) => normalise(raw, {       // a design in model form (radii)
   materials: CONFIG.materials.materials.map((m) => m.id), defaultMaterial: CONFIG.materials.defaultMaterial
 });
+const loadDesign = (raw) => readDesign(fromStored(raw));   // from storage (diameters)
 
-const DEFAULT = {                                  // a two-step shaft: 10 mm, then 16 mm
+const DEFAULT = fromStored({                       // a two-step shaft: 10 mm, then 16 mm
   material: CONFIG.materials.defaultMaterial,
   partOff: false,
   sections: [{ len: 20, d1: 10, d2: 10, shape: 'line' }, { len: 30, d1: 16, d2: 16, shape: 'line' }],
   bore: [],
   features: []
-};
-let design = readDesign(read(DRAFT)) ?? clone(DEFAULT);
+});
+let design = loadDesign(read(DRAFT)) ?? clone(DEFAULT);
 let history = createHistory(design);              // undo steps of the part on screen: a new part starts again
 const same = (a, b) => JSON.stringify(readDesign(a)) === JSON.stringify(readDesign(b));   // compared as saved: key order and extra keys ignored
 
@@ -121,7 +123,7 @@ const shownSel = () => (add ? add.selection : selection);
 
 const keepDraft = () => {
   try {
-    localStorage.setItem(DRAFT, JSON.stringify(design));
+    localStorage.setItem(DRAFT, JSON.stringify(toStored(design)));
     localStorage.setItem(DRAFT_PART, JSON.stringify({ name, savedAs }));
   } catch { /* storage blocked: the draft is lost at reload */ }
 };
@@ -131,12 +133,12 @@ function savedList() {
   if (!Array.isArray(list)) return [];
   return list.flatMap((e) => {
     const n = typeof e?.name === 'string' ? e.name.trim().slice(0, 40) : '';
-    const saved = readDesign(e?.design);
+    const saved = loadDesign(e?.design);
     return n && saved ? [{ name: n, design: saved }] : [];
   });
 }
 function storeSaved(list) {
-  try { localStorage.setItem(SAVED, JSON.stringify(list)); return true; } catch { return false; }
+  try { localStorage.setItem(SAVED, JSON.stringify(list.map((e) => ({ ...e, design: toStored(e.design) })))); return true; } catch { return false; }
 }
 /** True when the design on screen is the same as a saved one. */
 const isKept = () => savedList().some((e) => same(e.design, design));
@@ -158,7 +160,7 @@ const cumulative = () => {
   for (const s of design.sections) Z.push(Z[Z.length - 1] + s.len);
   return Z;
 };
-const maxDia = () => Math.max(0, ...profilePoints(design).map((p) => p.d));
+const maxDia = () => 2 * Math.max(0, ...profilePoints(design).map((p) => p.r));
 const itemAt = (sel, d = design) => d[LIST[sel.kind]][sel.index];
 const validSel = (sel) => (sel && itemAt(sel) ? sel : null);
 const sameSel = (a, b) => !!a && !!b && a.kind === b.kind && a.index === b.index;
@@ -219,18 +221,18 @@ function withPatch(base, sel, patch) {
 
 /** A cylinder (Start Ø = End Ø) changes as a whole: design-edit refuses one end alone, so both ends move. */
 function coupled(base, sel, patch) {
-  if (sel.kind === 'feature' || !('d1' in patch || 'd2' in patch)) return patch;
+  if (sel.kind === 'feature' || !('r1' in patch || 'r2' in patch)) return patch;
   const item = base[LIST[sel.kind]][sel.index];
-  if (!item || item.d1 !== item.d2) return patch;
-  const v = 'd1' in patch ? patch.d1 : patch.d2;
-  return { ...patch, d1: v, d2: v };
+  if (!item || item.r1 !== item.r2) return patch;
+  const v = 'r1' in patch ? patch.r1 : patch.r2;
+  return { ...patch, r1: v, r2: v };
 }
 
 /** Edit sheet: a cylinder's Start moves its End too; End alone changes End only (a taper). */
 function followStart(base, sel, patch) {
-  if (sel.kind === 'feature' || !('d1' in patch) || 'd2' in patch) return patch;
+  if (sel.kind === 'feature' || !('r1' in patch) || 'r2' in patch) return patch;
   const item = base[LIST[sel.kind]][sel.index];
-  return item && item.d1 === item.d2 ? { ...patch, d2: patch.d1 } : patch;
+  return item && item.r1 === item.r2 ? { ...patch, r2: patch.r1 } : patch;
 }
 
 /** Changes an item (from its card, or a drag in the view) by a patch. A size that leaves a problem is kept, so two
@@ -250,14 +252,14 @@ const LEN = 10;                                   // mm: a new cylinder or curve
 /** Stacks a cylinder or a curve after the open card, or at the chuck end, starting from the diameter there. */
 function addPart(shape) {
   if (!design.sections.length) {                      // the first part on a blank canvas
-    const first = { len: 20, d1: 16, d2: shape === 'line' ? 16 : 24, shape };
+    const first = { len: 20, r1: 8, r2: shape === 'line' ? 8 : 12, shape };
     return apply({ design: { ...design, sections: [first], bore: [], features: [] }, selection: { kind: 'section', index: 0 } });
   }
   const index = selection?.kind === 'section' ? selection.index : design.sections.length - 1;
   const prev = design.sections[index];
-  const from = prev.d2 > 0 ? prev.d2 : Math.max(prev.d1, LEN);
+  const from = prev.r2 > 0 ? 2 * prev.r2 : Math.max(2 * prev.r1, LEN);   // diameters: the step is in diameter
   const other = from + 4 <= LIMITS.maxDiaMm - 2 ? from + 4 : from - 4;   // a step that can be seen
-  const news = shape === 'line' ? { len: LEN, d1: other, d2: other, shape } : { len: LEN, d1: from, d2: other, shape };
+  const news = shape === 'line' ? { len: LEN, r1: other / 2, r2: other / 2, shape } : { len: LEN, r1: from / 2, r2: other / 2, shape };
   apply(addSections(design, { kind: 'section', index }, 'after', [news], [], LIMITS, t.addFailed));
 }
 function copySel() {
@@ -277,18 +279,18 @@ function handles() {
   const Z = cumulative();
   const n = sections.length;
   const sec = (i) => ({ kind: 'section', index: i });
-  const out = [{ b: 0, z: 0, d: sections[0].d1, edits: (v) => [[sec(0), { d1: v }]] }];
+  const out = [{ b: 0, z: 0, r: sections[0].r1, edits: (v) => [[sec(0), { r1: v }]] }];
   const lens = (b, z) => [[sec(b - 1), { len: z - Z[b - 1] }], [sec(b), { len: Z[b + 1] - z }]];
   for (let b = 1; b < n; b++) {
     const a = sections[b - 1];
     const c = sections[b];
-    if (a.d2 === c.d1) out.push({ b, z: Z[b], d: a.d2, edits: (v, z) => [...lens(b, z), [sec(b - 1), { d2: v }], [sec(b), { d1: v }]] });
+    if (a.r2 === c.r1) out.push({ b, z: Z[b], r: a.r2, edits: (v, z) => [...lens(b, z), [sec(b - 1), { r2: v }], [sec(b), { r1: v }]] });
     else {
-      out.push({ b, z: Z[b], d: a.d2, edits: (v, z) => [...lens(b, z), [sec(b - 1), { d2: v }]] });
-      out.push({ b, z: Z[b], d: c.d1, edits: (v, z) => [...lens(b, z), [sec(b), { d1: v }]] });
+      out.push({ b, z: Z[b], r: a.r2, edits: (v, z) => [...lens(b, z), [sec(b - 1), { r2: v }]] });
+      out.push({ b, z: Z[b], r: c.r1, edits: (v, z) => [...lens(b, z), [sec(b), { r1: v }]] });
     }
   }
-  out.push({ b: n, z: Z[n], d: sections[n - 1].d2, edits: (v, z) => [[sec(n - 1), { len: z - Z[n - 1], d2: v }]] });
+  out.push({ b: n, z: Z[n], r: sections[n - 1].r2, edits: (v, z) => [[sec(n - 1), { len: z - Z[n - 1], r2: v }]] });
   return out;
 }
 /** Applies a list of [sel, patch] to a design in turn. Returns { design } or { error, index, design } (the section refused, and the design as it would be). */
@@ -319,8 +321,8 @@ function el(name, attrs, text) {
 }
 
 // Points of a profile as "x,y" pairs for an svg polygon: top half, then the bottom half mirrored
-const halfPoints = (g, pts) => pts.map((p) => `${g.x(p.z).toFixed(1)},${g.y(p.d).toFixed(1)}`);
-const mirrorPoints = (g, pts) => pts.map((p) => `${g.x(p.z).toFixed(1)},${(2 * g.cy - g.y(p.d)).toFixed(1)}`).reverse();
+const halfPoints = (g, pts) => pts.map((p) => `${g.x(p.z).toFixed(1)},${g.y(p.r).toFixed(1)}`);
+const mirrorPoints = (g, pts) => pts.map((p) => `${g.x(p.z).toFixed(1)},${(2 * g.cy - g.y(p.r)).toFixed(1)}`).reverse();
 
 function drawEditor() {
   if (!design.sections.length) return svg.replaceChildren();
@@ -335,8 +337,8 @@ function drawEditor() {
   geo = g;
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
   const profile = profilePoints(design);
-  const bottom = (d) => 2 * g.cy - g.y(d);
-  const outer = maxDia();
+  const bottom = (r) => 2 * g.cy - g.y(r);
+  const outer = maxDia() / 2;
   const nodes = [
     el('line', { x1: g.x(total) - 12, x2: g.x(0) + 12, y1: g.cy, y2: g.cy, class: 'dz-axis' }),
     el('polygon', { points: [...halfPoints(g, profile), ...mirrorPoints(g, profile)].join(' '), class: 'dz-body' })
@@ -351,13 +353,13 @@ function drawEditor() {
     const x0 = g.x(f.at + f.width);
     const w = g.x(f.at) - x0;
     if (f.side === 'in') {
-      nodes.push(el('rect', { x: x0, y: g.y(f.dia), width: w, height: bottom(f.dia) - g.y(f.dia), class: 'dz-cut' }));
+      nodes.push(el('rect', { x: x0, y: g.y(f.floorR), width: w, height: bottom(f.floorR) - g.y(f.floorR), class: 'dz-cut' }));
     } else {
-      nodes.push(el('rect', { x: x0, y: g.y(outer), width: w, height: g.y(f.dia) - g.y(outer), class: 'dz-cut' }));
-      nodes.push(el('rect', { x: x0, y: bottom(f.dia), width: w, height: bottom(outer) - bottom(f.dia), class: 'dz-cut' }));
+      nodes.push(el('rect', { x: x0, y: g.y(outer), width: w, height: g.y(f.floorR) - g.y(outer), class: 'dz-cut' }));
+      nodes.push(el('rect', { x: x0, y: bottom(f.floorR), width: w, height: bottom(outer) - bottom(f.floorR), class: 'dz-cut' }));
     }
-    nodes.push(el('line', { x1: x0, x2: x0 + w, y1: g.y(f.dia), y2: g.y(f.dia), class: 'dz-feat' }));
-    nodes.push(el('line', { x1: x0, x2: x0 + w, y1: bottom(f.dia), y2: bottom(f.dia), class: 'dz-feat' }));
+    nodes.push(el('line', { x1: x0, x2: x0 + w, y1: g.y(f.floorR), y2: g.y(f.floorR), class: 'dz-feat' }));
+    nodes.push(el('line', { x1: x0, x2: x0 + w, y1: bottom(f.floorR), y2: bottom(f.floorR), class: 'dz-feat' }));
   }
   // The bore: empty space inside the outside, with its edges drawn
   if (design.bore.length) {
@@ -371,7 +373,7 @@ function drawEditor() {
     ...handles().map((h) => {
       const group = el('g', {});
       const x = g.x(h.z);
-      const y = g.y(h.d);
+      const y = g.y(h.r);
       group.append(el('circle', { cx: x, cy: y, r: 22, class: 'dz-hit' }), el('circle', { cx: x, cy: y, r: 9, class: 'dz-handle' }));
       return group;
     })
@@ -385,14 +387,14 @@ function drawEditor() {
 const local = (e) => { const r = svg.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
 const middle = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
 const spread = (a, b) => Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
-const bounded = (v) => Math.min(LIMITS.maxDiaMm, Math.max(MIN_D, v));
+const bounded = (r) => Math.min(LIMITS.maxDiaMm / 2, Math.max(MIN_R, r));
 
 /** The corner under a point in the side view (within HIT px), or null. */
 function handleAt(p) {
   let best = null;
   let bestDist = HIT;
   for (const h of handles()) {
-    const dist = Math.hypot(p.x - geo.x(h.z), p.y - geo.y(h.d));
+    const dist = Math.hypot(p.x - geo.x(h.z), p.y - geo.y(h.r));
     if (dist <= bestDist) { best = h; bestDist = dist; }
   }
   return best;
@@ -416,8 +418,8 @@ svg.addEventListener('pointerdown', (e) => {
   const h = handleAt(p);
   if (h) {
     const at = geo.toDesign(p.x, p.y);
-    const verts = handles().filter((o) => o.z !== h.z || o.d !== h.d);
-    gesture = { kind: 'drag', pid: e.pointerId, h, base: design, start: p, z0: h.z, d0: h.d, grab: { z: h.z - at.z, d: h.d - at.d }, lock: null, verts };
+    const verts = handles().filter((o) => o.z !== h.z || o.r !== h.r);
+    gesture = { kind: 'drag', pid: e.pointerId, h, base: design, start: p, z0: h.z, r0: h.r, grab: { z: h.z - at.z, r: h.r - at.r }, lock: null, verts };
   } else gesture = { kind: 'pan', pid: e.pointerId, start: p, v0: sideView, moved: false };
 });
 svg.addEventListener('pointermove', (e) => {
@@ -437,9 +439,9 @@ svg.addEventListener('pointermove', (e) => {
     const { h, base, start, grab, verts } = gesture;
     gesture.lock ??= lockAxis(p.x - start.x, p.y - start.y);
     const want = geo.toDesign(p.x, p.y);
-    const at = snapPoint({ z: want.z + grab.z, d: want.d + grab.d }, verts, geo.s);
-    const v = bounded(gesture.lock === 'z' ? gesture.d0 : at.d);
-    const z = h.b ? clampZ(h.b, gesture.lock === 'd' ? gesture.z0 : at.z) : gesture.z0;
+    const at = snapPoint({ z: want.z + grab.z, r: want.r + grab.r }, verts, geo.s);
+    const v = bounded(gesture.lock === 'z' ? gesture.r0 : at.r);
+    const z = h.b ? clampZ(h.b, gesture.lock === 'r' ? gesture.z0 : at.z) : gesture.z0;
     const r = applyList(base, h.edits(v, z));
     if (r.error) { flash(r.error, true, FIXABLE.test(r.error) ? { index: r.index, design: r.design } : null); return; }
     design = r.design;
@@ -539,7 +541,7 @@ function renderEstimate() {
 const cardName = (sel) => {
   const item = itemAt(sel);
   if (sel.kind === 'feature') return t.types[item.type];
-  const what = item.shape !== 'line' ? t.curve : item.d1 === item.d2 ? t.cylinder : t.taper;
+  const what = item.shape !== 'line' ? t.curve : item.r1 === item.r2 ? t.cylinder : t.taper;
   return sel.kind === 'bore' ? t.hole : what;
 };
 
@@ -557,7 +559,7 @@ function curveSwitch(sel) {
   seg.setAttribute('role', 'group');
   const shapes = [['convex', t.shapes.convex], ['concave', t.shapes.concave], ...(sel.kind === 'section' ? [['spline', t.shapes.spline]] : [])];
   const picks = shapes.map(([id, label]) => {
-    const b = btn(label, () => setPatch(sel, id === 'spline' ? { shape: id, mids: midsFor(itemAt(sel), itemAt(sel).mids?.length ?? 1) } : { shape: id }, true));
+    const b = btn(label, () => setPatch(sel, id === 'spline' ? { shape: id, midR: midRFor(itemAt(sel), itemAt(sel).midR?.length ?? 1) } : { shape: id }, true));
     editSyncs.push(() => b.setAttribute('aria-pressed', String(itemAt(sel)?.shape === id)));
     seg.append(b);
     return b;
@@ -570,8 +572,8 @@ function midSwitch(sel) {
   const seg = div('dz-seg dz-curve');
   seg.setAttribute('role', 'group');
   [[1, t.oneMiddle], [2, t.twoMiddle]].forEach(([n, label]) => {
-    const b = btn(label, () => setPatch(sel, { mids: midsFor(itemAt(sel), n) }, true));
-    editSyncs.push(() => b.setAttribute('aria-pressed', String(itemAt(sel)?.mids?.length === n)));
+    const b = btn(label, () => setPatch(sel, { midR: midRFor(itemAt(sel), n) }, true));
+    editSyncs.push(() => b.setAttribute('aria-pressed', String(itemAt(sel)?.midR?.length === n)));
     seg.append(b);
   });
   return seg;
@@ -580,7 +582,7 @@ function midSwitch(sel) {
 function cardBody(sel) {
   const body = div('dz-fields dz-card-body');
   const done = () => { if (JSON.stringify(design) !== JSON.stringify(history.current())) commit(); };
-  body.append(...fieldsFor(sel).map((fd) => fieldRow(fd, () => (fd.get ?? ((x) => x?.[fd.key]))(itemAt(sel)), (v, final) => setPatch(sel, fd.patch ? fd.patch(v, itemAt(sel)) : fd.both ? { d1: v, d2: v } : { [fd.key]: v }, final), done)));
+  body.append(...fieldsFor(sel).map((fd) => fieldRow(fd, () => (fd.get ?? ((x) => x?.[fd.key]))(itemAt(sel)), (v, final) => setPatch(sel, fd.patch ? fd.patch(v, itemAt(sel)) : { [fd.key]: v }, final), done)));
   if (sel.kind !== 'feature' && itemAt(sel).shape !== 'line') body.append(curveSwitch(sel));
   if (sel.kind === 'section' && itemAt(sel).shape === 'spline') body.append(midSwitch(sel));
   const actions = div('dz-actions');
@@ -615,8 +617,8 @@ function card(sel, number) {
     if (!item) return;
     title.textContent = `${number}. ${cardName(sel)}`;
     sizes.textContent = sel.kind === 'feature' ? t.cardAt.replace('{at}', fmt(item.at))
-      : (sel.kind === 'bore' && item.d1 === item.d2 ? t.holeSize : t.cardSize)
-        .replace('{len}', fmt(item.len)).replace('{start}', fmt(item.d1)).replace('{end}', fmt(item.d2));
+      : (sel.kind === 'bore' && item.r1 === item.r2 ? t.holeSize : t.cardSize)
+        .replace('{len}', fmt(item.len)).replace('{start}', fmt(2 * item.r1)).replace('{end}', fmt(2 * item.r2));
     box.classList.toggle('bad', problems.some((p) => sameSel(problemSel(p), sel)));
   });
   return box;
@@ -626,7 +628,7 @@ function card(sel, number) {
     typing only refreshes the boxes, so the phone's keyboard stays open. */
 function renderStack() {
   const panel = $('design-panel');
-  const key = JSON.stringify([selection, design.sections.length, design.bore.length, design.features.map((f) => f.type), design.sections.map((s) => [s.shape, s.mids?.length ?? 0]), design.bore.map((s) => s.shape), design.partOff]);
+  const key = JSON.stringify([selection, design.sections.length, design.bore.length, design.features.map((f) => f.type), design.sections.map((s) => [s.shape, s.midR?.length ?? 0]), design.bore.map((s) => s.shape), design.partOff]);
   if (key !== stack.key || !panel.querySelector('.dz-stack')) {
     const scrolled = panel.querySelector('.dz-stack')?.scrollTop ?? 0;
     const newPick = !stack.key.startsWith(`[${JSON.stringify(selection)},`);
@@ -844,24 +846,29 @@ function holeStep(v, dir) {
   return (dir > 0 ? sizes.find((s) => s > v) : sizes.filter((s) => s < v).pop()) ?? v;
 }
 
+/** A box for a model radius, shown, stepped and typed as the diameter. */
+const diaField = (key, label, extra = {}) => ({
+  key, label, step: STEP.dia, get: (x) => 2 * x?.[key], patch: (v) => ({ [key]: v / 2 }), ...extra
+});
+
 function fieldsFor(sel) {
-  if (sel.kind === 'bore' && itemAt(sel).d1 === itemAt(sel).d2) {
-    return [{ key: 'd1', label: t.diameter, step: STEP.d1, both: true, next: holeStep }, { key: 'len', label: t.depth, step: STEP.len }];
+  if (sel.kind === 'bore' && itemAt(sel).r1 === itemAt(sel).r2) {
+    return [diaField('r1', t.diameter, { patch: (v) => ({ r1: v / 2, r2: v / 2 }), next: holeStep }), { key: 'len', label: t.depth, step: STEP.len }];
   }
   if (sel.kind !== 'feature') {
     // A smooth curve's middle diameters sit between Start and End
     const mids = sel.kind === 'section' && itemAt(sel).shape === 'spline'
-      ? itemAt(sel).mids.map((_, k) => ({
-        key: `mid${k}`, label: k ? t.middleSecond : t.middle, step: STEP.d1,
-        get: (x) => x.mids[k], patch: (v, x) => ({ mids: x.mids.map((m, j) => (j === k ? v : m)) })
+      ? itemAt(sel).midR.map((_, k) => ({
+        key: `mid${k}`, label: k ? t.middleSecond : t.middle, step: STEP.dia,
+        get: (x) => 2 * x.midR[k], patch: (v, x) => ({ midR: x.midR.map((m, j) => (j === k ? v / 2 : m)) })
       }))
       : [];
     return [
       { key: 'len', label: sel.kind === 'bore' ? t.depth : t.length, step: STEP.len },
       // Start and End are always both shown; End follows Start until End is changed (coupled)
-      { key: 'd1', label: t.start, step: STEP.d1 },
+      diaField('r1', t.start),
       ...mids,
-      { key: 'd2', label: t.end, step: STEP.d2 }
+      diaField('r2', t.end)
     ];
   }
   const f = design.features[sel.index];
@@ -869,7 +876,10 @@ function fieldsFor(sel) {
   if (SIDED.includes(f.type)) out.push({ key: 'side', label: t.side, options: [['out', t.sideNames.out], ['in', t.sideNames.in]] });
   for (const k of FEATURES[f.type]) {
     const list = SIZE_LISTS[f.type]?.[k];
-    if (k === 'pitch') out.push({ key: k, label: t.fields.pitch, options: sizeOptions(f.type === 'knurl' ? CONFIG.gcode.designProgram.knurl.pitchesMm : PITCHES, f.pitch), num: true });
+    if (FEATURE_DIA.includes(k)) {                   // a cutter size (cross hole) is picked from the list of diameters
+      const sizes = SIZE_LISTS[f.type]?.dia;
+      out.push(diaField(k, t.fields.dia, sizes ? { options: sizeOptions(sizes, 2 * f[k]), num: true } : {}));
+    } else if (k === 'pitch') out.push({ key: k, label: t.fields.pitch, options: sizeOptions(f.type === 'knurl' ? CONFIG.gcode.designProgram.knurl.pitchesMm : PITCHES, f.pitch), num: true });
     else if (k === 'pattern') out.push({ key: k, label: t.fields.pattern, options: CONFIG.gcode.designProgram.knurl.patterns.map((p) => [String(p), t.patterns[p]]), num: true });
     else if (list) out.push({ key: k, label: t.fields[k], options: sizeOptions(list, f[k]), num: true });
     else out.push({ key: k, label: t.fields[k], step: STEP[k] ?? 1, int: INTS.includes(k) });
@@ -952,7 +962,7 @@ function openSaveShape() {
 
 function openStart() {
   const body = div('dz-list');
-  body.append(btn(t.newBlank, newBlank), ...STARTERS.map((s) => btn(s.label, () => openDesigner({ next: s.design }))));
+  body.append(btn(t.newBlank, newBlank), ...STARTERS.map((s) => btn(s.label, () => openDesigner({ next: fromStored(s.design) }))));
   showSheet(t.startTitle, body);
 }
 
@@ -960,7 +970,7 @@ function openStart() {
 function newBlank() { openDesigner({ next: blank().design }); }
 
 /**
- * Puts a design on screen as the part `partName`, after asking when the design on screen has changes that are not
+ * Puts a design (model form, radii) on screen as the part `partName`, after asking when the design on screen has changes that are not
  * saved. next: the design (null: only show the screen). from: the saved name it came from. fresh: nothing to lose.
  * Undo starts again with the new part, so it cannot bring back the last part under this name.
  */
@@ -987,12 +997,12 @@ export async function openDesigner({ next = null, partName = '', from = null, as
     dialog.showModal();
     view ??= createView($('design-3d'), {
       onSelect: (sel) => { if (!add) select(sel); },
-      // A size tapped in the view: its box (len, d1 or d2 of the selected section)
+      // A size tapped in the view: its box (len, r1 or r2 of the selected section)
       onDim: (key) => { if (!add && selection) focusField(key); },
-      // A drag reports the section's length and the diameter of the end dragged; done=true at release
+      // A drag reports the section's length and the radius of the end dragged; done=true at release
       onDrag: (index, end, v, done) => {
         if (add) return;
-        setPatch({ kind: 'section', index }, { len: v.len, [end === 'start' ? 'd1' : 'd2']: v.d }, false);
+        setPatch({ kind: 'section', index }, { len: v.len, [end === 'start' ? 'r1' : 'r2']: v.r }, false);
         if (done && JSON.stringify(design) !== JSON.stringify(history.current())) commit();   // one undo step; the last valid value stays
       },
       // A tap near an end ring opens the edge items (chamfer, fillet) for that end

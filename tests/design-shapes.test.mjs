@@ -5,9 +5,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as S from '../js/modules/design-shapes.js';
 import * as STD from '../js/modules/design-standards.js';
-import { STARTERS } from '../js/modules/design-edit.js';
+import { STARTERS as STORED } from '../js/modules/design-edit.js';
 import { checkDesign } from '../js/modules/design-program.js';
-import { profilePoints, arcOf, lengthOf } from '../js/modules/design-common.js';
+import { profilePoints, arcOf, lengthOf, fromStored, toStored } from '../js/modules/design-common.js';
 
 const gcode = JSON.parse(readFileSync(new URL('../config/gcode.json', import.meta.url)));
 const tools = JSON.parse(readFileSync(new URL('../config/tools.json', import.meta.url)));
@@ -15,6 +15,7 @@ const cfg = gcode.designProgram;
 const limits = { maxDiaMm: cfg.maxBarDiaMm, maxLenMm: 250, bore: cfg.bore, groove: cfg.groove, mill: cfg.mill, live: tools.liveTools };
 const SHRINK = /gets smaller towards the chuck/;
 const sel = (kind, index) => ({ kind, index });
+const STARTERS = STORED.map((s) => ({ ...s, design: fromStored(s.design) }));   // opened as the app does
 const values = (id, design, s) => Object.fromEntries(S.fields(id, design, s, limits).map((f) => [f.key, f.value]));
 
 // Standard sizes for the tests only: put in when the standards table is still empty, and taken out again after
@@ -95,8 +96,8 @@ test('MERGE: taper, ball and neck build a valid part, or are refused only for sh
 });
 
 test('a cylinder after a section moves the features on the chuck side, and selects the new section', () => {
-  const d = { material: 'al6061', partOff: false, bore: [], sections: [{ len: 10, d1: 12, d2: 12, shape: 'line' }, { len: 10, d1: 16, d2: 16, shape: 'line' }],
-    features: [{ type: 'groove', side: 'out', at: 12, width: 4, dia: 10 }] };
+  const d = fromStored({ material: 'al6061', partOff: false, bore: [], sections: [{ len: 10, d1: 12, d2: 12, shape: 'line' }, { len: 10, d1: 16, d2: 16, shape: 'line' }],
+    features: [{ type: 'groove', side: 'out', at: 12, width: 4, dia: 10 }] });
   const r = S.build('cylinder', { len: 6, d1: 16, d2: 16 }, d, sel('section', 0), 'after', limits);
   assert.equal(r.error, undefined);
   assert.equal(r.design.sections.length, 3);
@@ -105,20 +106,20 @@ test('a cylinder after a section moves the features on the chuck side, and selec
 });
 
 test('a chamfer splits the end off: the length stays, the diameters step 45 degrees', () => {
-  const d = { material: 'al6061', partOff: false, bore: [], features: [], sections: [{ len: 10, d1: 20, d2: 20, shape: 'line' }] };
+  const d = fromStored({ material: 'al6061', partOff: false, bore: [], features: [], sections: [{ len: 10, d1: 20, d2: 20, shape: 'line' }] });
   const start = S.build('chamfer', { size: 1 }, d, sel('section', 0), 'start', limits);
   assert.equal(start.error, undefined);
-  assert.deepEqual(start.design.sections.map((s) => [s.len, s.d1, s.d2]), [[1, 18, 20], [9, 20, 20]]);
+  assert.deepEqual(toStored(start.design).sections.map((s) => [s.len, s.d1, s.d2]), [[1, 18, 20], [9, 20, 20]]);
   assert.deepEqual(start.selection, sel('section', 0));
   assert.match(S.build('chamfer', { size: 10 }, d, sel('section', 0), 'end', limits).error, /shorter than/);
   // MERGE: an end chamfer steps the diameter down towards the chuck, which main's checkDesign refuses
   const end = S.build('chamfer', { size: 2 }, d, sel('section', 0), 'end', limits);
-  if (end.design) assert.deepEqual(end.design.sections.map((s) => [s.len, s.d1, s.d2]), [[8, 20, 20], [2, 20, 16]]);
+  if (end.design) assert.deepEqual(toStored(end.design).sections.map((s) => [s.len, s.d1, s.d2]), [[8, 20, 20], [2, 20, 16]]);
   else assert.match(end.error, SHRINK);
 });
 
 test('a fillet is a quarter arc of its radius at the edge, and the profile runs through it', () => {
-  const d = { material: 'al6061', partOff: false, bore: [], features: [], sections: [{ len: 12, d1: 20, d2: 20, shape: 'line' }] };
+  const d = fromStored({ material: 'al6061', partOff: false, bore: [], features: [], sections: [{ len: 12, d1: 20, d2: 20, shape: 'line' }] });
   const r = S.build('fillet', { radius: 2 }, d, sel('section', 0), 'start', limits);
   assert.equal(r.error, undefined);
   const arc = r.design.sections[0];
@@ -132,8 +133,8 @@ test('a fillet is a quarter arc of its radius at the edge, and the profile runs 
 });
 
 test('a repeat copies the groove evenly along the part, one step', () => {
-  const d = { material: 'al6061', partOff: false, bore: [], sections: [{ len: 40, d1: 20, d2: 20, shape: 'line' }],
-    features: [{ type: 'groove', side: 'out', at: 4, width: 3, dia: 14 }] };
+  const d = fromStored({ material: 'al6061', partOff: false, bore: [], sections: [{ len: 40, d1: 20, d2: 20, shape: 'line' }],
+    features: [{ type: 'groove', side: 'out', at: 4, width: 3, dia: 14 }] });
   const r = S.build('repeat', { count: 4, pitch: 8 }, d, sel('feature', 0), 'on', limits);
   assert.equal(r.error, undefined);
   assert.deepEqual(r.design.features.map((f) => f.at), [4, 12, 20, 28]);
@@ -142,7 +143,7 @@ test('a repeat copies the groove evenly along the part, one step', () => {
 });
 
 test('a slot or cross hole with a count is evenly spaced by the program, and a gear goes on the blank', () => {
-  const d = { material: 'al6061', partOff: false, bore: [], sections: [{ len: 20, d1: 30, d2: 30, shape: 'line' }], features: [] };
+  const d = fromStored({ material: 'al6061', partOff: false, bore: [], sections: [{ len: 20, d1: 30, d2: 30, shape: 'line' }], features: [] });
   const hole = S.build('crossHole', values('crossHole', d, sel('section', 0)), d, sel('section', 0), 'on', limits);
   assert.equal(hole.error, undefined);
   assert.equal(hole.design.features[0].type, 'crossHole');
@@ -150,8 +151,8 @@ test('a slot or cross hole with a count is evenly spaced by the program, and a g
 });
 
 test('a saved shape goes back in with its features at the right place', () => {
-  const d = { material: 'al6061', partOff: false, bore: [], sections: [{ len: 10, d1: 12, d2: 12, shape: 'line' }, { len: 10, d1: 16, d2: 16, shape: 'line' }],
-    features: [{ type: 'groove', side: 'out', at: 12, width: 4, dia: 10 }] };
+  const d = fromStored({ material: 'al6061', partOff: false, bore: [], sections: [{ len: 10, d1: 12, d2: 12, shape: 'line' }, { len: 10, d1: 16, d2: 16, shape: 'line' }],
+    features: [{ type: 'groove', side: 'out', at: 12, width: 4, dia: 10 }] });
   const entry = S.ownShape(d, sel('section', 1));
   assert.deepEqual(entry.sections, [{ len: 10, d1: 16, d2: 16, shape: 'line' }]);
   assert.deepEqual(entry.features, [{ type: 'groove', side: 'out', at: 2, width: 4, dia: 10 }]);
@@ -159,18 +160,18 @@ test('a saved shape goes back in with its features at the right place', () => {
   assert.equal(r.error, undefined);
   assert.equal(r.design.sections.length, 3);
   assert.equal(r.design.features[0].at, 22);   // the groove on the chuck side moved with the section
-  assert.deepEqual(r.design.features[1], { type: 'groove', side: 'out', at: 12, width: 4, dia: 10 });
+  assert.deepEqual(toStored(r.design).features[1], { type: 'groove', side: 'out', at: 12, width: 4, dia: 10 });
   assert.equal(S.ownShape(d, sel('bore', 0)), null);
   assert.match(S.build('own', { sections: [{ len: -1, d1: 1, d2: 1, shape: 'line' }] }, d, sel('section', 0), 'after', limits).error, /not valid/);
 });
 
 test('a refused edit offers fixes that check', () => {
-  const d = { material: 'al6061', partOff: false, bore: [], sections: [{ len: 20, d1: 20, d2: 20, shape: 'line' }], features: [] };
+  const d = fromStored({ material: 'al6061', partOff: false, bore: [], sections: [{ len: 20, d1: 20, d2: 20, shape: 'line' }], features: [] });
   const r = S.build('groove', { preset: 'custom', offset: 2, width: 3, dia: 25 }, d, sel('section', 0), 'on', limits);
   assert.match(r.error, /nothing to cut/);
   assert.equal(r.fixes.length, 1);
   assert.equal(r.fixes[0].label, 'Remove the groove');
-  const bad = { ...d, features: [{ type: 'groove', side: 'out', at: 2, width: 0.5, dia: 10 }] };
+  const bad = { ...d, features: fromStored({ features: [{ type: 'groove', side: 'out', at: 2, width: 0.5, dia: 10 }] }).features };
   const f = S.fixes(bad, { feature: 0, message: 'Groove 1: 0.5 mm is narrower' }, limits);
   assert.equal(f[0].label, 'Remove the groove');
   assert.equal(checkDesign(f[0].design, limits).length, 0);
@@ -178,10 +179,10 @@ test('a refused edit offers fixes that check', () => {
 
 test('the thread menu item: the section takes the size, and the thread and relief groove go in', () => {
   withStandards(() => {
-    const d = { material: 'al6061', partOff: false, bore: [], sections: [{ len: 20, d1: 16, d2: 16, shape: 'line' }], features: [] };
+    const d = fromStored({ material: 'al6061', partOff: false, bore: [], sections: [{ len: 20, d1: 16, d2: 16, shape: 'line' }], features: [] });
     const r = S.build('thread', { size: 'M10', len: 12 }, d, sel('section', 0), 'on', limits);
     assert.equal(r.error, undefined, r.error);
-    assert.deepEqual(r.design.sections[0], { len: 20, d1: 10, d2: 10, shape: 'line' });
+    assert.deepEqual(toStored(r.design).sections[0], { len: 20, d1: 10, d2: 10, shape: 'line' });
     assert.deepEqual(r.design.features.map((f) => f.type), ['thread', 'groove']);
     assert.equal(r.design.features[1].at, 12);
     assert.match(S.build('thread', { size: 'M10', len: 19 }, d, sel('section', 0), 'on', limits).error, /need 22/);
@@ -190,7 +191,7 @@ test('the thread menu item: the section takes the size, and the thread and relie
 
 test('the groove and flats menu items use the standards and check sizes', () => {
   withStandards(() => {
-    const d = { material: 'al6061', partOff: false, bore: [], sections: [{ len: 20, d1: 24, d2: 24, shape: 'line' }], features: [] };
+    const d = fromStored({ material: 'al6061', partOff: false, bore: [], sections: [{ len: 20, d1: 24, d2: 24, shape: 'line' }], features: [] });
     const g = S.fields('groove', d, sel('section', 0), limits);
     assert.equal(g.find((f) => f.key === 'preset').value, 'circlip-10');
     const r = S.build('flats', { head: 'hex17', offset: 0, len: 20 }, d, sel('section', 0), 'on', limits);
@@ -200,7 +201,7 @@ test('the groove and flats menu items use the standards and check sizes', () => 
 });
 
 test('a shrinking edit offers the neck with a groove as its fix', () => {
-  const d = { material: 'al6061', partOff: false, bore: [], features: [], sections: [{ len: 10, d1: 20, d2: 20, shape: 'line' }, { len: 10, d1: 20, d2: 20, shape: 'line' }] };
+  const d = fromStored({ material: 'al6061', partOff: false, bore: [], features: [], sections: [{ len: 10, d1: 20, d2: 20, shape: 'line' }, { len: 10, d1: 20, d2: 20, shape: 'line' }] });
   const r = S.build('cylinder', { len: 10, d1: 12, d2: 12 }, d, sel('section', 0), 'after', limits);
   if (!r.error) return;   // on a merged checkDesign that shrink is fine and needs no fix
   assert.match(r.error, SHRINK);
@@ -218,7 +219,7 @@ test('a menu item refused by its place or by a bad value says why', () => {
 });
 
 test("a chamfer or fillet may not cut below the shoulder beside it", () => {
-  const part = (sections) => ({ material: "al6061", partOff: false, sections, bore: [], features: [] });
+  const part = (sections) => fromStored({ material: "al6061", partOff: false, sections, bore: [], features: [] });
   const shoulder = part([{ len: 10, d1: 20, d2: 20, shape: "line" }, { len: 10, d1: 10, d2: 10, shape: "line" }]);
   const flush = part([{ len: 10, d1: 20, d2: 20, shape: "line" }, { len: 10, d1: 20, d2: 20, shape: "line" }]);
   for (const [id, key] of [["chamfer", "size"], ["fillet", "radius"]]) {

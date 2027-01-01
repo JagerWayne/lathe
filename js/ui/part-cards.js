@@ -2,6 +2,7 @@
 // "Run program" and, when a design exists, "Edit in designer". Loaded after design-dialog.js and gcode-tab.js.
 import { CONFIG } from '../config.js';
 import { SAMPLE_DESIGNS } from '../modules/design-samples.js';
+import { fromStored } from '../modules/design-common.js';
 import { cleanName, partLabel } from '../modules/part-names.js';
 import { openDesigner, newPart, savedParts, removePart, currentPartName } from './design-dialog.js';
 import { drawSamples } from './samples.js';
@@ -88,7 +89,7 @@ async function runSample(sample) {
 const sampleActions = (sample) => {
   const design = SAMPLE_DESIGNS[sample.id] ?? null;
   const actions = [{ label: t.runSample, primary: true, run: () => runSample(sample) }];
-  if (design) actions.push({ label: t.editSample, run: () => openDesigner({ next: design, partName: sample.name, askText: t.startAskText, fresh: true }).then(renderParts) });
+  if (design) actions.push({ label: t.editSample, run: () => openDesigner({ next: fromStored(design), partName: sample.name, askText: t.startAskText, fresh: true }).then(renderParts) });
   return actions;
 };
 

@@ -1,43 +1,66 @@
 // The part designer's format, shared by the screen, the program writer and the STL import. Pure.
 //
+// The model is in the ZX plane with radial coordinates (r >= 0, z). Diameters (2 * r) appear only on screen, in
+// G-code, and in stored designs (see fromStored / toStored).
+//
 // design = {
 //   material, partOff,
-//   sections: [{ len, d1, d2, shape }]  outside, from the free end (z = 0) towards the chuck; may get smaller (balls, necks)
-//   bore:     [{ len, d1, d2, shape }]  inside, from the free end inwards; never gets bigger
+//   sections: [{ len, r1, r2, shape }]  outside, from the free end (z = 0) towards the chuck; may get smaller (balls, necks)
+//   bore:     [{ len, r1, r2, shape }]  inside, from the free end inwards; never gets bigger
 //   features: [
-//     { type: 'groove', side: 'out'|'in', at, width, dia }       necks too; dia = bottom diameter
+//     { type: 'groove', side: 'out'|'in', at, width, floorR }    necks too; floorR = bottom radius
 //     { type: 'thread', side: 'out'|'in', at, len, pitch }       on the diameter already there
 //     { type: 'flats', at, len, sides, across }
 //     { type: 'slot', at, len, width, depth, count }             along the part, count evenly spaced
-//     { type: 'crossHole', at, dia, depth, count }               radial; at = hole centre
+//     { type: 'crossHole', at, holeR, depth, count }             radial; at = hole centre, holeR = hole radius
 //     { type: 'gear', at, width, module, teeth }
 //     { type: 'knurl', at, len, pitch, pattern }                 outside, on a plain cylinder; pattern 1 diamond, 3 straight, 4 diagonal
 //   ]
 // }
-// A section with shape 'spline' (smooth, outside only) also has mids: one or two middle diameters, evenly spaced.
+// A section with shape 'spline' (smooth, outside only) also has midR: one or two middle radii, evenly spaced.
 // All lengths in mm; "at" is the distance from the free end to the near edge (hole: its centre).
 import { cutterProfile, gearData } from '../sim/gearmath.js';
 export const SHAPES = ['line', 'convex', 'concave'];
 const EPS = 1e-6;
 export const FEATURES = {
-  groove: ['at', 'width', 'dia'], thread: ['at', 'len', 'pitch'], flats: ['at', 'len', 'sides', 'across'],
-  slot: ['at', 'len', 'width', 'depth', 'count'], crossHole: ['at', 'dia', 'depth', 'count'],
+  groove: ['at', 'width', 'floorR'], thread: ['at', 'len', 'pitch'], flats: ['at', 'len', 'sides', 'across'],
+  slot: ['at', 'len', 'width', 'depth', 'count'], crossHole: ['at', 'holeR', 'depth', 'count'],
   gear: ['at', 'width', 'module', 'teeth'], knurl: ['at', 'len', 'pitch', 'pattern']
 };
 const SIDED = ['groove', 'thread'];
 const num = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0;
 
-/** A design from storage or a file, or null if it is not one. Values out of range are left for the checks. */
+// Stored designs (drafts, saved parts, own shapes, samples, starters) keep diameters: every load goes through
+// fromStored (before normalise), every save through toStored. Keys keep their order, so the saved JSON is unchanged.
+const SECTION_KEYS = [['d1', 'r1'], ['d2', 'r2'], ['mids', 'midR']];          // [stored, model]
+const FEATURE_KEYS = { groove: [['dia', 'floorR']], crossHole: [['dia', 'holeR']] };
+function convert(design, from, to, scale) {
+  if (!design || typeof design !== 'object') return design;
+  const times = (v) => (typeof v === 'number' ? v * scale : v);     // anything else is left for normalise to refuse
+  const rename = (item, keys) => (item && typeof item === 'object' ? Object.fromEntries(Object.entries(item).flatMap(([k, v]) => {
+    const pair = keys.find((p) => p[from] === k);
+    if (pair) return [[pair[to], Array.isArray(v) ? v.map(times) : times(v)]];
+    return keys.some((p) => p[to] === k) ? [] : [[k, v]];
+  })) : item);
+  const out = { ...design };
+  for (const list of ['sections', 'bore']) if (Array.isArray(out[list])) out[list] = out[list].map((s) => rename(s, SECTION_KEYS));
+  if (Array.isArray(out.features)) out.features = out.features.map((f) => rename(f, FEATURE_KEYS[f?.type] ?? []));
+  return out;
+}
+export const fromStored = (design) => convert(design, 0, 1, 0.5);
+export const toStored = (design) => convert(design, 1, 0, 2);
+
+/** A design in model form (storage goes through fromStored first), or null if it is not one. Values out of range are left for the checks. */
 export function normalise(raw, { materials, defaultMaterial }) {
   if (!raw || typeof raw !== 'object' || !Array.isArray(raw.sections)) return null;   // no sections: a blank part
   const list = (v) => (Array.isArray(v) ? v : []);
   const section = (s) => {
-    if (!(s && num(s.len) && num(s.d1) && num(s.d2))) return null;
+    if (!(s && num(s.len) && num(s.r1) && num(s.r2))) return null;
     if (s.shape === 'spline') {
-      const ok = Array.isArray(s.mids) && s.mids.length >= 1 && s.mids.length <= 2 && s.mids.every(num);
-      return ok ? { len: s.len, d1: s.d1, d2: s.d2, shape: 'spline', mids: [...s.mids] } : null;
+      const ok = Array.isArray(s.midR) && s.midR.length >= 1 && s.midR.length <= 2 && s.midR.every(num);
+      return ok ? { len: s.len, r1: s.r1, r2: s.r2, shape: 'spline', midR: [...s.midR] } : null;
     }
-    return SHAPES.includes(s.shape) ? { len: s.len, d1: s.d1, d2: s.d2, shape: s.shape } : null;
+    return SHAPES.includes(s.shape) ? { len: s.len, r1: s.r1, r2: s.r2, shape: s.shape } : null;
   };
   const feature = (f) => {
     const keys = FEATURES[f?.type];
@@ -59,8 +82,8 @@ export function normalise(raw, { materials, defaultMaterial }) {
 
 export const lengthOf = (sections) => sections.reduce((t, s) => t + s.len, 0);
 
-// A smooth section is a monotone cubic (PCHIP) through Start Ø, its middle Ø (evenly spaced along the length)
-// and End Ø: smooth (first derivative continuous), and between two knots it never goes outside their diameters,
+// A smooth section is a monotone cubic (PCHIP) through its start radius, middle radii (evenly spaced along the length)
+// and end radius: smooth (first derivative continuous), and between two knots it never goes outside their radii,
 // so it cannot overshoot into a dip nobody drew. Every outline sees it as short straight chords (expandSmooth),
 // so the program, the views and the checks need no curve of their own. shortcut: chords, not arcs; 1 mm each,
 // at most 250 per section.
@@ -78,13 +101,13 @@ function pchipSlopes(y, h) {
   return [edge(d[0], d[1]), ...inner, edge(d[d.length - 1], d[d.length - 2])];
 }
 
-/** Straight sections (shape 'line') that make up a smooth section: its Start and End Ø are exact. */
+/** Straight sections (shape 'line') that make up a smooth section: its start and end radius are exact. */
 export function smoothChords(sec) {
-  const y = [sec.d1, ...sec.mids, sec.d2];
+  const y = [sec.r1, ...sec.midR, sec.r2];
   const n = y.length - 1;
   const h = sec.len / n;
   const m = pchipSlopes(y, h);
-  const dia = (z) => {
+  const radial = (z) => {
     const i = Math.min(n - 1, Math.floor(z / h));
     const u = (z - i * h) / h;
     const u2 = u * u;
@@ -92,8 +115,8 @@ export function smoothChords(sec) {
     return (2 * u3 - 3 * u2 + 1) * y[i] + (u3 - 2 * u2 + u) * h * m[i] + (3 * u2 - 2 * u3) * y[i + 1] + (u3 - u2) * h * m[i + 1];
   };
   const N = Math.min(250, Math.max(8, Math.ceil(sec.len / CHORD_MM)));
-  const ds = Array.from({ length: N + 1 }, (_, j) => (j === 0 ? y[0] : j === N ? y[n] : dia(j * sec.len / N)));
-  return ds.slice(1).map((d2, j) => ({ len: sec.len / N, d1: ds[j], d2, shape: 'line' }));
+  const rs = Array.from({ length: N + 1 }, (_, j) => (j === 0 ? y[0] : j === N ? y[n] : radial(j * sec.len / N)));
+  return rs.slice(1).map((r2, j) => ({ len: sec.len / N, r1: rs[j], r2, shape: 'line' }));
 }
 
 /** The sections with each smooth one replaced by its chords. Every piece carries its card index as card. */
@@ -101,10 +124,10 @@ export function expandSmooth(sections) {
   return sections.flatMap((s, card) => (s.shape === 'spline' ? smoothChords(s) : [s]).map((c) => ({ ...c, card })));
 }
 
-/** The middle Ø list for count (1 or 2) middle diameters: the ones the section has, evenly spaced for the rest. */
-export function midsFor(sec, count) {
-  return Array.from({ length: count }, (_, k) => sec.mids?.[k]
-    ?? Math.round((sec.d1 + (sec.d2 - sec.d1) * (k + 1) / (count + 1)) * 1000) / 1000);
+/** The middle radii for count (1 or 2): the ones the section has, evenly spaced for the rest (to 0.001 of diameter). */
+export function midRFor(sec, count) {
+  return Array.from({ length: count }, (_, k) => sec.midR?.[k]
+    ?? Math.round(2 * (sec.r1 + (sec.r2 - sec.r1) * (k + 1) / (count + 1)) * 1000) / 1000 / 2);
 }
 
 // Sections with their start and end distance from the free end (mm).
@@ -119,11 +142,11 @@ export function geometry(sections) {
 
 // One-way arc through both ends: a quarter circle or less, or it would turn back on itself and G71
 // could not rough it. The longer of the two sides (length, radius step) decides where the centre is.
-// A narrowing section (a bore: d2 < d1) gets its centre from the chord instead. "Convex" means the arc
-// lies at a larger diameter than the chord, the same as on the outside.
+// A narrowing section (a bore: r2 < r1) gets its centre from the chord instead. "Convex" means the arc
+// lies at a larger radius than the chord, the same as on the outside.
 export function arcOf(sec) {
   const ds = sec.len;
-  const dr = (sec.d2 - sec.d1) / 2;
+  const dr = sec.r2 - sec.r1;
   if (sec.shape === 'line' || !(Math.abs(dr) > EPS)) return null;
   const convex = sec.shape === 'convex';
   const h = Math.abs(dr);
@@ -131,75 +154,75 @@ export function arcOf(sec) {
   if (dr < 0) {
     const L = Math.hypot(ds, dr);                       // chord length
     const t = Math.sqrt(R * R - L * L / 4);             // centre's distance from the chord's middle
-    const sigma = convex ? -1 : 1;                      // convex: centre on the smaller-diameter side
-    const ms = (sec.s0 + sec.s1) / 2, mr = (sec.d1 + sec.d2) / 4;
+    const sigma = convex ? -1 : 1;                      // convex: centre on the smaller-radius side
+    const ms = (sec.s0 + sec.s1) / 2, mr = (sec.r1 + sec.r2) / 2;
     return { convex, R, c: { s: ms + sigma * t * (-dr / L), r: mr + sigma * t * (ds / L) } };
   }
   let c;
-  if (convex) c = dr >= ds ? { s: sec.s0 + R, r: sec.d1 / 2 } : { s: sec.s1, r: sec.d2 / 2 - R };
-  else c = ds >= dr ? { s: sec.s0, r: sec.d1 / 2 + R } : { s: sec.s1 - R, r: sec.d2 / 2 };
+  if (convex) c = dr >= ds ? { s: sec.s0 + R, r: sec.r1 } : { s: sec.s1, r: sec.r2 - R };
+  else c = ds >= dr ? { s: sec.s0, r: sec.r1 + R } : { s: sec.s1 - R, r: sec.r2 };
   return { convex, R, c };
 }
 
 // An arc's start angle and sweep (radians) about its centre, from the section's ends.
 function arcAngles(sec, arc) {
   const { c } = arc;
-  const a1 = Math.atan2(sec.d1 / 2 - c.r, sec.s0 - c.s);
-  let sweep = Math.atan2(sec.d2 / 2 - c.r, sec.s1 - c.s) - a1;
+  const a1 = Math.atan2(sec.r1 - c.r, sec.s0 - c.s);
+  let sweep = Math.atan2(sec.r2 - c.r, sec.s1 - c.s) - a1;
   if (sweep > Math.PI) sweep -= 2 * Math.PI;
   if (sweep < -Math.PI) sweep += 2 * Math.PI;
   return { a1, sweep };
 }
-const arcPoint = (arc, a) => ({ z: arc.c.s + arc.R * Math.cos(a), d: 2 * (arc.c.r + arc.R * Math.sin(a)) });
+const arcPoint = (arc, a) => ({ z: arc.c.s + arc.R * Math.cos(a), r: arc.c.r + arc.R * Math.sin(a) });
 
 /**
  * What the roughing and finishing cycles cut: the running maximum of the outside, so it never gets smaller
- * towards the chuck. pieces: [{ s0, d0, s1, d1, arc }] in order; arc is arcOf's answer (null for a line) and a
- * split arc keeps its centre; a flat piece has d0 = d1. dips: where the outside sits under that maximum, which
- * the parting blade cuts: [{ a, b, top, low, section }] (distances from the free end, diameters; section = the
- * index where it starts; low = the smallest diameter in it).
+ * towards the chuck. pieces: [{ s0, r0, s1, r1, arc }] in order; arc is arcOf's answer (null for a line) and a
+ * split arc keeps its centre; a flat piece has r0 = r1. dips: where the outside sits under that maximum, which
+ * the parting blade cuts: [{ a, b, topR, lowR, section }] (distances from the free end, radii; section = the
+ * index where it starts; lowR = the smallest radius in it).
  */
 export function envelopeOf(sections) {
   const pieces = [];
   const dips = [];
   let top = 0;
-  const flat = (s0, s1, d) => pieces.push({ s0, d0: d, s1, d1: d, arc: null });
-  const addDip = (a, b, low, section) => {
+  const flat = (s0, s1, r) => pieces.push({ s0, r0: r, s1, r1: r, arc: null });
+  const addDip = (a, b, lowR, section) => {
     const last = dips[dips.length - 1];
-    if (last && Math.abs(last.b - a) < EPS && Math.abs(last.top - top) < EPS) {
+    if (last && Math.abs(last.b - a) < EPS && Math.abs(last.topR - top) < EPS / 2) {
       last.b = b;
-      last.low = Math.min(last.low, low);
-    } else dips.push({ a, b, top, low, section });
+      last.lowR = Math.min(last.lowR, lowR);
+    } else dips.push({ a, b, topR: top, lowR, section });
   };
   geometry(expandSmooth(sections)).forEach((sec, k) => {
     const i = sec.card;
     const arc = arcOf(sec);
-    if (sec.d2 < sec.d1 - EPS) {                       // falling: the maximum holds, the outside dips under it
-      top = Math.max(top, sec.d1);
+    if (sec.r2 < sec.r1 - EPS / 2) {                   // falling: the maximum holds, the outside dips under it
+      top = Math.max(top, sec.r1);
       flat(sec.s0, sec.s1, top);
-      addDip(sec.s0, sec.s1, sec.d2, i);
-    } else if (sec.d1 >= top - EPS) {                  // starts at or above the maximum: cut as drawn
-      pieces.push({ s0: sec.s0, d0: sec.d1, s1: sec.s1, d1: sec.d2, arc });
-      top = Math.max(top, sec.d2);
-    } else if (sec.d2 <= top + EPS) {                  // rising, still under the maximum all the way
+      addDip(sec.s0, sec.s1, sec.r2, i);
+    } else if (sec.r1 >= top - EPS / 2) {              // starts at or above the maximum: cut as drawn
+      pieces.push({ s0: sec.s0, r0: sec.r1, s1: sec.s1, r1: sec.r2, arc });
+      top = Math.max(top, sec.r2);
+    } else if (sec.r2 <= top + EPS / 2) {              // rising, still under the maximum all the way
       flat(sec.s0, sec.s1, top);
-      addDip(sec.s0, sec.s1, sec.d1, i);
+      addDip(sec.s0, sec.s1, sec.r1, i);
     } else {                                           // rising through the maximum: split where it crosses
       const x = crossing(sec, arc, top);
       flat(sec.s0, x.s, top);
-      addDip(sec.s0, x.s, sec.d1, i);
-      pieces.push({ s0: x.s, d0: top, s1: sec.s1, d1: sec.d2, arc });
-      top = sec.d2;
+      addDip(sec.s0, x.s, sec.r1, i);
+      pieces.push({ s0: x.s, r0: top, s1: sec.s1, r1: sec.r2, arc });
+      top = sec.r2;
     }
   });
-  return { pieces, dips: dips.filter((d) => (d.top - d.low) > EPS) };
+  return { pieces, dips: dips.filter((d) => (d.topR - d.lowR) > EPS / 2) };
 }
 
-// Where a rising section's outside reaches diameter d. Bisects along the arc's sweep (the diameter is monotone on it).
-function crossing(sec, arc, d) {
-  if (!arc) return { s: sec.s0 + (d - sec.d1) / (sec.d2 - sec.d1) * sec.len };
+// Where a rising section's outside reaches radius r. Bisects along the arc's sweep (the radius is monotone on it).
+function crossing(sec, arc, r) {
+  if (!arc) return { s: sec.s0 + (r - sec.r1) / (sec.r2 - sec.r1) * sec.len };
   const { a1, sweep } = arcAngles(sec, arc);
-  const sign = (t) => Math.sign(arcPoint(arc, a1 + sweep * t).d - d);
+  const sign = (t) => Math.sign(arcPoint(arc, a1 + sweep * t).r - r);
   const start = sign(0);
   let lo = 0, hi = 1;
   for (let k = 0; k < 60; k++) {
@@ -209,29 +232,29 @@ function crossing(sec, arc, d) {
   return { s: arcPoint(arc, a1 + sweep * (lo + hi) / 2).z };
 }
 
-/** Polyline of the outside, [{z, d}] in mm; z = distance from the free end, d = diameter. Arcs are sampled. */
+/** Polyline of the outside, [{z, r}] in mm; z = distance from the free end, r = radius. Arcs are sampled. */
 export function profilePoints(design) {
   const pts = [];
   for (const sec of geometry(expandSmooth(design.sections))) {
     const last = pts[pts.length - 1];
-    if (!last || last.z !== sec.s0 || last.d !== sec.d1) pts.push({ z: sec.s0, d: sec.d1 });
+    if (!last || last.z !== sec.s0 || last.r !== sec.r1) pts.push({ z: sec.s0, r: sec.r1 });
     const arc = arcOf(sec);
     if (arc) {
       const { a1, sweep } = arcAngles(sec, arc);
       const n = Math.max(2, Math.ceil(arc.R * Math.abs(sweep) / 0.2));
       for (let i = 1; i < n; i++) pts.push(arcPoint(arc, a1 + sweep * i / n));
     }
-    pts.push({ z: sec.s1, d: sec.d2 });
+    pts.push({ z: sec.s1, r: sec.r2 });
   }
   return pts;
 }
 
-/** Diameter of a polyline from profilePoints at z, or null outside it. */
-export function diaAt(points, z) {
+/** Radius of a polyline from profilePoints at z, or null outside it. */
+export function radiusAt(points, z) {
   for (let i = 1; i < points.length; i++) {
     const a = points[i - 1];
     const b = points[i];
-    if (z >= a.z && z <= b.z && b.z > a.z) return a.d + (b.d - a.d) * (z - a.z) / (b.z - a.z);
+    if (z >= a.z && z <= b.z && b.z > a.z) return a.r + (b.r - a.r) * (z - a.z) / (b.z - a.z);
   }
   return null;
 }
@@ -250,11 +273,11 @@ function gearTop(f, R, theta) {
   return h;
 }
 
-// Highest diameter of the outside between two z, as a radius (mm).
+// Highest radius of the outside between two z (mm).
 function topIn(points, z0, z1) {
-  let d = diaAt(points, z0) ?? 0;
-  for (const p of points) if (p.z > z0 && p.z < z1) d = Math.max(d, p.d);
-  return Math.max(d, diaAt(points, z1) ?? 0) / 2;
+  let r = radiusAt(points, z0) ?? 0;
+  for (const p of points) if (p.z > z0 && p.z < z1) r = Math.max(r, p.r);
+  return Math.max(r, radiusAt(points, z1) ?? 0);
 }
 
 /**
@@ -264,16 +287,16 @@ function topIn(points, z0, z1) {
 export function shapeAt(design, z, theta = 0, cache = {}) {
   cache.out ??= profilePoints({ sections: design.sections });
   cache.in ??= design.bore?.length ? profilePoints({ sections: design.bore }) : [];
-  const d = diaAt(cache.out, z);
-  if (d === null) return { outer: 0, inner: 0 };
-  let outer = d / 2;
-  let inner = (diaAt(cache.in, z) ?? 0) / 2;
+  const r0 = radiusAt(cache.out, z);
+  if (r0 === null) return { outer: 0, inner: 0 };
+  let outer = r0;
+  let inner = radiusAt(cache.in, z) ?? 0;
   const off = (a) => Math.atan2(Math.sin(theta - a), Math.cos(theta - a));   // theta from a, -PI..PI
   for (const f of design.features ?? []) {
     const inside = z >= f.at && z <= f.at + (f.len ?? f.width ?? 0);
     if (f.type === 'groove' && inside) {
-      if (f.side === 'in') inner = Math.max(inner, f.dia / 2);
-      else outer = Math.min(outer, f.dia / 2);
+      if (f.side === 'in') inner = Math.max(inner, f.floorR);
+      else outer = Math.min(outer, f.floorR);
     } else if (f.type === 'flats' && inside) {
       for (let k = 0; k < f.sides; k++) {
         const c = Math.cos(off(2 * Math.PI * k / f.sides));
@@ -290,16 +313,16 @@ export function shapeAt(design, z, theta = 0, cache = {}) {
         const a = off(2 * Math.PI * k / f.count);
         if (Math.cos(a) > 0 && outer * Math.abs(Math.sin(a)) <= half) outer = Math.min(outer, floor);
       }
-    } else if (f.type === 'crossHole' && Math.abs(z - f.at) < f.dia / 2) {
+    } else if (f.type === 'crossHole' && Math.abs(z - f.at) < f.holeR) {
       // Drill with a 118 degree point: the hole's rim is at the bar's diameter less the depth, the bottom a cone
-      const Rb = (diaAt(cache.out, f.at) ?? 0) / 2 - f.depth;
+      const Rb = (radiusAt(cache.out, f.at) ?? 0) - f.depth;
       const H = 1 / Math.tan(59 * Math.PI / 180);   // cone height per mm of radius
       const dz = z - f.at;
       const drills = Array.from({ length: f.count }, (_, k) => off(2 * Math.PI * k / f.count))
         .map((a) => ({ c: Math.cos(a), sn: Math.abs(Math.sin(a)) })).filter((h) => h.c > 0);
       const cut = (r) => drills.some(({ c, sn }) => {   // is this point of the ray drilled away?
         const rho = Math.hypot(dz, r * sn);
-        return rho <= f.dia / 2 && r * c >= Rb - (f.dia / 2 - rho) * H;
+        return rho <= f.holeR && r * c >= Rb - (f.holeR - rho) * H;
       });
       const top = outer;
       outer = 0;

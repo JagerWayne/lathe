@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as E from '../js/modules/design-edit.js';
+import { fromStored, toStored } from '../js/modules/design-common.js';
 import { checkDesign } from '../js/modules/design-program.js';
 
 const gcode = JSON.parse(readFileSync(new URL('../config/gcode.json', import.meta.url)));
@@ -10,7 +11,8 @@ const tools = JSON.parse(readFileSync(new URL('../config/tools.json', import.met
 const cfg = gcode.designProgram;
 const limits = { maxDiaMm: cfg.maxBarDiaMm, maxLenMm: 250, bore: cfg.bore, groove: cfg.groove, mill: cfg.mill, live: tools.liveTools };
 const sec = (len, d1, d2 = d1, shape = 'line') => ({ len, d1, d2, shape });
-const design = (sections, features = [], bore = []) => ({ material: 'al6061', partOff: false, sections, bore, features });
+const design = (sections, features = [], bore = []) => fromStored({ material: 'al6061', partOff: false, sections, bore, features });
+const STARTERS = E.STARTERS.map((s) => ({ ...s, design: fromStored(s.design) }));   // opened as the app does
 const sel = (kind, index) => ({ kind, index });
 
 // Result of an action: either an error string, or a design that passes checkDesign
@@ -26,8 +28,8 @@ function outcome(r, label) {
 }
 
 test('the starters pass checkDesign and each has a plain id and label', () => {
-  assert.deepEqual(E.STARTERS.map((s) => s.id), ['shaft', 'pin', 'bolt', 'nut', 'pulley', 'gear']);
-  for (const s of E.STARTERS) {
+  assert.deepEqual(STARTERS.map((s) => s.id), ['shaft', 'pin', 'bolt', 'nut', 'pulley', 'gear']);
+  for (const s of STARTERS) {
     assert.ok(s.label);
     assert.deepEqual(checkDesign(s.design, limits), [], s.id);
   }
@@ -40,14 +42,14 @@ test('every action on every starter gives a valid part or an error', () => {
     tally[name] ??= { ok: 0, error: 0 };
     tally[name][k] += 1;
   };
-  for (const { id, design: d } of E.STARTERS) {
+  for (const { id, design: d } of STARTERS) {
     const T = d.sections.reduce((t, s) => t + s.len, 0);
     d.sections.forEach((s, i) => {
       for (const side of ['before', 'after']) run('insert', E.insert(d, sel('section', i), side, limits), `${id} insert ${side} ${i}`);
       run('duplicate', E.duplicate(d, sel('section', i), limits), `${id} duplicate ${i}`);
       run('remove', E.remove(d, sel('section', i), limits), `${id} remove ${i}`);
       run('resize len', E.resize(d, sel('section', i), { len: s.len + 2 }, limits), `${id} resize len ${i}`);
-      run('resize d2', E.resize(d, sel('section', i), { d2: s.d2 + 1 }, limits), `${id} resize d2 ${i}`);
+      run('resize d2', E.resize(d, sel('section', i), { r2: s.r2 + 0.5 }, limits), `${id} resize d2 ${i}`);
       run('toNeck', E.toNeck(d, sel('section', i), limits), `${id} toNeck ${i}`);
       for (const type of ['groove', 'thread', 'flats', 'slot', 'crossHole', 'gear']) {
         run(`add ${type}`, E.addFeature(d, sel('section', i), type, limits), `${id} add ${type} to ${i}`);
@@ -57,7 +59,7 @@ test('every action on every starter gives a valid part or an error', () => {
       for (const side of ['before', 'after']) run('bore insert', E.insert(d, sel('bore', j), side, limits), `${id} bore insert ${side} ${j}`);
       run('bore duplicate', E.duplicate(d, sel('bore', j), limits), `${id} bore duplicate ${j}`);
       run('bore remove', E.remove(d, sel('bore', j), limits), `${id} bore remove ${j}`);
-      run('bore resize', E.resize(d, sel('bore', j), { d1: b.d1 - 1, d2: b.d2 - 1 }, limits), `${id} bore resize ${j}`);
+      run('bore resize', E.resize(d, sel('bore', j), { r1: b.r1 - 0.5, r2: b.r2 - 0.5 }, limits), `${id} bore resize ${j}`);
     });
     (d.features ?? []).forEach((f, k) => {
       run('setFeature', E.setFeature(d, k, { at: f.at + 1 }, limits), `${id} setFeature ${k}`);
@@ -73,12 +75,12 @@ test('every action on every starter gives a valid part or an error', () => {
 test('an insert takes the neighbouring diameters, and at the ends a little more or less', () => {
   const d = design([sec(10, 12), sec(10, 20)]);
   const mid = E.insert(d, sel('section', 1), 'before', limits).design;
-  assert.deepEqual(mid.sections[1], { len: 10, d1: 12, d2: 20, shape: 'line' });
+  assert.deepEqual(toStored(mid).sections[1], { len: 10, d1: 12, d2: 20, shape: 'line' });
   const free = E.insert(d, sel('section', 0), 'before', limits);
-  assert.deepEqual(free.design.sections[0], { len: 10, d1: 10, d2: 12, shape: 'line' });
+  assert.deepEqual(toStored(free.design).sections[0], { len: 10, d1: 10, d2: 12, shape: 'line' });
   assert.deepEqual(free.selection, sel('section', 0));
   const chuck = E.insert(d, sel('section', 1), 'after', limits).design;
-  assert.deepEqual(chuck.sections[2], { len: 10, d1: 20, d2: 22, shape: 'line' });
+  assert.deepEqual(toStored(chuck).sections[2], { len: 10, d1: 20, d2: 22, shape: 'line' });
 });
 
 test('features on the chuck side move with the section; a feature across the edit blocks it', () => {
@@ -96,13 +98,13 @@ test('removing a section takes the features wholly inside it, and moves the rest
   );
   const r = E.remove(d, sel('section', 1), limits);
   assert.equal(r.error, undefined);
-  assert.deepEqual(r.design.features, [{ type: 'groove', side: 'out', at: 12, width: 3, dia: 16 }]);
+  assert.deepEqual(toStored(r.design).features, [{ type: 'groove', side: 'out', at: 12, width: 3, dia: 16 }]);
   assert.deepEqual(r.selection, sel('section', 1));
   assert.match(E.remove(design([sec(10, 12)]), sel('section', 0), limits).error, /at least one section/);
 });
 
 test('a through bore stays through when the length changes', () => {
-  const nut = E.STARTERS.find((s) => s.id === 'nut').design;
+  const nut = STARTERS.find((s) => s.id === 'nut').design;
   // The nut's flats end at 13 mm, so a longer nut is refused until the flats are moved (that is the clash check)
   assert.match(E.resize(nut, sel('section', 0), { len: 16 }, limits).error, /flats|cutter/);
   const short = design([sec(4, 28)], [], [sec(4, 14)]);
@@ -126,27 +128,27 @@ test('toNeck turns a too-small section into the previous diameter and a groove',
   const d = design([sec(10, 20), sec(10, 12)]);
   const r = E.toNeck(d, sel('section', 1), limits);
   assert.equal(r.error, undefined);
-  assert.deepEqual(r.design.sections[1], { len: 10, d1: 20, d2: 20, shape: 'line' });
-  assert.deepEqual(r.design.features, [{ type: 'groove', side: 'out', at: 10, width: 10, dia: 12 }]);
+  assert.deepEqual(toStored(r.design).sections[1], { len: 10, d1: 20, d2: 20, shape: 'line' });
+  assert.deepEqual(toStored(r.design).features, [{ type: 'groove', side: 'out', at: 10, width: 10, dia: 12 }]);
   assert.match(E.toNeck(design([sec(10, 12), sec(10, 20)]), sel('section', 1), limits).error, /needs no neck/);
   assert.match(E.toNeck(design([sec(2, 20), sec(2, 12)]), sel('section', 1), limits).error, /parting blade/);
 });
 
 test('flip turns the part round: features mirror, and a pulley stays valid', () => {
-  const pulley = E.STARTERS.find((s) => s.id === 'pulley').design;
+  const pulley = STARTERS.find((s) => s.id === 'pulley').design;
   const r = E.flip(pulley, limits);
   assert.equal(r.error, undefined);
   assert.equal(r.design.features[0].at, 4);
-  assert.deepEqual(r.design.bore, [sec(16, 12)]);
+  assert.deepEqual(toStored(r.design).bore, [sec(16, 12)]);
   // Depends on the writer's merge: the flipped shaft shrinks towards the chuck, which main's checkDesign refuses
-  const shaft = E.flip(E.STARTERS.find((s) => s.id === 'shaft').design, limits);
+  const shaft = E.flip(STARTERS.find((s) => s.id === 'shaft').design, limits);
   if (shaft.error) assert.match(shaft.error, /gets smaller towards the chuck/);
-  else assert.deepEqual(shaft.design.sections.map((s) => s.d1), [20, 16, 12]);
+  else assert.deepEqual(toStored(shaft.design).sections.map((s) => s.d1), [20, 16, 12]);
 });
 
 test('a refused edit offers the obvious fix, and only fixes that check', () => {
   const d = design([sec(10, 20)], [{ type: 'groove', side: 'out', at: 2, width: 4, dia: 10 }]);
-  const cap = E.resize(d, sel('section', 0), { d1: 200, d2: 200 }, limits);
+  const cap = E.resize(d, sel('section', 0), { r1: 100, r2: 100 }, limits);
   assert.match(cap.error, /more than/);
   assert.equal(cap.fixes.length, 1);
   assert.match(cap.fixes[0].label, /Cap section 1/);
@@ -189,10 +191,10 @@ test('insert and remove work on bore sections too; a bore grown past the part is
   const grown = E.insert(design([sec(30, 30)], [], [sec(4, 16)]), sel('bore', 0), 'after', limits);
   assert.equal(grown.error, undefined);
   assert.equal(grown.design.bore.length, 2);
-  assert.equal(grown.design.bore[1].d1, 16);
+  assert.equal(grown.design.bore[1].r1, 8);
   const d = design([sec(20, 30)], [], [sec(6, 16), sec(6, 12)]);
   const removed = E.remove(d, sel('bore', 1), limits);
-  assert.deepEqual(removed.design.bore, [sec(6, 16)]);
+  assert.deepEqual(toStored(removed.design).bore, [sec(6, 16)]);
 });
 
 test('selectionAt: feature first, then bore inside its wall, then section', () => {
@@ -235,7 +237,7 @@ test('move swaps a section with its neighbour; a feature goes with the section i
   ]);
   const r = E.move(d, sel('section', 1), -1, limits);
   assert.equal(r.error, undefined);
-  assert.deepEqual(r.design.sections, [sec(10, 16), sec(10, 12)]);
+  assert.deepEqual(toStored(r.design).sections, [sec(10, 16), sec(10, 12)]);
   assert.deepEqual(r.design.features.map((f) => f.at), [12, 2]);
   assert.deepEqual(r.selection, sel('section', 0));
 });
@@ -252,7 +254,7 @@ test('a move that adds a checkDesign problem is still made', () => {
   const d = design([sec(10, 20), sec(10, 13)], [], [sec(8, 12)]);
   const r = E.move(d, sel('section', 1), -1, limits);
   assert.equal(r.error, undefined);
-  assert.deepEqual(r.design.sections[0], sec(10, 13));
+  assert.deepEqual(toStored(r.design).sections[0], sec(10, 13));
   assert.ok(checkDesign(r.design, limits).length > 0);
   assert.deepEqual(r.selection, sel('section', 0));
 });
@@ -261,7 +263,7 @@ test('move works on bore sections; a bore move that breaks a rule is refused', (
   const same = design([sec(30, 20)], [], [sec(10, 12), sec(6, 12)]);
   const r = E.move(same, sel('bore', 0), 1, limits);
   assert.equal(outcome(r, 'bore move'), 'ok');
-  assert.deepEqual(r.design.bore, [sec(6, 12), sec(10, 12)]);
+  assert.deepEqual(toStored(r.design).bore, [sec(6, 12), sec(10, 12)]);
   assert.deepEqual(r.selection, sel('bore', 1));
   const wider = design([sec(30, 20)], [], [sec(6, 14), sec(6, 12)]);
   assert.match(E.move(wider, sel('bore', 1), -1, limits).error, /^Cannot move: /);
@@ -269,9 +271,9 @@ test('move works on bore sections; a bore move that breaks a rule is refused', (
 
 test('resize with keep: a checkDesign problem stays on the card; a feature crossing still refuses', () => {
   const d = design([sec(10, 20)], [{ type: 'groove', side: 'out', at: 2, width: 4, dia: 10 }]);
-  const kept = E.resize(d, sel('section', 0), { d1: 200, d2: 200 }, limits, true);
+  const kept = E.resize(d, sel('section', 0), { r1: 100, r2: 100 }, limits, true);
   assert.equal(kept.error, undefined);
-  assert.equal(kept.design.sections[0].d1, 200);
+  assert.equal(kept.design.sections[0].r1, 100);
   assert.deepEqual(kept.selection, sel('section', 0));
   assert.match(E.resize(d, sel('section', 0), { len: 0 }, limits, true).error, /more than 0/);
   const cross = design([sec(10, 20), sec(10, 20)], [{ type: 'groove', side: 'out', at: 8, width: 4, dia: 10 }]);
@@ -279,15 +281,15 @@ test('resize with keep: a checkDesign problem stays on the card; a feature cross
 });
 
 test('a part added behind a through hole too deep to follow leaves the hole as it was', () => {
-  const pulley = E.STARTERS.find((s) => s.id === 'pulley').design;
-  const r = E.addSections(pulley, { kind: 'section', index: 0 }, 'after', [{ len: 10, d1: 34, d2: 34, shape: 'line' }], [], limits, 'Cannot add');
+  const pulley = STARTERS.find((s) => s.id === 'pulley').design;
+  const r = E.addSections(pulley, { kind: 'section', index: 0 }, 'after', [{ len: 10, r1: 17, r2: 17, shape: 'line' }], [], limits, 'Cannot add');
   assert.equal(r.error, undefined);
   assert.equal(r.design.sections.length, 2);
-  assert.deepEqual(r.design.bore, pulley.bore);
+  assert.deepEqual(toStored(r.design).bore, toStored(pulley).bore);
 });
 
 test('a kept length never strands a feature past the end of its section', () => {
-  const bolt = E.STARTERS.find((s) => s.id === 'bolt').design;
+  const bolt = STARTERS.find((s) => s.id === 'bolt').design;
   const sel = { kind: 'section', index: 0 };
   assert.match(E.resize(bolt, sel, { len: 2 }, limits, true).error, /does not fit in 2 mm/);
   const r = E.resize(bolt, sel, { len: 25 }, limits, true);
@@ -303,5 +305,5 @@ test('addHole: a hole on the default two-step part, a narrower step inside a wid
   assert.equal(wide.error, undefined);
   const two = E.addHole(wide.design, limits);
   assert.equal(two.design.bore.length, 2);
-  assert.ok(two.design.bore[1].d1 < two.design.bore[0].d1);
+  assert.ok(two.design.bore[1].r1 < two.design.bore[0].r1);
 });

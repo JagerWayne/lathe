@@ -5,14 +5,14 @@ import { readFileSync } from 'node:fs';
 import { compile } from '../js/gcode/interpreter.js';
 import { designProgram, blankFor, checkDesign } from '../js/modules/design-program.js';
 import { sizeOf, check } from '../js/modules/design-knurl.js';
-import { normalise } from '../js/modules/design-common.js';
+import { normalise, fromStored, toStored } from '../js/modules/design-common.js';
 
 const config = JSON.parse(readFileSync(new URL('../config/gcode.json', import.meta.url)));
 const tools = JSON.parse(readFileSync(new URL('../config/tools.json', import.meta.url)));
 const sec = (len, d1, d2 = d1, shape = 'line') => ({ len, d1, d2, shape });
 const knurl = (at, len, pitch = 1.6, pattern = 1) => ({ type: 'knurl', at, len, pitch, pattern });
 const groove = (at, width, dia) => ({ type: 'groove', side: 'out', at, width, dia });
-const design = (sections, features = []) => ({ material: 'alu', partOff: false, sections, bore: [], features });
+const design = (sections, features = []) => fromStored({ material: 'alu', partOff: false, sections, bore: [], features });
 const limits = { maxDiaMm: config.designProgram.maxBarDiaMm, maxLenMm: 200, groove: config.designProgram.groove, knurl: config.designProgram.knurl, live: tools.liveTools, mill: config.designProgram.mill };
 const runs = (d) => {
   const p = designProgram(d, { tools: config.tools, cfg: config.designProgram, faceZ: config.facingAllowanceMm });

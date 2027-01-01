@@ -3,7 +3,7 @@
 // (the sample cycles, as in the "nut" sample), then G70. It runs before the outside. A single straight hole whose
 // diameter is a drill size is drilled only (drillOnly), so holes under 9 mm are possible.
 import { toolWord } from '../gcode/mill-program.js';
-import { SHAPES, lengthOf, geometry, arcOf, profilePoints, diaAt } from './design-common.js';
+import { SHAPES, lengthOf, geometry, arcOf, profilePoints, radiusAt } from './design-common.js';
 
 // Constants of the cutter set and the drill, not machine settings: the drill sizes are the axial
 // drills in config/tools.json (liveTools.drillAxial), and a twist drill's point is 118 degrees.
@@ -14,16 +14,16 @@ const EPS = 1e-6;
 const BORE_LABEL = 9000;         // N labels of the bore profile; the outside uses N100 upwards
 const n3 = (v) => v.toFixed(3);
 const fmt = (v) => String(+v.toFixed(2));
-const pointLen = (d) => (d / 2) / Math.tan((TIP_DEG / 2) * Math.PI / 180);
+const pointLen = (dia) => (dia / 2) / Math.tan((TIP_DEG / 2) * Math.PI / 180);
 
 /** The drill, depth and tip of a design's bore, or null without a bore. */
 function planOf(design) {
   const bore = design.bore ?? [];
   if (!bore.length) return null;
-  const dMin = Math.min(...bore.flatMap((s) => [s.d1, s.d2]));
+  const dMin = 2 * Math.min(...bore.flatMap((s) => [s.r1, s.r2]));   // a diameter: drills and reach go by it
   const s0 = bore[0];
-  const drillOnly = bore.length === 1 && s0.shape === 'line' && s0.d1 === s0.d2 && DRILL_SIZES.includes(s0.d1);
-  const drill = drillOnly ? s0.d1 : DRILL_SIZES.filter((s) => s <= dMin - DRILL_UNDER + EPS).pop() ?? null;
+  const drillOnly = bore.length === 1 && s0.shape === 'line' && s0.r1 === s0.r2 && DRILL_SIZES.includes(2 * s0.r1);
+  const drill = drillOnly ? 2 * s0.r1 : DRILL_SIZES.filter((s) => s <= dMin - DRILL_UNDER + EPS).pop() ?? null;
   const depth = lengthOf(bore);
   // The drill goes one drill point past the bore's end (a real drilled hole has that cone). Without
   // it the simulator's turret hits the solid floor on the way out of a blind bore.
@@ -43,13 +43,13 @@ export function check(design, limits) {
     const n = i + 1;
     const addSection = (message) => out.push({ section: null, feature: null, bore: i, message: `Bore: ${message}` });
     if (!(s.len > 0)) addSection(`section ${n}: length must be above zero.`);
-    else if (!(s.d1 >= 0 && s.d2 >= 0)) addSection(`section ${n}: diameter cannot be negative.`);
-    else if (!(Math.max(s.d1, s.d2) > 0)) addSection(`section ${n}: give it a diameter.`);
-    else if (s.d2 > s.d1 + EPS || (prev !== null && s.d1 > prev + EPS)) {
+    else if (!(s.r1 >= 0 && s.r2 >= 0)) addSection(`section ${n}: diameter cannot be negative.`);
+    else if (!(Math.max(s.r1, s.r2) > 0)) addSection(`section ${n}: give it a diameter.`);
+    else if (s.r2 > s.r1 + EPS / 2 || (prev !== null && s.r1 > prev + EPS / 2)) {
       addSection(`section ${n}: the bore gets wider going in. Bores get smaller towards the back.`);
     }
     if (!SHAPES.includes(s.shape)) addSection(`section ${n}: shape must be line, convex or concave.`);
-    prev = s.d2;
+    prev = s.r2;
   });
   if (out.length) return out;
 
@@ -80,10 +80,10 @@ export function check(design, limits) {
     for (const z0 of zs) {
       for (const dz of [-1e-4, 0, 1e-4]) {
         const z = Math.min(p.depth, Math.max(0, z0 + dz));
-        const o = diaAt(outside, z);
-        const i = diaAt(inside, z);
+        const o = radiusAt(outside, z);
+        const i = radiusAt(inside, z);
         if (o === null || i === null) continue;
-        const w = (o - i) / 2;
+        const w = o - i;
         if (w < least) {
           least = w;
           at = z;
@@ -117,7 +117,7 @@ export function lines(design, ctx) {
   const barSt = p.drillOnly ? null : ctx.station('boring', null, { tool: 'boring', size: null, offsetX: 0, offsetZ: 0, noseRadius: 0.4, tip: 2 });
   if (drillSt === null || (!p.drillOnly && barSt === null)) return none('Bore: the tool table is full. Free a station for the drill and the boring bar.');
 
-  const { x, z } = ctx;
+  const { x, xr, z } = ctx;
   const startZ = ctx.cfg.startZ;
   const aX = p.drill;                                   // start point A: the drilled hole's diameter
   const drillEnd = p.depth + p.tipMm;
@@ -149,13 +149,13 @@ export function lines(design, ctx) {
     label += 10;
   };
   const secs = geometry(design.bore);
-  put(`G00 X${x(secs[0].d1)}`);
+  put(`G00 X${xr(secs[0].r1)}`);
   put(`G01 Z${z(0)} F${cfg.finishFeed}`);
   secs.forEach((sec, i) => {
-    if (i && Math.abs(sec.d1 - secs[i - 1].d2) > EPS) put(`G01 X${x(sec.d1)}`);
+    if (i && Math.abs(sec.r1 - secs[i - 1].r2) > EPS / 2) put(`G01 X${xr(sec.r1)}`);
     const arc = arcOf(sec);
-    if (!arc) put(`G01 X${x(sec.d2)} Z${z(sec.s1)}`);
-    else put(`${arc.convex ? 'G03' : 'G02'} X${x(sec.d2)} Z${z(sec.s1)} R${n3(arc.R)}`);
+    if (!arc) put(`G01 X${xr(sec.r2)} Z${z(sec.s1)}`);
+    else put(`${arc.convex ? 'G03' : 'G02'} X${xr(sec.r2)} Z${z(sec.s1)} R${n3(arc.R)}`);
   });
   const first = BORE_LABEL;
   const last = label - 10;
@@ -173,7 +173,7 @@ export function lines(design, ctx) {
     ...(ctx.nose ? [`${ctx.nose} G00 X${x(aX)} Z${n3(startZ)}`] : []),
     `G70 P${first} Q${last}`,
     // Back off from the wall to a radius inside the bore, then out: the tip never rubs the wall
-    `${ctx.nose ? 'G40 ' : ''}G00 X${x((secs.at(-1).d2 + aX) / 2)}`,
+    `${ctx.nose ? 'G40 ' : ''}G00 X${xr((secs.at(-1).r2 + aX / 2) / 2)}`,
     `G00 Z${n3(startZ)}`,
     `G00 X${x(ctx.cfg.parkX)} Z${n3(ctx.cfg.parkZ)}`
   );

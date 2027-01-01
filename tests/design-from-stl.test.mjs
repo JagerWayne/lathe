@@ -3,14 +3,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { designFromStl } from '../js/modules/design-from-stl.js';
-import { shapeAt, geometry } from '../js/modules/design-common.js';
+import { shapeAt, geometry, fromStored, toStored } from '../js/modules/design-common.js';
 import { checkDesign } from '../js/modules/design-program.js';
 
 const LIMITS = { maxDiaMm: 65, maxLenMm: 250 };
+// The test's designs are in diameters (the stored form); the model holds radii
+const read = (buf, limits) => { const r = designFromStl(buf, limits); return { ...r, design: toStored(r.design) }; };
 const TAU = Math.PI * 2;
 
 // ---- mesh from a design: x = along the part (mm), y/z = radius * (cos, sin) of the angle ----
-function stlOf(design, A = 120, step = 0.5) {
+function stlOf(stored, A = 120, step = 0.5) {
+  const design = fromStored(stored);
   const secs = geometry(design.sections);
   const L = secs[secs.length - 1].s1;
   const cuts = [0, L];
@@ -76,7 +79,9 @@ function toStl(tris) {
 }
 
 // Worst diameter error (mm) of the recovered design against the truth, outside and bore, along the part
-function worstError(got, truth, L, n = 400) {
+function worstError(gotStored, truthStored, L, n = 400) {
+  const got = fromStored(gotStored);
+  const truth = fromStored(truthStored);
   let worst = 0;
   for (let i = 1; i < n; i++) {
     const z = (L * i) / n;
@@ -87,7 +92,7 @@ function worstError(got, truth, L, n = 400) {
   return worst;
 }
 const lengthOf = (d) => geometry(d.sections).at(-1).s1;
-const recover = (design) => designFromStl(toStl(stlOf(design)), LIMITS);
+const recover = (design) => read(toStl(stlOf(design)), LIMITS);
 
 test('a shaft with two steps and a cone comes back within 0.3 mm, steps kept', () => {
   const truth = {
@@ -103,7 +108,7 @@ test('a shaft with two steps and a cone comes back within 0.3 mm, steps kept', (
   assert.ok(design.sections.length <= 6, `sections: ${design.sections.length}`);
   assert.ok(design.sections.some((s) => Math.abs(s.d1 - 14) <= 0.1 && Math.abs(s.len - 10) <= 0.3), JSON.stringify(design.sections));
   assert.ok(worstError(design, truth, lengthOf(truth)) <= 0.3, JSON.stringify(design.sections));
-  assert.deepEqual(checkDesign(design, LIMITS), []);
+  assert.deepEqual(checkDesign(fromStored(design), LIMITS), []);
   assert.ok(warnings.some((w) => /Largest deviation/.test(w)));
 });
 
@@ -165,7 +170,7 @@ test('a blind bore at the far end of a constant-diameter part is found: the open
     bore: [{ len: 25, d1: 8, d2: 8, shape: 'line' }]
   };
   // The bore is at mesh z = L - 25..L: the mirrored mesh of the truth
-  const { design } = designFromStl(toStl(mirror(stlOf(truth), L)), LIMITS);
+  const { design } = read(toStl(mirror(stlOf(truth), L)), LIMITS);
   assert.ok(design.bore.length >= 1, JSON.stringify(design.bore));
   assert.ok(worstError(design, truth, L) <= 0.3);
 });
@@ -177,7 +182,7 @@ test('a bore from the chuck end (big end) is listed, not modelled', () => {
     sections: [{ len: 30, d1: 20, d2: 20, shape: 'line' }, { len: 20, d1: 14, d2: 14, shape: 'line' }],
     bore: [{ len: 10, d1: 8, d2: 8, shape: 'line' }]
   };
-  const { design, warnings } = designFromStl(toStl(stlOf(truth)), LIMITS);
+  const { design, warnings } = read(toStl(stlOf(truth)), LIMITS);
   assert.deepEqual(design.bore, []);
   assert.ok(warnings.some((w) => /chuck end/.test(w)), JSON.stringify(warnings));
 });
@@ -214,7 +219,7 @@ test('a hex turned 30 degrees is not recognised and says so', () => {
     sections: [{ len: 60, d1: 20, d2: 20, shape: 'line' }],
     features: [{ type: 'flats', at: 20, len: 20, sides: 6, across: 16 }]
   };
-  const { design, warnings } = designFromStl(toStl(turn(stlOf(truth), 30)), LIMITS);
+  const { design, warnings } = read(toStl(turn(stlOf(truth), 30)), LIMITS);
   assert.ok(!design.features.some((f) => f.type === 'flats'), JSON.stringify(design.features));
   assert.ok(warnings.some((w) => /not round or regular flats/.test(w)), JSON.stringify(warnings));
 });
@@ -232,7 +237,7 @@ test('a part with the big end at the start is turned end for end: the small end 
     partOff: false, bore: [], features: [],
     sections: [{ len: 30, d1: 12, d2: 20, shape: 'line' }, { len: 30, d1: 20, d2: 20, shape: 'line' }]
   };
-  const { design } = designFromStl(toStl(stlOf(truth)), LIMITS);
+  const { design } = read(toStl(stlOf(truth)), LIMITS);
   assert.ok(design.sections[0].d1 <= design.sections.at(-1).d2, 'small end first');
   assert.ok(worstError(design, flipped, 60) <= 0.3);
 });
@@ -246,12 +251,12 @@ test('the same part along mesh z is read the same', () => {
       { len: 30, d1: 14, d2: 20, shape: 'convex' }
     ]
   };
-  const { design } = designFromStl(toStl(alongZ(stlOf(truth))), LIMITS);
+  const { design } = read(toStl(alongZ(stlOf(truth))), LIMITS);
   assert.ok(worstError(design, truth, 50) <= 0.3);
 });
 
 test('a file that is not an STL is refused with a plain message', () => {
-  assert.throws(() => designFromStl(new ArrayBuffer(0), LIMITS), (e) => e instanceof Error && /empty/.test(e.message));
+  assert.throws(() => read(new ArrayBuffer(0), LIMITS), (e) => e instanceof Error && /empty/.test(e.message));
 });
 
 test('sections stay within 20 for a part with many small steps', () => {

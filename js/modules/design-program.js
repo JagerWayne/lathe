@@ -7,7 +7,7 @@
 // lines(design, ctx) and overrunMm(design).
 import { pickStation, toolWord } from '../gcode/mill-program.js';
 import { insertOf } from './insert.js';
-import { SHAPES, lengthOf as total, geometry, profilePoints, diaAt, envelopeOf, expandSmooth } from './design-common.js';
+import { SHAPES, lengthOf as total, geometry, profilePoints, radiusAt, envelopeOf, expandSmooth } from './design-common.js';
 import * as boreOp from './design-bore.js';
 import * as grooveOp from './design-groove.js';
 import * as knurlOp from './design-knurl.js';
@@ -26,7 +26,7 @@ const OPS = [...BEFORE, ...AFTER];
 export const BLANK = { facingMm: 1, bladeMm: 3, clearanceMm: 2, gripMm: 20, allowMm: 2, maxLenMm: 250 };
 const EPS = 1e-6;
 const n3 = (v) => v.toFixed(3);                  // program numbers (mm, mm/rev)
-const maxDia = (sections) => Math.max(0, ...expandSmooth(sections).map((s) => Math.max(s.d1, s.d2)));
+const maxDia = (sections) => 2 * Math.max(0, ...expandSmooth(sections).map((s) => Math.max(s.r1, s.r2)));   // the bar is sized across
 const blankDia = (design) => maxDia(design.sections) + BLANK.allowMm;
 // An operation that runs past the back face (drill point, cutter radius) asks for more bar
 const overrun = (design, limits) => Math.max(0, ...OPS.map((op) => op.overrunMm?.(design, limits) ?? 0));
@@ -42,12 +42,12 @@ export function checkDesign(design, limits) {
     const n = i + 1;
     const add = (message) => out.push({ section: i, message: `Section ${n}: ${message}` });
     if (!(s.len > 0)) add('length must be above zero.');
-    if (!(s.d1 >= 0 && s.d2 >= 0)) add('diameter cannot be negative.');
-    else if (s.d1 > sectionMax || s.d2 > sectionMax) add(`diameter is more than ${sectionMax} mm.`);
-    else if (!(Math.max(s.d1, s.d2) > 0)) add('give it a diameter.');
+    if (!(s.r1 >= 0 && s.r2 >= 0)) add('diameter cannot be negative.');
+    else if (2 * s.r1 > sectionMax || 2 * s.r2 > sectionMax) add(`diameter is more than ${sectionMax} mm.`);
+    else if (!(Math.max(s.r1, s.r2) > 0)) add('give it a diameter.');
     if (!SHAPES.includes(s.shape) && s.shape !== 'spline') add('shape must be line, convex or concave.');
-    if (s.shape === 'spline' && s.mids.some((m) => !(m >= 0))) add('middle diameter cannot be negative.');
-    else if (s.shape === 'spline' && s.mids.some((m) => m > sectionMax + EPS)) add(`middle diameter is more than ${sectionMax} mm.`);
+    if (s.shape === 'spline' && s.midR.some((m) => !(m >= 0))) add('middle diameter cannot be negative.');
+    else if (s.shape === 'spline' && s.midR.some((m) => 2 * m > sectionMax + EPS)) add(`middle diameter is more than ${sectionMax} mm.`);
   });
   const whole = (message) => out.push({ section: null, message });
   const len = total(sections);
@@ -62,7 +62,7 @@ export function checkDesign(design, limits) {
     const narrow = Math.min(...groove.bladesMm);
     for (const d of envelopeOf(sections).dips) {
       const width = d.b - d.a;
-      const depth = (d.top - d.low) / 2;
+      const depth = d.topR - d.lowR;
       const add = (message) => out.push({ section: d.section, message: `Section ${d.section + 1}: ${message}` });
       if (width < narrow - EPS) add(`the diameter drops over ${width.toFixed(1)} mm, narrower than the ${narrow} mm parting blade.`);
       else if (depth > groove.reachMm + EPS) add(`the diameter drops ${depth.toFixed(1)} mm, deeper than the parting blade reaches (${groove.reachMm} mm).`);
@@ -86,8 +86,9 @@ export function flankWarning(design, tools) {
   const secs = geometry(expandSmooth(design.sections ?? []));
   const walls = [];
   secs.forEach((s, i) => {
-    walls.push({ z0: s.s0, d0: s.d1, z1: s.s1, d1: s.d2 });
-    if (secs[i + 1] && secs[i + 1].d1 !== s.d2) walls.push({ z0: s.s1, d0: s.d2, z1: s.s1, d1: secs[i + 1].d1 });
+    // insert.js is shared with the G-code side and takes diameters
+    walls.push({ z0: s.s0, d0: 2 * s.r1, z1: s.s1, d1: 2 * s.r2 });
+    if (secs[i + 1] && secs[i + 1].r1 !== s.r2) walls.push({ z0: s.s1, d0: 2 * s.r2, z1: s.s1, d1: 2 * secs[i + 1].r1 });
   });
   return flankMessage(walls, insertOf(finishEntry(tools) ?? {}), 'Back flank: ');
 }
@@ -188,7 +189,8 @@ function buildProgram(design, { tools, cfg: base, faceZ, live, materialClass, ro
   const len = standard(blankLen(design, faceZ, { live, mill: cfg.mill }), std?.lenMm);
   const secs = geometry(design.sections);
   const T = total(design.sections);
-  const x = (v) => n3(v);
+  const x = (v) => n3(v);                            // an X word from a size that is a diameter (bar, park, clearance)
+  const xr = (r) => n3(2 * r);                       // an X word from a model radius
   const z = (s) => n3(-s);
   // Profile: start point A is (dia + 2, 2). Its last block steps out to A's diameter at the back face.
   const profile = [];
@@ -197,16 +199,16 @@ function buildProgram(design, { tools, cfg: base, faceZ, live, materialClass, ro
     profile.push(`N${label} ${code}`);
     label += 10;
   };
-  put(`G00 X${x(secs[0].d1)}`);
+  put(`G00 X${xr(secs[0].r1)}`);
   put(`G01 Z${z(0)} F${cfg.finishFeed}`);
   // The running maximum (envelopeOf): a flat where the outside dips, the arc split where it rises through the maximum
   const env = envelopeOf(design.sections);
-  let at = secs[0].d1;
+  let at = secs[0].r1;
   for (const p of env.pieces) {
-    if (Math.abs(p.d0 - at) > EPS) put(`G01 X${x(p.d0)}`);
-    if (!p.arc) put(`G01 X${x(p.d1)} Z${z(p.s1)}`);
-    else put(`${p.arc.convex ? 'G03' : 'G02'} X${x(p.d1)} Z${z(p.s1)} R${n3(p.arc.R)}`);
-    at = p.d1;
+    if (Math.abs(p.r0 - at) > EPS / 2) put(`G01 X${xr(p.r0)}`);
+    if (!p.arc) put(`G01 X${xr(p.r1)} Z${z(p.s1)}`);
+    else put(`${p.arc.convex ? 'G03' : 'G02'} X${xr(p.r1)} Z${z(p.s1)} R${n3(p.arc.R)}`);
+    at = p.r1;
   }
   put(`G01 X${x(dia + 2)} Z${z(T)}`);
   const first = 100;
@@ -215,11 +217,11 @@ function buildProgram(design, { tools, cfg: base, faceZ, live, materialClass, ro
   const outside = profilePoints(design);
   const inside = design.bore?.length ? profilePoints({ sections: design.bore }) : [];
   const ctx = {
-    cfg, faceZ, live, tools: table, barDia: dia, length: T, x, z,
+    cfg, faceZ, live, tools: table, barDia: dia, length: T, x, xr, z,
     station: place,                                   // (tool, size, entry) -> station or null (table full)
     nose: comp.bore ? boreG : null,                   // the bore's compensation code, or null
-    radiusAt: (at) => (diaAt(outside, at) ?? 0) / 2,  // turned outside radius
-    boreAt: (at) => (diaAt(inside, at) ?? 0) / 2
+    radiusAt: (at) => radiusAt(outside, at) ?? 0,     // turned outside radius
+    boreAt: (at) => radiusAt(inside, at) ?? 0
   };
   let failed = false;
   const run = (ops) => ops.flatMap((op) => {

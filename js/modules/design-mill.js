@@ -5,7 +5,7 @@
 // past the feature only where that space is air, the cut itself or the bar past the back face; otherwise
 // the feature is refused (a shoulder crash).
 import { toolWord } from '../gcode/mill-program.js';
-import { diaAt, lengthOf, profilePoints } from './design-common.js';
+import { radiusAt, lengthOf, profilePoints } from './design-common.js';
 import { gearData } from '../sim/gearmath.js';
 
 const TYPES = ['flats', 'slot', 'crossHole', 'gear'];
@@ -111,7 +111,8 @@ function planSlot(part, live, mh, f) {
 }
 
 function planHole(part, live, mh, f) {
-  const { at, dia, depth, count } = f;
+  const { at, holeR, depth, count } = f;
+  const dia = 2 * holeR;                                          // the drill's size
   if (!live.drillRadial.sizes.includes(dia)) return { error: `the hole is Ø${dia} mm; drill sizes: ${live.drillRadial.sizes.join(', ')} mm.` };
   if (!(depth > 0)) return { error: 'depth must be above zero.' };
   if (!(Number.isInteger(count) && count >= 1)) return { error: 'count: 1 or more.' };
@@ -173,7 +174,7 @@ function planGear(part, live, mill, f) {
  */
 export function planAll(design, limits = {}, partIn) {
   const T = lengthOf(design.sections ?? []);
-  const part = partIn ?? partFrom((s) => (diaAt(profilePoints(design), s) ?? 0) / 2, T);
+  const part = partIn ?? partFrom((s) => radiusAt(profilePoints(design), s) ?? 0, T);
   const plans = [];
   const errors = [];
   (design.features ?? []).forEach((f, i) => {
@@ -206,7 +207,7 @@ export function lines(design, ctx) {
   const m = ctx.cfg.mill;
   const { plans, errors } = planAll(design, { live: ctx.live, mill: m }, partFrom(ctx.radiusAt, ctx.length));
   if (errors.length) return { lines: [], warnings: errors.map((e) => e.message), failed: true };
-  const { x, z } = ctx;
+  const { x, xr, z } = ctx;
   const approach = ctx.barDia + m.cutter.approachMm;   // X outside the bar, where the cutter moves between cuts
   const out = [];
   for (const p of plans) {
@@ -230,7 +231,7 @@ export function lines(design, ctx) {
       for (const angle of p.angles) {
         out.push(
           `G00 X${x(approach)} Z${z(p.at)} C${n3(angle)}`,
-          `G01 X${x(2 * p.apex)} F${m.drill.feed}`,
+          `G01 X${xr(p.apex)} F${m.drill.feed}`,
           `G00 X${x(approach)}`
         );
       }

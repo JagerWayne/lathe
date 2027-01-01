@@ -5,13 +5,14 @@ import { readFileSync } from 'node:fs';
 import { compile } from '../js/gcode/interpreter.js';
 import { designProgram, blankFor } from '../js/modules/design-program.js';
 import { PITCHES, check } from '../js/modules/design-thread.js';
+import { fromStored } from '../js/modules/design-common.js';
 
 const config = JSON.parse(readFileSync(new URL('../config/gcode.json', import.meta.url)));
 const tools = JSON.parse(readFileSync(new URL('../config/tools.json', import.meta.url)));
 const sec = (len, d1, d2, shape = 'line') => ({ len, d1, d2, shape });
 const thread = (at, len, pitch, side = 'out') => ({ type: 'thread', side, at, len, pitch });
 const groove = (at, width, dia, side = 'out') => ({ type: 'groove', side, at, width, dia });
-const design = (sections, features = [], bore = []) => ({ material: 'maple', partOff: false, sections, bore, features });
+const design = (sections, features = [], bore = []) => fromStored({ material: 'maple', partOff: false, sections, bore, features });
 const limits = { maxDiaMm: config.designProgram.maxBarDiaMm, maxLenMm: 200 };
 
 test('PITCHES are the sizes of the threading cutters in the tool table', () => {

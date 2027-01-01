@@ -1,11 +1,11 @@
 // Part designer: grooves, necks and dips, all cut with the parting blade. Pure: no DOM. Format: design-common.js.
 // Each cut uses the widest blade (config designProgram.groove.bladesMm) that fits its width. G75 roughs it (peck in X,
 // step in Z) down to a floor just above what is left, then a G01 trace finishes the floor.
-// A groove has a flat floor at dia. A dip (the outside under its running maximum, see envelopeOf) has the floor
+// A groove has a flat floor at floorR. A dip (the outside under its running maximum, see envelopeOf) has the floor
 // the part has: the blade at each centre goes down to the highest point of the part across its width, so it
 // never cuts material that should stay. Inside grooves are refused: the lathe has no internal grooving tool.
 import { toolWord } from '../gcode/mill-program.js';
-import { lengthOf, profilePoints, diaAt } from './design-common.js';
+import { lengthOf, profilePoints, radiusAt } from './design-common.js';
 
 const EPS = 1e-6;
 const n3 = (v) => v.toFixed(3);
@@ -20,10 +20,10 @@ export function bladeFor(width, cfg) {
   return fit.length ? Math.max(...fit) : null;
 }
 
-// Largest outside diameter between a and b (mm): the ends and every corner in between
-function maxDiaIn(pts, a, b) {
-  const ds = [diaAt(pts, a), diaAt(pts, b), ...pts.filter((p) => p.z >= a && p.z <= b).map((p) => p.d)];
-  return Math.max(...ds.filter((d) => d !== null));
+// Largest outside radius between a and b (mm): the ends and every corner in between
+function maxRadiusIn(pts, a, b) {
+  const rs = [radiusAt(pts, a), radiusAt(pts, b), ...pts.filter((p) => p.z >= a && p.z <= b).map((p) => p.r)];
+  return Math.max(...rs.filter((r) => r !== null));
 }
 
 const grooves = (design) => (design.features ?? []).flatMap((f, i) => (f.type === 'groove' ? [{ f, i }] : []));
@@ -45,10 +45,10 @@ export function check(design, limits) {
     const narrow = Math.min(...cfg.bladesMm);
     if (f.width < narrow - EPS) add(`${f.width} mm is narrower than the ${narrow} mm parting blade.`);
     if (f.at < -EPS || f.at + f.width > total + EPS) add('the groove is outside the part.');
-    if (!(f.dia > 0) && f.at > EPS) add('a floor of 0 mm would cut the part off. Give it a diameter.');
-    const maxD = maxDiaIn(pts, f.at, f.at + f.width);
-    if (f.dia >= maxD - EPS) add('the floor is not below the part here, so there is nothing to cut.');
-    else if ((maxD - f.dia) / 2 > cfg.reachMm + EPS) add(`it is deeper than the parting blade reaches (${cfg.reachMm} mm).`);
+    if (!(f.floorR > 0) && f.at > EPS) add('a floor of 0 mm would cut the part off. Give it a diameter.');
+    const maxR = maxRadiusIn(pts, f.at, f.at + f.width);
+    if (f.floorR >= maxR - EPS / 2) add('the floor is not below the part here, so there is nothing to cut.');
+    else if (maxR - f.floorR > cfg.reachMm + EPS) add(`it is deeper than the parting blade reaches (${cfg.reachMm} mm).`);
     for (const { f: g, i: j } of list.slice(0, k)) {
       if (g.side === f.side && f.at < g.at + g.width - EPS && g.at < f.at + f.width - EPS) {
         add(`it overlaps groove ${list.findIndex((x) => x.i === j) + 1}.`);
@@ -67,7 +67,7 @@ export function lines(design, ctx) {
   const out = [];
   let current = null;
   // Rapids along Z run clear of the whole part, then drop straight in: a diagonal rapid can clip a ball or a shoulder
-  const safeX = maxDiaIn(pts, 0, lengthOf(design.sections)) + 2 * cfg.clearanceMm;
+  const safeR = maxRadiusIn(pts, 0, lengthOf(design.sections)) + cfg.clearanceMm;
   for (const g of [...list].sort((p, q) => p.at - q.at)) {
     const size = bladeFor(g.width, cfg);
     if (size === null) return { lines: [], warnings: ["A groove is narrower than the parting blade."], failed: true };
@@ -80,17 +80,17 @@ export function lines(design, ctx) {
     const a = g.at;
     const b = g.at + g.width;
     const h = size / 2;
-    const startX = maxDiaIn(pts, a, b) + 2 * cfg.clearanceMm;   // clear of the part, so the rapid is safe
+    const startR = maxRadiusIn(pts, a, b) + cfg.clearanceMm;   // clear of the part, so the rapid is safe
     out.push(
-      `G00 X${ctx.x(safeX)}`,
+      `G00 X${ctx.xr(safeR)}`,
       `G00 Z${edgeOf(ctx, a + h, size)}`,
-      `G00 X${ctx.x(startX)}`,
+      `G00 X${ctx.xr(startR)}`,
       `G75 R${n3(cfg.retractMm)}`,
-      `G75 X${ctx.x(g.dia)} Z${edgeOf(ctx, b - h, size)} P${micro(cfg.peckMm)} Q${micro(Math.min(cfg.stepMm, size))} F${cfg.roughFeed}`,
-      `G01 X${ctx.x(g.dia)} F${cfg.finishFeed}`,
+      `G75 X${ctx.xr(g.floorR)} Z${edgeOf(ctx, b - h, size)} P${micro(cfg.peckMm)} Q${micro(Math.min(cfg.stepMm, size))} F${cfg.roughFeed}`,
+      `G01 X${ctx.xr(g.floorR)} F${cfg.finishFeed}`,
       `G01 Z${edgeOf(ctx, b - h, size)}`,
-      `G00 X${ctx.x(startX)} Z${edgeOf(ctx, b - h, size)}`   // Z stated: the retract's wall check needs the exact Z
-      , `G00 X${ctx.x(safeX)}`
+      `G00 X${ctx.xr(startR)} Z${edgeOf(ctx, b - h, size)}`   // Z stated: the retract's wall check needs the exact Z
+      , `G00 X${ctx.xr(safeR)}`
     );
   }
   out.push(`G00 X${ctx.x(ctx.cfg.parkX)} Z${n3(ctx.cfg.parkZ)}`);
@@ -117,16 +117,16 @@ export function dipLines(dips, design, ctx) {
     if (blade !== current) out.push(toolWord(blade), `G97 S${cfg.rpm} M03`);
     current = blade;
     const h = size / 2;
-    const { a, b, top } = dip;
+    const { a, b, topR } = dip;
     // The rough floor stays above the part inside the dip, and below the running maximum it starts from
-    const roughD = Math.min(top, maxDiaIn(pts, a, b) + 2 * cfg.roughAllowMm);
-    const startX = top + 2 * cfg.clearanceMm;
+    const roughR = Math.min(topR, maxRadiusIn(pts, a, b) + cfg.roughAllowMm);
+    const startR = topR + cfg.clearanceMm;
     out.push(
-      `G00 X${ctx.x(startX)}`,   // out first, then along: the start diameter only grows from dip to dip
+      `G00 X${ctx.xr(startR)}`,   // out first, then along: the start diameter only grows from dip to dip
       `G00 Z${edgeOf(ctx, a + h, size)}`,
       `G75 R${n3(cfg.retractMm)}`,
-      `G75 X${ctx.x(roughD)} Z${edgeOf(ctx, b - h, size)} P${micro(cfg.peckMm)} Q${micro(Math.min(cfg.stepMm, size))} F${cfg.roughFeed}`,
-      `G00 X${ctx.x(startX)}`
+      `G75 X${ctx.xr(roughR)} Z${edgeOf(ctx, b - h, size)} P${micro(cfg.peckMm)} Q${micro(Math.min(cfg.stepMm, size))} F${cfg.roughFeed}`,
+      `G00 X${ctx.xr(startR)}`
     );
     // The centres run past both ends, so the floor is exact wherever the part is monotone under the blade
     const lo = Math.max(0, a - h);
@@ -134,20 +134,20 @@ export function dipLines(dips, design, ctx) {
     const centres = [];
     for (let c = lo; c < hi; c += TRACE_MM) centres.push(c);
     centres.push(hi);
-    const floors = centres.map((c) => maxDiaIn(pts, Math.max(0, c - h), Math.min(T, c + h)));
+    const floors = centres.map((c) => maxRadiusIn(pts, Math.max(0, c - h), Math.min(T, c + h)));
     // The trace takes at most layerMm of radius a pass: one deep bite stalls the motor
     const lowest = Math.min(...floors);
-    let level = roughD;
+    let level = roughR;
     do {
-      level = Math.max(lowest, level - 2 * cfg.layerMm);
-      const ds = floors.map((d) => Math.max(d, level));
+      level = Math.max(lowest, level - cfg.layerMm);
+      const rs = floors.map((r) => Math.max(r, level));
       out.push(`G00 Z${edgeOf(ctx, centres[0], size)}`);
       centres.forEach((c, j) => {
-        if (j > 0 && j < ds.length - 1 && ds[j] === ds[j - 1] && ds[j] === ds[j + 1]) return;   // mid-flat
-        out.push(`G01 X${ctx.x(ds[j])} Z${edgeOf(ctx, c, size)} F${cfg.finishFeed}`);
+        if (j > 0 && j < rs.length - 1 && rs[j] === rs[j - 1] && rs[j] === rs[j + 1]) return;   // mid-flat
+        out.push(`G01 X${ctx.xr(rs[j])} Z${edgeOf(ctx, c, size)} F${cfg.finishFeed}`);
       });
       // The trace can end over a bigger section past the dip: retract outwards from there, never in
-      out.push(`G00 X${ctx.x(Math.max(top, ds[ds.length - 1]) + 2 * cfg.clearanceMm)}`);
+      out.push(`G00 X${ctx.xr(Math.max(topR, rs[rs.length - 1]) + cfg.clearanceMm)}`);
     } while (level > lowest);
   }
   // Park: the next tool rapids from here in a straight line, which would cross the part

@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { compile } from '../js/gcode/interpreter.js';
 import { designProgram, blankFor, BLANK } from '../js/modules/design-program.js';
-import { profilePoints, diaAt, lengthOf } from '../js/modules/design-common.js';
+import { profilePoints, radiusAt, lengthOf, fromStored } from '../js/modules/design-common.js';
 import { STARTERS } from '../js/modules/design-edit.js';
 
 const config = JSON.parse(readFileSync(new URL('../config/gcode.json', import.meta.url)));
@@ -18,15 +18,15 @@ const TOL = 0.005;                 // mm: an arc is offset as chords (nose-comp.
 const STEP = 0.02;                 // mm: grid of the solid and of the centre samples
 const sec = (len, d1, d2, shape = 'line') => ({ len, d1, d2, shape });
 const smooth = (len, d1, d2, mids) => ({ len, d1, d2, shape: 'spline', mids });
-const design = (sections, bore = [], extra = {}) => ({ material: 'al6061', partOff: false, sections, bore, features: [], ...extra });
+const design = (sections, bore = [], extra = {}) => fromStored({ material: 'al6061', partOff: false, sections, bore, features: [], ...extra });
 const live = tools.liveTools;
 
 /** The finished solid in (s, r): s mm from the free end, r radius. Returns an inside test and the boundary points. */
 function solidOf(d) {
   const T = lengthOf(d.sections);
   const out = profilePoints({ sections: d.sections });
-  const maxD = Math.max(...out.map((p) => p.d));                // a smooth section can be widest in the middle
-  const Rb = (maxD + BLANK.allowMm) / 2;                       // the bar beyond the back face
+  const maxR = Math.max(...out.map((p) => p.r));                // a smooth section can be widest in the middle
+  const Rb = maxR + BLANK.allowMm / 2;                         // the bar beyond the back face
   const bore = d.bore?.length ? profilePoints({ sections: d.bore }) : null;
   const depth = bore ? lengthOf(d.bore) : 0;
   const Smax = T + 30;
@@ -37,10 +37,10 @@ function solidOf(d) {
   for (let i = 0; i <= N; i++) {
     const s = i * STEP;
     if (s <= T + 1e-9) {
-      run = Math.max(run, (diaAt(out, s) ?? 0) / 2);       // the finish leaves the running maximum (G70 / dips later)
+      run = Math.max(run, radiusAt(out, s) ?? 0);          // the finish leaves the running maximum (G70 / dips later)
       Ro.push(run);
     } else Ro.push(Rb);
-    Ri.push(bore && s <= depth + 1e-9 ? (diaAt(bore, s) ?? 0) / 2 : 0);
+    Ri.push(bore && s <= depth + 1e-9 ? radiusAt(bore, s) ?? 0 : 0);
   }
   // The outline as a polyline, cut into pieces of at most 0.02 mm so that a steep stretch is not sampled thinly
   const B = [];
@@ -134,7 +134,7 @@ for (const [name, d] of Object.entries(CASES)) {
   });
 }
 
-for (const s of STARTERS) {
+for (const s of STARTERS.map((x) => ({ id: x.id, design: fromStored(x.design) }))) {
   test(`starter ${s.id}: compiles with no alarm and no gouge`, () => {
     const { p, r } = build(s.design);
     assert.deepEqual(r.alarms, [], JSON.stringify(r.alarms));

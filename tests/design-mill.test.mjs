@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { compile } from '../js/gcode/interpreter.js';
 import { checkDesign, blankFor, designProgram, BLANK } from '../js/modules/design-program.js';
-import { shapeAt } from '../js/modules/design-common.js';
+import { shapeAt, fromStored } from '../js/modules/design-common.js';
 
 const config = JSON.parse(readFileSync(new URL('../config/gcode.json', import.meta.url)));
 const toolsCfg = JSON.parse(readFileSync(new URL('../config/tools.json', import.meta.url)));
@@ -14,7 +14,7 @@ const cfg = config.designProgram;
 const limits = { maxDiaMm: cfg.maxBarDiaMm, maxLenMm: 200, live, mill: cfg.mill };
 const near = (a, b, tol = 1e-6) => assert.ok(Math.abs(a - b) <= tol, `${a} != ${b}`);
 const sec = (len, d1, d2 = d1, shape = 'line') => ({ len, d1, d2, shape });
-const design = (sections, features = []) => ({ material: 'maple', partOff: false, sections, features });
+const design = (sections, features = []) => fromStored({ material: 'maple', partOff: false, sections, features });
 const SHAFT = [sec(10, 16), sec(20, 24), sec(10, 30)];
 const messages = (d) => checkDesign(d, limits).map((p) => p.message);
 

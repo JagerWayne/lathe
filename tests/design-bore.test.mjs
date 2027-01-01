@@ -5,14 +5,15 @@ import { readFileSync } from 'node:fs';
 import { compile } from '../js/gcode/interpreter.js';
 import { check, overrunMm, DRILL_SIZES } from '../js/modules/design-bore.js';
 import { designProgram, blankFor } from '../js/modules/design-program.js';
-import { diaAt, profilePoints } from '../js/modules/design-common.js';
+import { radiusAt, profilePoints, fromStored } from '../js/modules/design-common.js';
 
 const config = JSON.parse(readFileSync(new URL('../config/gcode.json', import.meta.url)));
 const tools = JSON.parse(readFileSync(new URL('../config/tools.json', import.meta.url)));
 const cfg = config.designProgram;
 const limits = { maxDiaMm: cfg.maxBarDiaMm, maxLenMm: 200, bore: cfg.bore };
 const sec = (len, d1, d2, shape = 'line') => ({ len, d1, d2, shape });
-const design = (sections, bore, extra = {}) => ({ material: 'brass', partOff: false, sections, bore, ...extra });
+const design = (sections, bore, extra = {}) => fromStored({ material: 'brass', partOff: false, sections, bore, ...extra });
+const points = (sections) => profilePoints(fromStored({ sections })).map((p) => ({ z: p.z, d: 2 * p.r }));
 const messages = (d) => check(d, limits).map((p) => p.message);
 
 test('a blind bore and a through bore pass the checks', () => {
@@ -50,7 +51,7 @@ test('a blind bore keeps its floor after the drill point, not before it', () => 
 });
 
 test('convex and concave bores bulge to the side their shape says (checked from the sampled points, not arcOf)', () => {
-  const mid = (shape) => profilePoints({ sections: [sec(14, 12, 8, shape)] }).find((p) => Math.abs(p.z - 7) < 0.3).d;
+  const mid = (shape) => points([sec(14, 12, 8, shape)]).find((p) => Math.abs(p.z - 7) < 0.3).d;
   // The chord's middle is at diameter 10 at z 7
   assert.ok(mid('convex') > 10.05, `convex middle ${mid('convex')}`);
   assert.ok(mid('concave') < 9.95, `concave middle ${mid('concave')}`);
@@ -100,8 +101,8 @@ for (const [name, d] of Object.entries(CASES)) {
     for (const s of finish) {
       // At a shoulder the point may sit on either side of the step
       const s0 = -s.to.z;
-      const wants = [s0 - 1e-3, s0 + 1e-3].map((z) => diaAt(inner, Math.max(0, z))).filter((w) => w !== null);
-      worst = Math.max(worst, Math.min(...wants.map((w) => Math.abs(s.to.x - w))));
+      const wants = [s0 - 1e-3, s0 + 1e-3].map((z) => radiusAt(inner, Math.max(0, z))).filter((w) => w !== null);
+      worst = Math.max(worst, Math.min(...wants.map((w) => Math.abs(s.to.x - 2 * w))));
     }
     assert.ok(worst < 0.02, `${name}: finish is ${worst.toFixed(3)} mm off the bore`);
   });
