@@ -8,7 +8,7 @@ import { CONFIG } from '../config.js';
 import { lock } from '../sim/machine-control.js';
 import { getSettings, setSettings } from '../sim/executor.js';
 import { loadWrittenProgram } from './gcode-tab.js';
-import { checkDesign, profilePoints, designProgram } from '../modules/design-program.js';
+import { checkDesign, profilePoints, designProgram, flankWarning } from '../modules/design-program.js';
 import { estimateDesign } from '../modules/design-estimate.js';
 import { normalise, FEATURES } from '../modules/design-common.js';
 import * as thread from '../modules/design-thread.js';
@@ -96,6 +96,7 @@ const history = createHistory(design);
 
 let selection = null;                             // null | { kind, index }
 let problems = [];                                // checkDesign result for the design shown
+let flank = null;                                  // back-flank warning for the design shown (a warning, not a block)
 let note = { text: '', err: false, fix: null };   // a message for the status line; fix: { index, design } when a neck or flip can cure it
 let panelMode = null;                             // null (the stack) | 'add' (the Add form) | 'menu' | 'sheet'
 let stack = { key: '', syncs: [] };               // the cards on screen: rebuilt only when their list changes
@@ -453,6 +454,7 @@ function renderMessages() {
     nodes.push(...fixRows(shapes.fixes?.(d, p, LIMITS) ?? []));
   }
   if (problems.length > 3) nodes.push(para(t.moreProblems.replace('{n}', problems.length - 3)));
+  if (flank && d.sections.length) nodes.push(para(flank, 'dz-warn'));
   // A section that gets smaller towards the chuck: design-edit refuses it, so the neck and flip are offered here
   const fixable = problems.find((p) => p.section != null && FIXABLE.test(p.message));
   const fixAt = fixable ? { index: fixable.section, design: d } : note.fix;
@@ -988,6 +990,7 @@ function renderView() {
 /** Everything that shows the design: the status, chips, problems, the bar and the views. */
 function renderAll() {
   problems = checkDesign(shown(), LIMITS);
+  flank = flankWarning(shown(), getSettings().tools);
   keepDraft();
   renderChrome();
   renderMessages();

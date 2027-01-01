@@ -1,6 +1,7 @@
 // Tool table and work offsets editor.
 import { CONFIG } from '../config.js';
 import { isLiveTool, liveSize } from '../sim/tools.js';
+import { insertOf, SHAPES, CLEARANCES, NOSE_RADII } from '../modules/insert.js';
 
 const TOOL_FIELDS = [['size', 'Size mm'], ['offsetX', 'Offset X (Ø)'], ['offsetZ', 'Offset Z'], ['noseRadius', 'Nose R'], ['tip', 'Tip 0-9']];
 
@@ -22,6 +23,16 @@ function field(parent, label, value, set) {
     const n = input.value === '' ? null : Number(input.value);
     if (n === null || Number.isFinite(n)) set(n);
   });
+}
+
+// A choice from a fixed list (an insert code); a value off the list is kept as an extra option
+function choice(parent, label, options, value, set) {
+  const wrap = el(parent, 'label', 'gc-field', label);
+  const select = el(wrap, 'select', 'gc-lockable');
+  for (const [v, text] of options) select.appendChild(new Option(text, String(v)));
+  if (!options.some(([v]) => String(v) === String(value))) select.appendChild(new Option(String(value), String(value)));
+  select.value = String(value);
+  select.addEventListener('change', () => set(select.value));
 }
 
 const toolName = (key) => CONFIG.ui.mountedTools.find((t) => t.key === key)?.name ?? CONFIG.tools.liveTools[key]?.name ?? key;
@@ -102,7 +113,9 @@ export function createSettings(host, { get, set, zeroZ, defaults }) {
         draw();
       });
       const row = el(box, 'div', 'gc-fields wrap');
+      const turning = entry.tool === 'turnRH' || entry.tool === 'turnLH';
       for (const [key, label] of TOOL_FIELDS) {
+        if (turning && key === 'noseRadius') continue;   // the insert's row below has the nose radius
         if (key === 'size' && entry.tool === 'gear') {   // the size is {module, number}
           const gear = liveSize('gear', entry.size);
           field(row, 'Module', gear.module, (n) => { put(key, liveSize('gear', { ...gear, module: n })); draw(); });
@@ -110,6 +123,16 @@ export function createSettings(host, { get, set, zeroZ, defaults }) {
           continue;
         }
         field(row, label, entry[key], (n) => put(key, key === 'size' ? n : n ?? 0));
+      }
+      if (turning) {
+        // ISO 1832 insert code and the holder's front and back angles (js/modules/insert.js)
+        const ins = insertOf(entry);
+        const shapes = Object.keys(SHAPES).map((k) => [k, SHAPES[k] ? `${k} ${SHAPES[k]}°` : 'R round']);
+        choice(row, 'Insert', shapes, ins.shape, (v) => put('shape', v));
+        choice(row, 'Clearance', Object.keys(CLEARANCES).map((k) => [k, `${k} ${CLEARANCES[k]}°`]), ins.clearance, (v) => put('clearance', v));
+        choice(row, 'Nose R mm', NOSE_RADII.map((r) => [r, String(r)]), ins.nose, (v) => put('noseRadius', Number(v)));
+        field(row, 'Holder front °', ins.front, (n) => put('holderFront', n ?? 0));
+        field(row, 'Holder back °', ins.back, (n) => put('holderBack', n ?? 0));
       }
     }
     el(host, 'button', 'btn gc-lockable', 'Restore default tools and offsets').addEventListener('click', () => { defaults(); draw(); });
