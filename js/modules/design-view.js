@@ -24,7 +24,7 @@ const REACH = 28;                  // px: how near a tap must be to a handle or 
 const STEP = 0.5;                  // mm: edit drags snap to this
 const ZOOM = [0.3, 6];
 const EPS = 1e-6;
-const COLOUR = { body: 0xc9a46a, bore: 0x9c7a52, thread: 0x4fc3b8, picked: 0xff5c8a };
+const COLOUR = { body: 0xc9a46a, bore: 0x9c7a52, thread: 0x4fc3b8, knurl: 0x9aa7b4, picked: 0xff5c8a };
 const BACKGROUND = 0x1b212c;
 
 const clamp = THREE.MathUtils.clamp;
@@ -87,6 +87,8 @@ function sample(design) {
   const thread = new THREE.Color(COLOUR.thread);
   const inThread = (z, wall) => feats.some((f) => f.type === 'thread' && (f.side === 'in') === wall
     && z >= f.at - EPS && z <= f.at + f.len + EPS);
+  const knurl = new THREE.Color(COLOUR.knurl);
+  const inKnurl = (z) => feats.some((f) => f.type === 'knurl' && z >= f.at - EPS && z <= f.at + f.len + EPS);
   const cache = {};
   for (let i = 0; i < rows; i++) {
     const z = zs[i];
@@ -99,7 +101,7 @@ function sample(design) {
         pos.set([z / 10, rad * Math.cos(th), rad * Math.sin(th)], k * 3);
         zOf[k] = z;
         inOf[k] = w;
-        const c = inThread(z, !!w) ? thread : w ? bore : body;
+        const c = inThread(z, !!w) ? thread : !w && inKnurl(z) ? knurl : w ? bore : body;
         colour.set([c.r, c.g, c.b], k * 3);
       }
     }

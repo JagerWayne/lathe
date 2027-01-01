@@ -27,7 +27,7 @@ const PAD = 26;                                   // px round the profile: room 
 const HIT = 30;                                   // px: a touch this close to a corner picks it
 const MIN_LEN = 0.5;                              // mm
 const MIN_D = 0;                                  // mm; 0 = a pointed or rounded nose
-const LIMITS = { maxDiaMm: CONFIG.gcode.designProgram.maxBarDiaMm, maxLenMm: CONFIG.machine.stock.length.max * 10, bore: CONFIG.gcode.designProgram.bore, groove: CONFIG.gcode.designProgram.groove, live: CONFIG.tools.liveTools, mill: CONFIG.gcode.designProgram.mill };
+const LIMITS = { maxDiaMm: CONFIG.gcode.designProgram.maxBarDiaMm, maxLenMm: CONFIG.machine.stock.length.max * 10, bore: CONFIG.gcode.designProgram.bore, groove: CONFIG.gcode.designProgram.groove, live: CONFIG.tools.liveTools, mill: CONFIG.gcode.designProgram.mill, knurl: CONFIG.gcode.designProgram.knurl };
 const SHAPES = Object.keys(t.shapes);
 const TYPES = Object.keys(FEATURES);
 const SIDED = ['groove', 'thread'];               // features with a side: out or in
@@ -57,6 +57,7 @@ const ICON = {
   chamfer: '<path d="M3 8h18l4 4v8H3z"/>',
   fillet: '<path d="M3 8h16q6 0 6 6v6H3z"/>',
   groove: '<path d="M3 8h7v6h8V8h7v12H3z"/>',
+  knurl: '<path d="M4 8l5 6-5 6M10 8l5 6-5 6M16 8l5 6-5 6M22 8l3 6-3 6"/>',
   ring: '<circle cx="14" cy="14" r="9"/><circle cx="14" cy="14" r="5"/>',
   hex: '<path d="M14 4l9 5v10l-9 5-9-5V9z"/>',
   square: '<rect x="6" y="6" width="16" height="16"/>',
@@ -691,7 +692,8 @@ function fieldsFor(sel) {
   if (SIDED.includes(f.type)) out.push({ key: 'side', label: t.side, options: [['out', t.sideNames.out], ['in', t.sideNames.in]] });
   for (const k of FEATURES[f.type]) {
     const list = SIZE_LISTS[f.type]?.[k];
-    if (k === 'pitch') out.push({ key: k, label: t.fields.pitch, options: sizeOptions(PITCHES, f.pitch), num: true });
+    if (k === 'pitch') out.push({ key: k, label: t.fields.pitch, options: sizeOptions(f.type === 'knurl' ? CONFIG.gcode.designProgram.knurl.pitchesMm : PITCHES, f.pitch), num: true });
+    else if (k === 'pattern') out.push({ key: k, label: t.fields.pattern, options: CONFIG.gcode.designProgram.knurl.patterns.map((p) => [String(p), t.patterns[p]]), num: true });
     else if (list) out.push({ key: k, label: t.fields[k], options: sizeOptions(list, f[k]), num: true });
     else out.push({ key: k, label: t.fields[k], step: STEP[k] ?? 1, int: INTS.includes(k) });
   }

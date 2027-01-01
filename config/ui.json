@@ -216,7 +216,8 @@
     "flats": "Flats",
     "slot": "Slot",
     "crossHole": "Cross hole",
-    "gear": "Gear"
+    "gear": "Gear",
+    "knurl": "Knurling"
   },
   "side": "Side",
   "sideNames": {
@@ -234,7 +235,13 @@
     "depth": "Depth mm",
     "count": "Count",
     "module": "Module",
-    "teeth": "Teeth"
+    "teeth": "Teeth",
+    "pattern": "Pattern"
+  },
+  "patterns": {
+    "1": "Diamond",
+    "3": "Straight",
+    "4": "Diagonal"
   },
   "fromStl": "From STL file",
   "replace": "Replace",
