@@ -2,7 +2,7 @@
 // Outside: the turned diameter is the major, the root is 2 x 0.6134 x pitch smaller. Inside: the bore is the
 // minor, the major is 2 x 0.5413 x pitch bigger. The cutter runs in at one end and out at the other, and
 // needs clear room at both: air at the free end, or a groove or a step down (no metal at the root radius).
-import { lengthOf, profilePoints, radiusAt } from './design-common.js';
+import { lengthOf, profilePoints, radiusAt, envelopeOf } from './design-common.js';
 import { toolWord } from '../gcode/mill-program.js';
 import { problem, say } from './design-text.js';
 
@@ -20,6 +20,47 @@ const threads = (design) => (design.features ?? []).flatMap((f, i) => (f.type ==
 const sideOf = (f) => (f.side === 'in' ? 'in' : 'out');
 const span = (f) => [f.at, f.at + (f.len ?? f.width)];
 const overlap = (a, b) => Math.min(a[1], b[1]) - Math.max(a[0], b[0]) > EPS;
+
+const TOUCH = 0.01;                             // mm: a relief groove this near a thread's end belongs to it
+const floor2 = (v) => Math.floor(v * 100 + 1e-6) / 100;
+
+/** Index of the thread a relief groove belongs to (they touch at either end), or -1. */
+export function reliefThread(features, g) {
+  if (g?.type !== 'groove' || !g.relief) return -1;
+  return features.findIndex((t) => t.type === 'thread' && sideOf(t) === sideOf(g)
+    && (Math.abs(t.at + t.len - g.at) < TOUCH || Math.abs(g.at + g.width - t.at) < TOUCH));
+}
+
+/** Core diameter of an outside thread of this pitch cut on diameter dia, rounded down to 0.01 mm. */
+export const coreDia = (dia, pitch) => floor2(dia - 2 * Math.round(HEIGHT.out * pitch * 1000) / 1000);
+
+/**
+ * The thinnest groove or neck that is thinner than the core of the (smallest) outside thread, or null:
+ * { section, feature, dia, core, design (the spot widened to the core) }. A neck has metal on both sides.
+ */
+export function weakSpot(design) {
+  const feats = design.features ?? [];
+  const pts = profilePoints(design);
+  const cores = threads(design).filter(({ f }) => sideOf(f) === 'out').flatMap(({ f }) => {
+    const r = radiusAt(pts, f.at + f.len / 2);
+    return r === null ? [] : [coreDia(2 * r, f.pitch)];
+  });
+  if (!cores.length) return null;
+  const core = Math.min(...cores);
+  const T = lengthOf(design.sections);
+  const spots = [
+    ...feats.flatMap((f, i) => (f.type === 'groove' && sideOf(f) === 'out' ? [{ section: null, feature: i, dia: 2 * f.floorR }] : [])),
+    ...envelopeOf(design.sections).dips.filter((d) => d.b < T - EPS).map((d) => ({ section: d.section, feature: null, dia: 2 * d.lowR }))
+  ].filter((s) => s.dia < core - EPS);
+  if (!spots.length) return null;
+  const spot = spots.reduce((a, b) => (b.dia < a.dia ? b : a));
+  const R = core / 2;
+  const wide = (r) => Math.max(r, R);
+  const widened = spot.feature !== null
+    ? { ...design, features: feats.map((f, i) => (i === spot.feature ? { ...f, floorR: R } : f)) }
+    : { ...design, sections: design.sections.map((s, i) => (i === spot.section ? { ...s, r1: wide(s.r1), r2: wide(s.r2), ...(s.midR && { midR: s.midR.map(wide) }) } : s)) };
+  return { ...spot, core, design: widened };
+}
 
 /**
  * The cut for one thread: { side, fwd, startR, endR, hUm, startS, endS } in mm (radii), with distances from the

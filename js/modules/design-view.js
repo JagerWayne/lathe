@@ -6,6 +6,7 @@
 //                           onEdge(sectionIndex, 'start'|'end') })
 //     -> { show(design, selection, { mode }), resetView(), dispose() }
 // selection = null | { kind: 'section'|'bore'|'feature', index }
+// reveal: true turns Cutaway on (an end hole is inside); when it turns false again, the user's own setting returns.
 // mode 'select' (default): + markers add a section before/after the selected one.
 // mode 'edit': a handle at each end of the selected section instead. Dragging it along the axis sets len,
 //   dragging it radially sets that end's size (0.5 mm steps of diameter). onDrag reports the whole pair {len, r}
@@ -261,6 +262,7 @@ export function createView(container, {
   let mode = 'select';             // 'select' | 'edit'
   let drag = null;                 // an edit drag in progress: see onDown
   let cut = false;
+  let revealed = false, cutBefore = false;
   let pending = false;             // a new design waits for the next frame
   let yaw = 0.3, pitch = 0.3, zoom = 1;
   let dirty = false, frame = 0, disposed = false;
@@ -338,6 +340,11 @@ export function createView(container, {
     }
     selection = sel ?? null;
     mode = opts.mode === 'edit' ? 'edit' : 'select';
+    if (!!opts.reveal !== revealed) {               // only on a change, so the button still works while the card is open
+      revealed = !!opts.reveal;
+      if (revealed) cutBefore = cut;
+      setCut(revealed || cutBefore);
+    }
     if (!pending) paint();
     invalidate();
   }
@@ -626,15 +633,16 @@ export function createView(container, {
   canvas.addEventListener('pointercancel', onCancel);
   canvas.addEventListener('wheel', onWheel, { passive: false });
   resetBtn.addEventListener('click', resetView);
-  cutBtn.addEventListener('click', () => {
-    cut = !cut;
+  cutBtn.addEventListener('click', () => setCut(!cut));
+  function setCut(on) {
+    cut = on;
     cutBtn.setAttribute('aria-pressed', String(cut));
     if (part) {
       part.mesh.material.clippingPlanes = cut ? [cutPlane] : null;
       part.mesh.material.needsUpdate = true;
     }
     invalidate();
-  });
+  }
   const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(invalidate) : null;
   ro?.observe(container);
   window.addEventListener('resize', invalidate);

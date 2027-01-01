@@ -16,10 +16,11 @@ import { geometry, normalise, fromStored, toStored } from './design-common.js';
 import { gearData } from '../sim/gearmath.js';
 import { sectionOf, commit, addSections, splitSection, fixesFor } from './design-edit.js';
 
-// A run-out groove for the threading tool: a little under the thread root, about two pitches wide.
+// A run-out groove for the threading tool: down to the thread root (no thinner than the thread), about two pitches wide.
 // Not a DIN 76 relief (no checked table); a standard entry may give its own.
-const reliefOf = (t) => t.relief ?? { width: Math.ceil(2 * t.pitch), dia: Math.round((t.dia - 1.4 * t.pitch) * 10) / 10 };
+const reliefOf = (t) => t.relief ?? { width: Math.ceil(2 * t.pitch), dia: coreDia(t.dia, t.pitch) };
 import { THREADS, GROOVES, HEADS } from './design-standards.js';
+import { coreDia } from './design-thread.js';
 
 const LEN = 10;          // mm: default length of a new section
 const EPS = 1e-6;
@@ -83,6 +84,15 @@ const FORM = {
     return [
       pick('head', 'Head', h?.id ?? null, HEADS.map((x) => [x.id, x.label])),
       num('offset', 'From section start', 0, 0), num('len', 'Length', lenOf(c), 0.1)
+    ];
+  },
+  // A head for the shank at the chuck end (the last section), whatever is selected
+  hexHead: (c) => {
+    const last = c.design.sections?.at(-1);
+    const h = HEADS.length ? near(HEADS, 'dia', last ? 2 * last.r2 : c.D) : null;
+    return [
+      pick('head', 'For bolt size', h?.id ?? null, HEADS.map((x) => [x.id, x.label])),
+      num('len', 'Head height', Math.max(3, Math.round(0.7 * (h?.dia ?? 10))), 0.1)
     ];
   },
   slot: () => [num('width', 'Slot width', 3, 0.1), num('depth', 'Depth', 2, 0.1), num('count', 'Count', 1, 1, 1, true)],
@@ -185,7 +195,7 @@ const ITEMS = {
       const at = c.g.s0;
       const feats = [
         { type: 'thread', side: 'out', at: r3(at), len: r3(v.len), pitch: t.pitch },
-        { type: 'groove', side: 'out', at: r3(at + v.len), width: rw, floorR: relief.dia / 2 }
+        { type: 'groove', side: 'out', at: r3(at + v.len), width: rw, floorR: relief.dia / 2, relief: true }
       ];
       return onFeatures(c, { ...c.design, sections }, feats, 0, `Cannot add the ${t.label} thread`);
     }
@@ -207,8 +217,22 @@ const ITEMS = {
       return onFeatures(c, c.design, [{ type: 'knurl', at, len: r3(len), pitch: Number(v.pitch), pattern }], 0, 'Cannot add the knurl');
     }
   },
+  // A new end section across the corners of the spanner size (less where the widest end mill could not span the flat), and its flats
+  hexHead: {
+    label: 'Hex head', places: ['on'], fields: FORM.hexHead,
+    make: (v, c) => {
+      const h = HEADS.find((x) => x.id === v.head);
+      if (!h) return { error: 'Pick a bolt size.' };
+      if (!(v.len > 0)) return { error: 'The head height must be above zero.' };
+      const corners = h.across / Math.cos(Math.PI / h.sides);
+      const R = Math.floor(10 * Math.min(corners, Math.hypot(h.across, Math.max(...c.limits.live.endRadial.sizes)))) / 20;
+      const last = { kind: 'section', index: c.design.sections.length - 1 };
+      return addSections(c.design, last, 'after', [{ len: v.len, r1: R, r2: R, shape: 'line' }],
+        [{ type: 'flats', at: 0, len: v.len, sides: h.sides, across: h.across }], c.limits, 'Cannot add the hex head');
+    }
+  },
   flats: {
-    label: 'Hex head', places: ['on'], fields: FORM.flats,
+    label: 'Flats', places: ['on'], fields: FORM.flats,
     make: (v, c) => {
       const h = HEADS.find((x) => x.id === v.head);
       if (!h) return { error: 'Pick a head size.' };
@@ -220,8 +244,8 @@ const ITEMS = {
     make: (v, c) => onFeatures(c, c.design, [{ type: 'slot', at: r3(c.g.s0), len: r3(c.s.len), width: v.width, depth: v.depth, count: v.count }], 0, 'Cannot add a slot')
   },
   crossHole: {
-    label: 'Cross hole', places: ['on'], fields: FORM.crossHole,
-    make: (v, c) => onFeatures(c, c.design, [{ type: 'crossHole', at: r3(c.g.s0 + v.pos), holeR: v.dia / 2, depth: v.depth, count: v.count }], 0, 'Cannot add a cross hole')
+    label: 'Side hole', places: ['on'], fields: FORM.crossHole,
+    make: (v, c) => onFeatures(c, c.design, [{ type: 'crossHole', at: r3(c.g.s0 + v.pos), holeR: v.dia / 2, depth: v.depth, count: v.count }], 0, 'Cannot add a side hole')
   },
   gear: {
     label: 'Gear', places: ['on'], fields: FORM.gear,
@@ -232,7 +256,7 @@ const ITEMS = {
     // Copies of the selected groove or cross hole, evenly spaced along the part, as one step
     make: (v, c) => {
       const f = c.sel?.kind === 'feature' ? c.design.features[c.sel.index] : null;
-      if (!f || (f.type !== 'groove' && f.type !== 'crossHole')) return { error: 'Select a groove or cross hole to repeat.' };
+      if (!f || (f.type !== 'groove' && f.type !== 'crossHole')) return { error: 'Select a groove or side hole to repeat.' };
       const copies = [];
       for (let k = 1; k < v.count; k++) copies.push({ ...f, at: r3(f.at + k * v.pitch) });
       return commit(c.design, { ...c.design, features: [...c.design.features, ...copies] }, c.sel, c.limits, `Cannot repeat the ${f.type}`);
@@ -278,7 +302,7 @@ export const MENU = [
   { group: 'Shapes', items: ['cylinder', 'taper', 'rounded', 'ball', 'neck'].map(item) },
   {
     group: 'Features',
-    items: [...(THREADS.length ? ['thread'] : []), 'groove', 'knurl', ...(HEADS.length ? ['flats'] : []), 'slot', 'crossHole', 'gear', 'repeat'].map(item)
+    items: [...(THREADS.length ? ['thread'] : []), 'groove', 'knurl', ...(HEADS.length ? ['hexHead', 'flats'] : []), 'slot', 'crossHole', 'gear', 'repeat'].map(item)
   },
   { group: 'Edges', items: ['chamfer', 'fillet'].map(item) }
 ];

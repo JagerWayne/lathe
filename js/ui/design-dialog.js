@@ -68,7 +68,7 @@ const ICON = {
   own: '<path d="M14 4l3 6.5 7 .8-5.2 4.7 1.5 7L14 19.6 7.7 23l1.5-7L4 11.3l7-.8z"/>',
   default: '<rect x="4" y="10" width="20" height="8" rx="2"/><path d="M4 14h20"/>'
 };
-const ICON_ALIAS = { oring: 'ring', circlip: 'ring', relief: 'groove', rounded: 'round', head: 'hex' };
+const ICON_ALIAS = { oring: 'ring', circlip: 'ring', relief: 'groove', rounded: 'round', head: 'hex', hexHead: 'hex', flats: 'square' };
 const iconSvg = (id) => `<svg viewBox="0 0 28 28" width="28" height="28" aria-hidden="true">${ICON[ICON_ALIAS[id] ?? id] ?? ICON.default}</svg>`;
 
 const clone = (v) => JSON.parse(JSON.stringify(v));
@@ -539,6 +539,18 @@ svg.addEventListener('wheel', (e) => {
 /** The fields of the open card, by key: a problem of one of them is said under it, not at the top. */
 const openKeys = () => (!add && !panelMode && selection ? fieldsFor(selection).map((fd) => fd.key) : []);
 
+/** A warning, not a problem: a groove or neck thinner than the thread, with a button that widens it. */
+function weakRows(d) {
+  const w = d.sections.length ? thread.weakSpot(d) : null;
+  if (!w) return [];
+  const words = (text) => text.replace('{dia}', fmt(w.dia)).replace('{core}', fmt(w.core));
+  const warn = { section: w.section, feature: w.feature, message: words(t.weakSpot) };
+  const row = div('dz-fixrow dz-warn');
+  row.append(btn(warn.message, () => select(problemSel(warn, d)), 'dz-warn-text'));   // tapped: picks the item at fault
+  if (!add && checkDesign(w.design, LIMITS).length <= problems.length) row.append(btn(words(t.widen), () => apply({ design: w.design, selection }), 'btn primary'));
+  return [row];
+}
+
 /** The Add form's error, and the problems with no field on screen (each one tapped to pick the item at fault) with
     their fixes. */
 function renderMessages() {
@@ -554,6 +566,7 @@ function renderMessages() {
     else nodes.push(para(p.message));
     nodes.push(...fixRows(shapes.fixes?.(d, p, LIMITS) ?? [], apply));
   }
+  nodes.push(...weakRows(d));
   if (top.length > 3) nodes.push(para(t.moreProblems.replace('{n}', top.length - 3)));
   if (flank && d.sections.length && !underField(flank)) {
     const fix = add ? null : slopeFix(d, flank, getSettings().tools, LIMITS);
@@ -587,7 +600,10 @@ function renderEstimate() {
 // ---- The stack of cards ------------------------------------------------------------------------------
 const cardName = (sel) => {
   const item = itemAt(sel);
-  if (sel.kind === 'feature') return t.types[item.type];
+  if (sel.kind === 'feature') {
+    const of = thread.reliefThread(design.features, item);
+    return of < 0 ? t.types[item.type] : t.reliefName.replace('{n}', of + 1);
+  }
   const what = item.shape !== 'line' ? t.curve : item.r1 === item.r2 ? t.cylinder : t.taper;
   return sel.kind === 'bore' ? t.hole : what;
 };
@@ -858,6 +874,7 @@ function formSet(key, v) {
 }
 function addForm() {
   const body = div('dz-fields');
+  if (t.notes[add.item.id]) body.append(para(t.notes[add.item.id], 'design-hint'));
   const places = placeOptions(add.item);
   if (places.length) {
     const seg = div('dz-seg');
@@ -1035,6 +1052,8 @@ export function removePart(n) {
 }
 /** The name of the part on screen ('' when it has none). */
 export const currentPartName = () => name.trim();
+/** False until the user has made something: a name, or a change to the example shown at first. */
+export const hasPart = () => !!name.trim() || !same(design, DEFAULT);
 
 /** Saves the part on screen as `typed`. Another saved part with that name is replaced only after asking. */
 async function savePart(typed) {
@@ -1157,11 +1176,13 @@ function setViewMode(mode) {
   $('design-view-side').setAttribute('aria-pressed', String(mode === 'side'));
   renderView();
 }
+// A hole is best seen cut open: the end hole, and the side hole (the first one sits in the cut plane)
+const isHole = (sel) => sel?.kind === 'bore' || (sel?.kind === 'feature' && shown().features[sel.index]?.type === 'crossHole');
 function renderView() {
   if (!dialog.open) return;
   if (viewMode === '3d') {
     const editing = (!panelMode && !!selection) || !!add;   // edit: a handle at each end of the selected section
-    view?.show(shown(), shownSel(), { mode: editing ? 'edit' : 'select' });
+    view?.show(shown(), shownSel(), { mode: editing ? 'edit' : 'select', reveal: isHole(shownSel()) });
   } else drawEditor();
 }
 

@@ -23,7 +23,7 @@
 import { checkDesign, flankProblem, BLANK } from './design-program.js';
 import { problem, say } from './design-text.js';
 import { FEATURES, lengthOf, geometry, profilePoints, radiusAt } from './design-common.js';
-import { PITCHES } from './design-thread.js';
+import { PITCHES, reliefThread } from './design-thread.js';
 import { gearData } from '../sim/gearmath.js';
 
 const EPS = 1e-6;
@@ -91,6 +91,8 @@ function withUse(design, { field, use }, sel) {
   return { ...design, [LISTS[sel.kind]]: list.map((x, k) => (k === sel.index ? next : x)) };
 }
 const shownValue = (field, use) => (typeof use === 'number' ? fmt(IN_DIA.test(field) ? 2 * use : use) : say(`side.${use}`));
+// The features without number i, and without the relief grooves of a thread that goes
+const without = (features, i) => features.filter((f, k) => k !== i && reliefThread(features, f) !== i);
 
 // Ways out of one checkDesign problem, each a whole design that checks with fewer problems than `design`.
 export function fixesFor(design, problem, limits) {
@@ -115,7 +117,7 @@ export function fixesFor(design, problem, limits) {
     if (!turned.error) out.push({ label: say('fixFlip'), design: turned.design, selection: null });
   }
   const f = feats[problem?.feature];
-  if (f) out.push({ label: say('fixRemove', { name: say(`type.${f.type}`) }), design: { ...design, features: feats.filter((_, k) => k !== problem.feature) }, selection: null });
+  if (f) out.push({ label: say('fixRemove', { name: say(`type.${f.type}`) }), design: { ...design, features: without(feats, problem.feature) }, selection: null });
   const was = checkDesign(design, limits).length;
   return out.filter((c) => checkDesign(c.design, limits).length < was);
 }
@@ -328,8 +330,10 @@ export function remove(design, sel, limits) {
     return commit(design, { ...design, bore: nb }, selection, limits, say('cannotRemove'));
   }
   if (sel?.kind === 'feature' && design.features?.[sel.index]) {
-    const features = design.features.filter((_, k) => k !== sel.index);
-    return commit(design, { ...design, features }, null, limits, say('cannotRemove'));
+    const drop = (features) => commit(design, { ...design, features }, null, limits, say('cannotRemove'));
+    const both = drop(without(design.features, sel.index));
+    // A groove another thread needs stays
+    return both.error ? drop(design.features.filter((_, k) => k !== sel.index)) : both;
   }
   if (sel?.kind !== 'section' || !secs[sel.index]) return refuse('selectItem');
   if (secs.length < 2) return refuse('minSection');
@@ -424,7 +428,19 @@ export function setFeature(design, index, patch, limits) {
     const ok = k === 'side' ? v === 'in' || v === 'out' : typeof v === 'number' && Number.isFinite(v);
     if (!ok) return refuse(k === 'side' ? 'notSide' : 'notNumber');
   }
-  const features = list.map((x, k) => (k === index ? { ...f, ...patch } : x));
+  const next = { ...f, ...patch };
+  // A thread takes its relief groove along: it stays at the end of the thread it was on
+  let blocked = false;
+  const features = list.map((x, k) => {
+    if (k === index) return next;
+    if (f.type !== 'thread' || reliefThread(list, x) !== index) return x;
+    const at = r3(Math.abs(f.at + f.len - x.at) < 0.01 ? next.at + next.len : next.at - x.width);
+    // It must not move out of its section, say into a head: the checks alone let it cut there
+    const g = geometry(design.sections).find((s) => x.at >= s.s0 - EPS && x.at + x.width <= s.s1 + EPS);
+    if (g && (at < g.s0 - EPS || at + x.width > g.s1 + EPS)) blocked = true;
+    return { ...x, at };
+  });
+  if (blocked) return { error: say('reliefLeaves') };
   return commit(design, { ...design, features }, { kind: 'feature', index }, limits, say('cannotChange', { type: typeName(f) }));
 }
 
@@ -644,14 +660,14 @@ export const STARTERS = [
     id: 'pin', label: 'Pin with thread',
     design: part([sec(12, 10), sec(10, 14)], [
       { type: 'thread', side: 'out', at: 0, len: 8, pitch: 1.5 },
-      { type: 'groove', side: 'out', at: 8, width: 4, dia: 8 }
+      { type: 'groove', side: 'out', at: 8, width: 4, dia: 8, relief: true }
     ])
   },
   {
     id: 'bolt', label: 'Bolt with hex head',
     design: part([sec(20, 10), sec(6, 16)], [
       { type: 'thread', side: 'out', at: 0, len: 14, pitch: 1.5 },
-      { type: 'groove', side: 'out', at: 14, width: 6, dia: 8 },
+      { type: 'groove', side: 'out', at: 14, width: 6, dia: 8, relief: true },
       { type: 'flats', at: 20, len: 6, sides: 6, across: 14 }
     ])
   },

@@ -9,6 +9,7 @@
 //   bore:     [{ len, r1, r2, shape }]  inside, from the free end inwards; never gets bigger
 //   features: [
 //     { type: 'groove', side: 'out'|'in', at, width, floorR }    necks too; floorR = bottom radius
+//                                                   optional relief: true = a thread's run-out; it goes with the thread it touches
 //     { type: 'thread', side: 'out'|'in', at, len, pitch }       on the diameter already there
 //     { type: 'flats', at, len, sides, across }
 //     { type: 'slot', at, len, width, depth, count }             along the part, count evenly spaced
@@ -68,6 +69,7 @@ export function normalise(raw, { materials, defaultMaterial }) {
     const out = { type: f.type };
     if (SIDED.includes(f.type)) out.side = f.side === 'in' ? 'in' : 'out';
     for (const k of keys) out[k] = f[k];
+    if (f.type === 'groove' && f.relief === true) out.relief = true;
     return out;
   };
   const sections = raw.sections.map(section);

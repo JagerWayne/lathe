@@ -4,7 +4,7 @@ import { CONFIG } from '../config.js';
 import { SAMPLE_DESIGNS } from '../modules/design-samples.js';
 import { fromStored } from '../modules/design-common.js';
 import { cleanName, partLabel } from '../modules/part-names.js';
-import { openDesigner, newPart, savedParts, removePart, currentPartName } from './design-dialog.js';
+import { openDesigner, newPart, savedParts, removePart, currentPartName, hasPart } from './design-dialog.js';
 import { drawSamples } from './samples.js';
 import { loadSample } from './gcode-tab.js';
 import { ask } from './ask.js';
@@ -23,7 +23,7 @@ $('samples-hint').textContent = t.samplesHint;
 
 /** The part buttons and My parts, from what is saved now. */
 function renderParts() {
-  $('btn-design').textContent = t.continuePart.replace('{name}', partLabel(currentPartName(), t.untitled));
+  $('btn-design').textContent = hasPart() ? t.continuePart.replace('{name}', partLabel(currentPartName(), t.untitled)) : t.tryExample;
   const parts = savedParts();
   $('my-parts-empty').textContent = t.noParts;
   $('my-parts-empty').hidden = parts.length > 0;

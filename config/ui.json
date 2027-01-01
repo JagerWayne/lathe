@@ -59,11 +59,12 @@
     "_about": "A short note after an update, shown once on the first load of that version. Keys are the version numbers in config/version.json: the entry for the release being pushed must have the same number. Nothing shows for a version with no entry.",
     "close": "Got it",
     "notes": {
-      "0.59": {
+      "0.60": {
         "title": "What's new",
         "items": [
-          "Designer errors now show under the field that caused them, with a one-tap fix.",
-          "Warnings are in plain words, and two hole and fix-button bugs are gone."
+          "Hex head now adds a head; the old action is called Flats.",
+          "A thread shows its relief groove as its own, and a weak spot warning offers to widen it.",
+          "+ End hole and Side hole open a cutaway view, and a new start screen offers an example."
         ]
       }
     }
@@ -152,6 +153,7 @@
     "partCard": "Part designer",
     "newPart": "New part",
     "continuePart": "Continue {name}",
+    "tryExample": "Try an example",
     "untitled": "Untitled part",
     "newPartTitle": "New part",
     "newPartHint": "Name the part and choose its material. The designer opens on a blank part.",
@@ -238,9 +240,16 @@
     "cylinder": "Cylinder",
     "taper": "Taper",
     "curve": "Curve",
-    "hole": "Hole",
-    "holes": "Hole (from the free end)",
-    "addHole": "+ Hole",
+    "hole": "End hole",
+    "holes": "End hole (from the free end)",
+    "addHole": "+ End hole",
+    "reliefName": "Thread relief (added with thread {n})",
+    "weakSpot": "Weakest spot: {dia} mm, thinner than the thread ({core} mm).",
+    "widen": "Widen to {core}",
+    "notes": {
+      "thread": "Also cuts a short groove so the tool can run out.",
+      "hexHead": "Adds: a new end section and 6 flats on it."
+    },
     "diameter": "Diameter Ø mm",
     "depth": "Depth mm",
     "holeSize": "Ø{start}, {len} mm deep",
@@ -263,7 +272,7 @@
     "thread": "Thread",
     "flats": "Flats",
     "slot": "Slot",
-    "crossHole": "Cross hole",
+    "crossHole": "Side hole",
     "gear": "Gear",
     "knurl": "Knurling"
   },
@@ -431,6 +440,7 @@
       "noseOffBoth": "Nose radius correction is off for the outside and the hole: {reason}. Check small curves and slopes.",
       "cannotInsert": "Cannot add a section",
       "cannotDuplicate": "Cannot copy",
+      "reliefLeaves": "Cannot change the thread: its relief groove would leave the section. Make the section longer first.",
       "cannotRemove": "Cannot delete",
       "cannotResize": "Cannot resize",
       "cannotMove": "Cannot move",
