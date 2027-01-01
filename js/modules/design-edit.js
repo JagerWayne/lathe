@@ -337,11 +337,17 @@ export function setFeature(design, index, patch, limits) {
   }
   const next = { ...f, ...patch };
   // A thread takes its relief groove along: it stays at the end of the thread it was on
+  let blocked = false;
   const features = list.map((x, k) => {
     if (k === index) return next;
     if (f.type !== 'thread' || reliefThread(list, x) !== index) return x;
-    return { ...x, at: r3(Math.abs(f.at + f.len - x.at) < 0.01 ? next.at + next.len : next.at - x.width) };
+    const at = r3(Math.abs(f.at + f.len - x.at) < 0.01 ? next.at + next.len : next.at - x.width);
+    // It must not move out of its section, say into a head: the checks alone let it cut there
+    const g = geometry(design.sections).find((s) => x.at >= s.s0 - EPS && x.at + x.width <= s.s1 + EPS);
+    if (g && (at < g.s0 - EPS || at + x.width > g.s1 + EPS)) blocked = true;
+    return { ...x, at };
   });
+  if (blocked) return { error: 'Cannot change the thread: its relief groove would leave the section. Make the section longer first.' };
   return commit(design, { ...design, features }, { kind: 'feature', index }, limits, `Cannot change the ${f.type}`);
 }
 

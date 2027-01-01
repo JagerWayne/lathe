@@ -61,6 +61,7 @@ test('the relief groove is linked to its thread: saved, copied, moved and remove
 
   const moved = setFeature(d, 0, { len: d.features[0].len - 2 }, limits);
   assert.equal(moved.design.features[1].at, groove.at - 2);
+  assert.match(setFeature(d, 0, { len: d.features[0].len + 1 }, limits).error, /leave the section/);   // not into the head
   assert.deepEqual(remove(d, sel('feature', 0), limits).design.features.map((f) => f.type), ['flats']);
   assert.match(remove(d, sel('feature', 1), limits).error, /clear room/);   // the thread still needs it
 

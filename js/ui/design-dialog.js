@@ -495,10 +495,10 @@ function weakRows(d) {
   const w = d.sections.length ? thread.weakSpot(d) : null;
   if (!w) return [];
   const words = (text) => text.replace('{dia}', fmt(w.dia)).replace('{core}', fmt(w.core));
-  if (add || checkDesign(w.design, LIMITS).length > problems.length) return [para(words(t.weakSpot), 'dz-warn')];
+  const warn = { section: w.section, feature: w.feature, message: words(t.weakSpot) };
   const row = div('dz-fixrow dz-warn');
-  row.append(Object.assign(document.createElement('span'), { textContent: words(t.weakSpot) }),
-    btn(words(t.widen), () => apply({ design: w.design, selection }), 'btn primary'));
+  row.append(btn(warn.message, () => select(problemSel(warn, d)), 'dz-warn-text'));   // tapped: picks the item at fault
+  if (!add && checkDesign(w.design, LIMITS).length <= problems.length) row.append(btn(words(t.widen), () => apply({ design: w.design, selection }), 'btn primary'));
   return [row];
 }
 
@@ -1168,11 +1168,13 @@ function setViewMode(mode) {
   $('design-view-side').setAttribute('aria-pressed', String(mode === 'side'));
   renderView();
 }
+// A hole is best seen cut open: the end hole, and the side hole (the first one sits in the cut plane)
+const isHole = (sel) => sel?.kind === 'bore' || (sel?.kind === 'feature' && shown().features[sel.index]?.type === 'crossHole');
 function renderView() {
   if (!dialog.open) return;
   if (viewMode === '3d') {
     const editing = (!panelMode && !!selection) || !!add;   // edit: a handle at each end of the selected section
-    view?.show(shown(), shownSel(), { mode: editing ? 'edit' : 'select', reveal: shownSel()?.kind === 'bore' });
+    view?.show(shown(), shownSel(), { mode: editing ? 'edit' : 'select', reveal: isHole(shownSel()) });
   } else drawEditor();
 }
 
