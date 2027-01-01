@@ -32,7 +32,7 @@ export const SAMPLE_DESIGNS = {
     bore: [],
     features: [
       { type: 'thread', side: 'out', at: 0, len: 28, pitch: 2 },
-      { type: 'groove', side: 'out', at: 28, width: 2, dia: 20.5 }
+      { type: 'groove', side: 'out', at: 28, width: 2, dia: 20.5, relief: true }
     ]
   },
   // Hex nut M16 x 2 in brass: 30 degree chamfer on the outside, six flats across 24, a countersink and an
@@ -54,7 +54,7 @@ export const SAMPLE_DESIGNS = {
     bore: [],
     features: [
       { type: 'thread', side: 'out', at: 0, len: 26, pitch: 2 },
-      { type: 'groove', side: 'out', at: 26, width: 2, dia: 13.2 },
+      { type: 'groove', side: 'out', at: 26, width: 2, dia: 13.2, relief: true },
       { type: 'flats', at: 28, len: 12, sides: 6, across: 21 }
     ]
   },

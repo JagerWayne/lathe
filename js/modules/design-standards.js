@@ -2,7 +2,7 @@
 //
 //   THREADS = [{ id: 'M10', label, dia, pitch, sides: ['out','in'], relief: {width, dia} (outside), bore (inside tapping bore mm) }]
 //   GROOVES = [{ id, label, kind: 'oring'|'circlip'|'relief', forDia, width, dia }]
-//   HEADS = [{ id, label, sides: 4|6, across }]   spanner sizes
+//   HEADS = [{ id, label, dia (bolt size), sides: 4|6, across }]   spanner sizes
 //
 // Sources: circlip grooves from DIN 471 table 1 (copy: westfieldfasteners.co.uk/Standards/Clip-CircExt.pdf),
 // shaft d1 = dia, groove d2 = dia, m = width. Hex across flats from ISO 272:1982 as listed at en.wikipedia.org/wiki/Wrench_size
@@ -27,11 +27,11 @@ export const GROOVES = [
   { id: 'circlip25', label: 'Circlip DIN 471, shaft 25', kind: 'circlip', forDia: 25, width: 1.3, dia: 23.9 }
 ];
 export const HEADS = [
-  { id: 'hex6', label: 'Hex M6 (10 mm)', sides: 6, across: 10 },
-  { id: 'hex8', label: 'Hex M8 (13 mm)', sides: 6, across: 13 },
-  { id: 'hex10', label: 'Hex M10 (16 mm)', sides: 6, across: 16 },
-  { id: 'hex12', label: 'Hex M12 (18 mm)', sides: 6, across: 18 },
-  { id: 'hex16', label: 'Hex M16 (24 mm)', sides: 6, across: 24 },
-  { id: 'hex20', label: 'Hex M20 (30 mm)', sides: 6, across: 30 },
-  { id: 'hex24', label: 'Hex M24 (36 mm)', sides: 6, across: 36 }
+  { id: 'hex6', label: 'M6 (10 mm spanner)', dia: 6, sides: 6, across: 10 },
+  { id: 'hex8', label: 'M8 (13 mm spanner)', dia: 8, sides: 6, across: 13 },
+  { id: 'hex10', label: 'M10 (16 mm spanner)', dia: 10, sides: 6, across: 16 },
+  { id: 'hex12', label: 'M12 (18 mm spanner)', dia: 12, sides: 6, across: 18 },
+  { id: 'hex16', label: 'M16 (24 mm spanner)', dia: 16, sides: 6, across: 24 },
+  { id: 'hex20', label: 'M20 (30 mm spanner)', dia: 20, sides: 6, across: 30 },
+  { id: 'hex24', label: 'M24 (36 mm spanner)', dia: 24, sides: 6, across: 36 }
 ];

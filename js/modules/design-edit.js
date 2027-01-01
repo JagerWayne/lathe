@@ -21,7 +21,7 @@
 //   neckDesign(design, index, limits) -> { design, selection } | { error }   unchecked: toNeck with the check left out
 import { checkDesign, BLANK } from './design-program.js';
 import { FEATURES, lengthOf, geometry, profilePoints, radiusAt } from './design-common.js';
-import { PITCHES } from './design-thread.js';
+import { PITCHES, reliefThread } from './design-thread.js';
 import { gearData } from '../sim/gearmath.js';
 
 const EPS = 1e-6;
@@ -63,12 +63,15 @@ export function commit(before, next, selection, limits, what) {
   return { design: next, selection };
 }
 
+// The features without number i, and without the relief grooves of a thread that goes
+const without = (features, i) => features.filter((f, k) => k !== i && reliefThread(features, f) !== i);
+
 // Ways out of one checkDesign problem, each a whole design that checks with fewer problems than `design`.
 export function fixesFor(design, problem, limits) {
   const out = [];
   const feats = design.features ?? [];
   const f = feats[problem?.feature];
-  if (f) out.push({ label: `Remove the ${f.type}`, design: { ...design, features: feats.filter((_, k) => k !== problem.feature) }, selection: null });
+  if (f) out.push({ label: `Remove the ${f.type}`, design: { ...design, features: without(feats, problem.feature) }, selection: null });
   const n = problem?.section;
   if (Number.isInteger(n) && design.sections[n]) {
     if (/is more than/.test(problem.message)) {
@@ -234,8 +237,10 @@ export function remove(design, sel, limits) {
     return commit(design, { ...design, bore: nb }, selection, limits, 'Cannot remove');
   }
   if (sel?.kind === 'feature' && design.features?.[sel.index]) {
-    const features = design.features.filter((_, k) => k !== sel.index);
-    return commit(design, { ...design, features }, null, limits, 'Cannot remove');
+    const drop = (features) => commit(design, { ...design, features }, null, limits, 'Cannot remove');
+    const both = drop(without(design.features, sel.index));
+    // A groove another thread needs stays
+    return both.error ? drop(design.features.filter((_, k) => k !== sel.index)) : both;
   }
   if (sel?.kind !== 'section' || !secs[sel.index]) return { error: 'Select a section or bore first.' };
   if (secs.length < 2) return { error: 'Cannot remove: a part needs at least one section.' };
@@ -330,7 +335,13 @@ export function setFeature(design, index, patch, limits) {
     const ok = k === 'side' ? v === 'in' || v === 'out' : typeof v === 'number' && Number.isFinite(v);
     if (!ok) return { error: `${k} must be ${k === 'side' ? 'in or out' : 'a number'}.` };
   }
-  const features = list.map((x, k) => (k === index ? { ...f, ...patch } : x));
+  const next = { ...f, ...patch };
+  // A thread takes its relief groove along: it stays at the end of the thread it was on
+  const features = list.map((x, k) => {
+    if (k === index) return next;
+    if (f.type !== 'thread' || reliefThread(list, x) !== index) return x;
+    return { ...x, at: r3(Math.abs(f.at + f.len - x.at) < 0.01 ? next.at + next.len : next.at - x.width) };
+  });
   return commit(design, { ...design, features }, { kind: 'feature', index }, limits, `Cannot change the ${f.type}`);
 }
 
@@ -549,14 +560,14 @@ export const STARTERS = [
     id: 'pin', label: 'Pin with thread',
     design: part([sec(12, 10), sec(10, 14)], [
       { type: 'thread', side: 'out', at: 0, len: 8, pitch: 1.5 },
-      { type: 'groove', side: 'out', at: 8, width: 4, dia: 8 }
+      { type: 'groove', side: 'out', at: 8, width: 4, dia: 8, relief: true }
     ])
   },
   {
     id: 'bolt', label: 'Bolt with hex head',
     design: part([sec(20, 10), sec(6, 16)], [
       { type: 'thread', side: 'out', at: 0, len: 14, pitch: 1.5 },
-      { type: 'groove', side: 'out', at: 14, width: 6, dia: 8 },
+      { type: 'groove', side: 'out', at: 14, width: 6, dia: 8, relief: true },
       { type: 'flats', at: 20, len: 6, sides: 6, across: 14 }
     ])
   },

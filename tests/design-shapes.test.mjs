@@ -22,7 +22,7 @@ const values = (id, design, s) => Object.fromEntries(S.fields(id, design, s, lim
 const FIXTURE = {
   THREADS: [{ id: 'M10', label: 'M10', dia: 10, pitch: 1.5, sides: ['out', 'in'], relief: { width: 3, dia: 7.5 }, bore: 8.5 }],
   GROOVES: [{ id: 'circlip-10', label: 'Circlip 10', kind: 'circlip', forDia: 10, width: 3, dia: 8 }],
-  HEADS: [{ id: 'hex17', label: '17 mm hex', sides: 6, across: 17 }]
+  HEADS: [{ id: 'hex17', label: '17 mm hex', dia: 10, sides: 6, across: 17 }]
 };
 function withStandards(fn) {
   // Swap the real lists for fixed ones, so the tests do not move when a size is added
@@ -139,7 +139,7 @@ test('a repeat copies the groove evenly along the part, one step', () => {
   assert.equal(r.error, undefined);
   assert.deepEqual(r.design.features.map((f) => f.at), [4, 12, 20, 28]);
   assert.deepEqual(r.selection, sel('feature', 0));
-  assert.match(S.build('repeat', { count: 3, pitch: 5 }, d, sel('section', 0), 'on', limits).error, /groove or cross hole/);
+  assert.match(S.build('repeat', { count: 3, pitch: 5 }, d, sel('section', 0), 'on', limits).error, /groove or side hole/);
 });
 
 test('a slot or cross hole with a count is evenly spaced by the program, and a gear goes on the blank', () => {

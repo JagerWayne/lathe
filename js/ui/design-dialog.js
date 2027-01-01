@@ -67,7 +67,7 @@ const ICON = {
   own: '<path d="M14 4l3 6.5 7 .8-5.2 4.7 1.5 7L14 19.6 7.7 23l1.5-7L4 11.3l7-.8z"/>',
   default: '<rect x="4" y="10" width="20" height="8" rx="2"/><path d="M4 14h20"/>'
 };
-const ICON_ALIAS = { oring: 'ring', circlip: 'ring', relief: 'groove', rounded: 'round', head: 'hex' };
+const ICON_ALIAS = { oring: 'ring', circlip: 'ring', relief: 'groove', rounded: 'round', head: 'hex', hexHead: 'hex', flats: 'square' };
 const iconSvg = (id) => `<svg viewBox="0 0 28 28" width="28" height="28" aria-hidden="true">${ICON[ICON_ALIAS[id] ?? id] ?? ICON.default}</svg>`;
 
 const clone = (v) => JSON.parse(JSON.stringify(v));
@@ -490,6 +490,18 @@ function fixRows(list) {
   });
 }
 
+/** A warning, not a problem: a groove or neck thinner than the thread, with a button that widens it. */
+function weakRows(d) {
+  const w = d.sections.length ? thread.weakSpot(d) : null;
+  if (!w) return [];
+  const words = (text) => text.replace('{dia}', fmt(w.dia)).replace('{core}', fmt(w.core));
+  if (add || checkDesign(w.design, LIMITS).length > problems.length) return [para(words(t.weakSpot), 'dz-warn')];
+  const row = div('dz-fixrow dz-warn');
+  row.append(Object.assign(document.createElement('span'), { textContent: words(t.weakSpot) }),
+    btn(words(t.widen), () => apply({ design: w.design, selection }), 'btn primary'));
+  return [row];
+}
+
 /** The Add form's error, the problems (each one tapped to pick the item at fault) with their fixes, and the neck
     or flip for a diameter problem. Errors and warnings are shown in this one place. */
 function renderMessages() {
@@ -502,6 +514,7 @@ function renderMessages() {
     else nodes.push(para(p.message));
     nodes.push(...fixRows(shapes.fixes?.(d, p, LIMITS) ?? []));
   }
+  nodes.push(...weakRows(d));
   if (problems.length > 3) nodes.push(para(t.moreProblems.replace('{n}', problems.length - 3)));
   if (flank && d.sections.length) nodes.push(para(flank, 'dz-warn'));
   // A section that gets smaller towards the chuck: design-edit refuses it, so the neck and flip are offered here
@@ -540,7 +553,10 @@ function renderEstimate() {
 // ---- The stack of cards ------------------------------------------------------------------------------
 const cardName = (sel) => {
   const item = itemAt(sel);
-  if (sel.kind === 'feature') return t.types[item.type];
+  if (sel.kind === 'feature') {
+    const of = thread.reliefThread(design.features, item);
+    return of < 0 ? t.types[item.type] : t.reliefName.replace('{n}', of + 1);
+  }
   const what = item.shape !== 'line' ? t.curve : item.r1 === item.r2 ? t.cylinder : t.taper;
   return sel.kind === 'bore' ? t.hole : what;
 };
@@ -806,6 +822,7 @@ function formSet(key, v) {
 }
 function addForm() {
   const body = div('dz-fields');
+  if (t.notes[add.item.id]) body.append(para(t.notes[add.item.id], 'design-hint'));
   const places = placeOptions(add.item);
   if (places.length) {
     const seg = div('dz-seg');
@@ -1027,6 +1044,8 @@ export function removePart(n) {
 }
 /** The name of the part on screen ('' when it has none). */
 export const currentPartName = () => name.trim();
+/** False until the user has made something: a name, or a change to the example shown at first. */
+export const hasPart = () => !!name.trim() || !same(design, DEFAULT);
 
 /** Saves the part on screen as `typed`. Another saved part with that name is replaced only after asking. */
 async function savePart(typed) {
@@ -1153,7 +1172,7 @@ function renderView() {
   if (!dialog.open) return;
   if (viewMode === '3d') {
     const editing = (!panelMode && !!selection) || !!add;   // edit: a handle at each end of the selected section
-    view?.show(shown(), shownSel(), { mode: editing ? 'edit' : 'select' });
+    view?.show(shown(), shownSel(), { mode: editing ? 'edit' : 'select', reveal: shownSel()?.kind === 'bore' });
   } else drawEditor();
 }
 

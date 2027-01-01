@@ -214,6 +214,7 @@
 .dz-fixrow { display: flex; align-items: center; gap: 8px; margin-top: 6px; padding: 0 2px; font-size: 13px; line-height: 1.2; color: var(--text-dim); }
 .dz-fixrow span { flex: 1 1 0; min-width: 0; }
 .dz-fixrow .btn { flex: 0 0 auto; min-width: 96px; min-height: 44px; }
+.dz-fixrow.dz-warn { padding: 6px 8px; color: #fde68a; }
 .design-status[hidden], .design-viewbar[hidden] { display: none; }
 .dz-sheet-head .dz-go { width: auto; min-height: 44px; padding: 0 14px; font-size: 15px; }
 .design-dialog button, .design-dialog select, .design-dialog input { font-family: inherit; }
