@@ -1,4 +1,5 @@
-// Part designer versions of the sample programs in config/gcode.json, by sample id. Pure data: design-common.js format.
+// Part designer versions of the sample programs in config/gcode.json, by sample id. Pure data: the stored form of
+// design-common.js (diameters), opened through fromStored.
 // Each design is the part the sample's G-code makes: its length is where the turned outside ends (or the parting
 // position less the 3 mm blade, where the program states it), and its material is the sample's stock.
 // Not here: "knob" (its finger cove is a face cut, not a shape the format has) and "pawn" (its undercut is a cut
