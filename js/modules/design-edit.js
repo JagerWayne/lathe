@@ -6,7 +6,9 @@
 //
 //   insert(design, sel, 'before'|'after', limits)   before = the free-end side
 //   duplicate(design, sel, limits)      remove(design, sel, limits)
-//   resize(design, sel, patch, limits)  patch = { len?, d1?, d2?, shape? } (section or bore)
+//   resize(design, sel, patch, limits, keep = false)  patch = { len?, d1?, d2?, shape? } (section or bore); keep: a checkDesign problem stays
+//   move(design, sel, dir, limits)      dir -1 = towards the free end, +1 = towards the chuck
+//   setCut(design, sel, on, limits)     on: section cut out of the stock as a bore segment; off: bore segment back to a section
 //   setFeature(design, index, patch, limits)
 //   addFeature(design, sel, type, limits)   on the selected section; type may be 'groove', 'thread', ...
 //   addBore(design, limits)             toNeck(design, sel, limits)        flip(design, limits)
@@ -110,8 +112,10 @@ export function addSections(design, sel, how, news, feats, limits, what) {
   }
   if (moved.error) return { error: `${what}: ${moved.error}` };
   const added = (feats ?? []).map((f) => ({ ...f, at: r3(z0 + f.at) }));
-  const next = followLength({ ...design, sections, features: [...moved.features, ...added] }, design);
-  return commit(design, next, selection, limits, what);
+  const kept = { ...design, sections, features: [...moved.features, ...added] };
+  const r = commit(design, followLength(kept, design), selection, limits, what);
+  // A hole too deep to stay through keeps its depth; a refusal then names what is really in the way
+  return r.error ? commit(design, kept, selection, limits, what) : r;
 }
 
 // Replaces section sel with news of the same total length: the features stay where they are. pick = the new
@@ -240,15 +244,22 @@ export function remove(design, sel, limits) {
   return commit(design, next, { kind: 'section', index: Math.min(i, sections.length - 1) }, limits, 'Cannot remove');
 }
 
+// keep: the edit stands even with checkDesign problems (the card shows them); a length must stay above 0
+function settle(before, next, selection, limits, what, keep, len) {
+  if (!keep) return commit(before, next, selection, limits, what);
+  if (!(len > EPS)) return { error: `${what}: a length must be more than 0 mm.` };
+  return { design: next, selection };
+}
+
 /** Changes a section's or bore section's length, diameters or shape. Length changes move the features on the chuck side. */
-export function resize(design, sel, patch, limits) {
+export function resize(design, sel, patch, limits, keep = false) {
   const pick = (src) => Object.fromEntries(Object.entries(src ?? {}).filter(([k]) => ['len', 'd1', 'd2', 'shape'].includes(k)));
   if (sel?.kind === 'bore') {
     const bore = design.bore ?? [];
     const j = sel.index;
     if (!bore[j]) return { error: 'Select a section or bore first.' };
     const nb = bore.map((s, k) => (k === j ? { ...s, ...pick(patch) } : s));
-    return commit(design, { ...design, bore: nb }, sel, limits, 'Cannot resize');
+    return settle(design, { ...design, bore: nb }, sel, limits, 'Cannot resize', keep, nb[j].len);
   }
   const secs = design.sections;
   if (sel?.kind !== 'section' || !secs[sel.index]) return { error: 'Select a section or bore first.' };
@@ -263,7 +274,83 @@ export function resize(design, sel, patch, limits) {
   }
   const sections = secs.map((x, k) => (k === i ? s : x));
   const next = followLength({ ...design, sections, features }, design);
-  return commit(design, next, sel, limits, 'Cannot resize');
+  return settle(design, next, sel, limits, 'Cannot resize', keep, s.len);
+}
+
+/** Moves a section (or bore section) one place: dir -1 towards the free end, +1 towards the chuck. */
+export function move(design, sel, dir, limits) {
+  if (sel?.kind !== 'section' && sel?.kind !== 'bore') return { error: 'Select a section or bore first.' };
+  const list = sel.kind === 'bore' ? design.bore ?? [] : design.sections;
+  const i = sel.index;
+  if (!list[i]) return { error: 'Select a section or bore first.' };
+  const j = i + (dir < 0 ? -1 : 1);
+  if (!list[j]) return { error: dir < 0 ? 'It is already at the free end.' : 'It is already at the chuck end.' };
+  const swapped = [...list];
+  [swapped[i], swapped[j]] = [list[j], list[i]];
+  if (sel.kind === 'bore') return commit(design, { ...design, bore: swapped }, { kind: 'bore', index: j }, limits, 'Cannot move');
+  // The two sections trade places; a feature wholly inside one of them goes with it, one across their edge blocks the move
+  const [a, b] = [Math.min(i, j), Math.max(i, j)];
+  const g = geometry(design.sections);
+  const z0 = g[a].s0;
+  const z1 = g[b].s1;
+  const features = [];
+  for (const f of design.features ?? []) {
+    const [p, q] = spanOf(f);
+    const inside = (k) => p >= g[k].s0 - EPS && q <= g[k].s1 + EPS;
+    if (inside(a)) features.push({ ...f, at: r3(f.at + design.sections[b].len) });
+    else if (inside(b)) features.push({ ...f, at: r3(f.at - design.sections[a].len) });
+    else if (q > z0 + EPS && p < z1 - EPS) return { error: `Cannot move: a ${f.type} at ${fmt(p)} mm crosses a section edge; move it first` };
+    else features.push(f);
+  }
+  // No commit: a move that adds a checkDesign problem is still made, and the card shows it
+  return { design: { ...design, sections: swapped, features }, selection: { kind: 'section', index: j } };
+}
+
+/** on: cuts section sel out of the stock as a hole (a bore segment). off: turns bore segment sel back into a section at the chuck end. */
+export function setCut(design, sel, on, limits) {
+  const bore = design.bore ?? [];
+  if (!on) {
+    const j = sel?.kind === 'bore' ? sel.index : -1;
+    if (!bore[j]) return { error: 'Select a bore section first.' };
+    const end = design.sections[design.sections.length - 1];
+    const s = { len: bore[j].len, d1: end.d2, d2: end.d2, shape: 'line' };
+    const next = { ...design, sections: [...design.sections, s], bore: bore.filter((_, k) => k !== j) };
+    return commit(design, next, { kind: 'section', index: design.sections.length }, limits, 'Cannot put it back');
+  }
+  const secs = design.sections;
+  if (sel?.kind !== 'section' || !secs[sel.index]) return { error: 'Select a section first.' };
+  if (secs.length < 2) return { error: 'Cannot cut it out: a part needs at least one section.' };
+  const i = sel.index;
+  const g = geometry(secs)[i];
+  const moved = reflow(design.features ?? [], g.s1, -(g.s1 - g.s0), [g.s0, g.s1]);
+  if (moved.error) return { error: `Cannot cut it out: ${moved.error}` };
+  const rest = secs.filter((_, k) => k !== i);
+  // The hole can be no longer than the part that is left after the holes already there
+  const room = lengthOf(rest) - lengthOf(bore);
+  if (room <= EPS) return { error: 'Cannot cut it out: the hole already goes the full length of the part.' };
+  const cfg = limits.bore;
+  const prevEnd = bore.length ? bore[bore.length - 1].d2 : Infinity;
+  const top = Math.min(Math.floor(Math.min(...rest.flatMap((x) => [x.d1, x.d2])) - 2 * cfg.minWallMm + EPS), prevEnd);
+  const fit = (d) => Math.max(cfg.minDiaMm, Math.min(d, top));
+  const f1 = fit(secs[i].d1);
+  const f2 = fit(secs[i].d2);
+  // Like addBore: the fitted diameters first, then smaller ones; the longest depth first, then shallower
+  const dias = [[f1, f2]];
+  for (let c = Math.floor(Math.max(f1, f2)); c >= Math.ceil(cfg.minDiaMm); c--) dias.push([Math.min(f1, c), Math.min(f2, c)]);
+  const L = Math.min(secs[i].len, room);
+  const lens = [...new Set([L, L - 4, L / 2, 15, 10])].filter((d) => d > EPS && d <= room + EPS);
+  const base = { ...design, sections: rest, features: moved.features };
+  const was = checkDesign(design, limits).length;
+  let why = null;
+  for (const [d1, d2] of dias) {
+    for (const len of lens) {
+      const next = { ...base, bore: [...bore, { len, d1, d2, shape: 'line' }] };
+      const probs = checkDesign(next, limits);
+      if (probs.length <= was) return { design: next, selection: { kind: 'bore', index: bore.length } };
+      why ??= probs[0].message;
+    }
+  }
+  return { error: `Cannot cut it out: ${why ?? 'no hole size fits'}` };
 }
 
 /** Changes settings of one feature (not its type). Values are numbers; side is 'in' or 'out'. */

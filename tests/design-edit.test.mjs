@@ -227,3 +227,82 @@ test('a bore message names its bore section', () => {
   assert.deepEqual(messages.map((p) => p.bore), [1]);
   assert.match(messages[0].message, /^Bore: section 2: the bore gets wider/);
 });
+
+test('move swaps a section with its neighbour; a feature goes with the section it is in', () => {
+  const d = design([sec(10, 12), sec(10, 16)], [
+    { type: 'groove', side: 'out', at: 2, width: 3, dia: 10 },
+    { type: 'groove', side: 'out', at: 12, width: 3, dia: 12 }
+  ]);
+  const r = E.move(d, sel('section', 1), -1, limits);
+  assert.equal(r.error, undefined);
+  assert.deepEqual(r.design.sections, [sec(10, 16), sec(10, 12)]);
+  assert.deepEqual(r.design.features.map((f) => f.at), [12, 2]);
+  assert.deepEqual(r.selection, sel('section', 0));
+});
+
+test('move refuses a feature across the two sections, and the ends of the list', () => {
+  const d = design([sec(10, 12), sec(10, 16)], [{ type: 'groove', side: 'out', at: 8, width: 4, dia: 10 }]);
+  assert.match(E.move(d, sel('section', 1), -1, limits).error, /crosses a section edge/);
+  assert.match(E.move(d, sel('section', 0), -1, limits).error, /free end/);
+  assert.match(E.move(d, sel('section', 1), 1, limits).error, /chuck end/);
+});
+
+test('a move that adds a checkDesign problem is still made', () => {
+  // The 13 mm section moved to the free end puts the 12 mm bore's wall under 1.5 mm
+  const d = design([sec(10, 20), sec(10, 13)], [], [sec(8, 12)]);
+  const r = E.move(d, sel('section', 1), -1, limits);
+  assert.equal(r.error, undefined);
+  assert.deepEqual(r.design.sections[0], sec(10, 13));
+  assert.ok(checkDesign(r.design, limits).length > 0);
+  assert.deepEqual(r.selection, sel('section', 0));
+});
+
+test('move works on bore sections; a bore move that breaks a rule is refused', () => {
+  const same = design([sec(30, 20)], [], [sec(10, 12), sec(6, 12)]);
+  const r = E.move(same, sel('bore', 0), 1, limits);
+  assert.equal(outcome(r, 'bore move'), 'ok');
+  assert.deepEqual(r.design.bore, [sec(6, 12), sec(10, 12)]);
+  assert.deepEqual(r.selection, sel('bore', 1));
+  const wider = design([sec(30, 20)], [], [sec(6, 14), sec(6, 12)]);
+  assert.match(E.move(wider, sel('bore', 1), -1, limits).error, /^Cannot move: /);
+});
+
+test('setCut: a section cut out becomes a hole, and a hole put back becomes a section', () => {
+  const d = design([sec(10, 20), sec(10, 30), sec(10, 24)]);
+  const cut = E.setCut(d, sel('section', 1), true, limits);
+  assert.equal(outcome(cut, 'cut out'), 'ok');
+  assert.deepEqual(cut.selection, sel('bore', 0));
+  assert.equal(cut.design.sections.length, 2);
+  assert.equal(cut.design.bore.length, 1);
+  assert.equal(cut.design.bore[0].len, 10);
+  assert.ok(cut.design.bore[0].d1 <= 17);
+  const back = E.setCut(cut.design, sel('bore', 0), false, limits);
+  assert.equal(outcome(back, 'put back'), 'ok');
+  assert.deepEqual(back.selection, sel('section', 2));
+  assert.deepEqual(back.design.bore, []);
+  assert.deepEqual(back.design.sections[2], sec(10, 24));
+});
+
+test('setCut refuses the last section, and a put-back with no hole selected', () => {
+  assert.match(E.setCut(design([sec(10, 20)]), sel('section', 0), true, limits).error, /at least one section/);
+  assert.match(E.setCut(design([sec(10, 20), sec(10, 24)]), sel('section', 0), false, limits).error, /bore section/);
+});
+
+test('resize with keep: a checkDesign problem stays on the card; a feature crossing still refuses', () => {
+  const d = design([sec(10, 20)], [{ type: 'groove', side: 'out', at: 2, width: 4, dia: 10 }]);
+  const kept = E.resize(d, sel('section', 0), { d1: 200, d2: 200 }, limits, true);
+  assert.equal(kept.error, undefined);
+  assert.equal(kept.design.sections[0].d1, 200);
+  assert.deepEqual(kept.selection, sel('section', 0));
+  assert.match(E.resize(d, sel('section', 0), { len: 0 }, limits, true).error, /more than 0/);
+  const cross = design([sec(10, 20), sec(10, 20)], [{ type: 'groove', side: 'out', at: 8, width: 4, dia: 10 }]);
+  assert.match(E.resize(cross, sel('section', 0), { len: 20 }, limits, true).error, /crosses/);
+});
+
+test('a part added behind a through hole too deep to follow leaves the hole as it was', () => {
+  const pulley = E.STARTERS.find((s) => s.id === 'pulley').design;
+  const r = E.addSections(pulley, { kind: 'section', index: 0 }, 'after', [{ len: 10, d1: 34, d2: 34, shape: 'line' }], [], limits, 'Cannot add');
+  assert.equal(r.error, undefined);
+  assert.equal(r.design.sections.length, 2);
+  assert.deepEqual(r.design.bore, pulley.bore);
+});

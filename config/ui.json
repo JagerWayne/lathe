@@ -59,9 +59,11 @@
     "_about": "A short note after an update, shown once on the first load of that version. Keys are the version numbers in config/version.json: the entry for the release being pushed must have the same number. Nothing shows for a version with no entry.",
     "close": "Got it",
     "notes": {
-      "0.49": {
+      "0.50": {
         "title": "What's new",
         "items": [
+          "New part designer: stack parts with + Cylinder and + Curve, then type the sizes.",
+          "Move, copy or delete a part. Tick a box to cut it out as a hole, or to cut the finished part off the bar.",
           "Your part is saved and can be continued after a reload.",
           "Works offline and can be added to the home screen.",
           "New G-code editor, saved programs and sample cards.",
@@ -187,7 +189,7 @@
       "concave": "Curved in"
     },
     "material": "Material",
-    "partOff": "Part off the end",
+    "partOff": "Cut off from the stock",
     "name": "Name",
     "namePlaceholder": "Name, e.g. Pin 10 × 50",
     "save": "Save design",
@@ -213,6 +215,25 @@
   "bore": "Bore (inside, from the free end)",
   "addBore": "Add bore section",
   "features": "Features",
+    "cylinder": "Cylinder",
+    "taper": "Taper",
+    "curve": "Curve",
+    "hole": "Hole",
+    "holes": "Holes (cut out, from the free end)",
+    "cutOut": "Cut out of the stock (hole)",
+    "addCylinder": "+ Cylinder",
+    "addCurve": "+ Curve",
+    "moreMenu": "More…",
+    "holeStarts": "A hole starts at the free end.",
+    "holeShort": "The hole is {len} mm deep, the most that fits.",
+    "moveUp": "Move up",
+    "moveDown": "Move down",
+    "copy": "Copy",
+    "freeEnd": "Free end",
+    "chuckEnd": "Chuck end",
+    "wholePart": "Whole part",
+    "cardSize": "{len} mm long · Ø{start} → Ø{end}",
+    "cardAt": "at {at} mm",
   "addFeature": "Add feature",
   "types": {
     "groove": "Groove",

@@ -70,16 +70,7 @@
 .dz-cut { fill: #0d1016; }                       /* a groove or the bore: empty space */
 .dz-edge { fill: none; stroke: #e5e7eb; stroke-width: 1.5; }
 .dz-feat { stroke: #9ca3af; stroke-width: 1.5; stroke-dasharray: 4 3; }
-/* The chip strip: sections from the free end, then the bore, then the features */
-.design-strip {
-  flex-shrink: 0;
-  display: flex;
-  gap: 6px;
-  overflow-x: auto;
-  padding: 8px 10px;
-  border-top: 1px solid var(--border);
-  scrollbar-width: thin;
-}
+/* Chips: the saved designs */
 .dz-chip {
   flex: 0 0 auto;
   min-height: 44px;
@@ -91,9 +82,6 @@
   font: 600 14px system-ui, sans-serif;
   white-space: nowrap;
 }
-.dz-chip[aria-pressed="true"] { background: #ffd166; border-color: #ffd166; color: #1b212c; }
-.dz-chip.bad { border-color: #ffd166; color: #ffd166; }
-.dz-chip.bad[aria-pressed="true"] { color: #1b212c; }
 .design-messages { flex: 0 1 auto; min-height: 0; max-height: 30dvh; overflow-y: auto; padding: 0 10px; }
 .design-messages:empty { display: none; }
 .design-messages p { margin: 6px 0 0; padding: 8px 10px; border-radius: 10px; background: #3b2a0c; color: #ffd166; font-size: 13px; line-height: 1.3; }
@@ -184,8 +172,26 @@
 .dz-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .dz-chips .btn.dz-chip { min-height: 44px; }
 .design-hint { margin: 0; font-size: 13px; line-height: 1.3; color: var(--text-dim); }
-/* The "+ Add" button, the picture menu, the Add form's place buttons and the fix rows */
-.dz-add-big { width: 100%; min-height: 56px; margin-bottom: 6px; font-size: 18px; }
+/* The stack: cards that scroll, the add buttons always under them */
+.design-panel.stacked { flex: 0 1 55dvh; max-height: 55dvh; display: flex; flex-direction: column; overflow: hidden; }
+.dz-stack { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+.dz-stack > * { flex-shrink: 0; }
+.dz-end { margin: 0; font-size: 11px; text-align: center; color: var(--text-dim); }
+.dz-card { border: 1px solid var(--border); border-radius: 12px; background: #0b0e13; }
+.dz-card.open { border-color: #ffd166; }
+.dz-card.bad { border-color: #ff8a75; }
+.dz-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-height: 48px; padding: 4px 10px; border: 0; background: none; color: var(--text); font-size: 13px; text-align: left; }
+.dz-card-head strong { font-size: 15px; }
+.dz-card-head span { color: var(--text-dim); text-align: right; }
+.dz-card-body { padding: 0 8px 8px; }
+.dz-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.dz-actions .btn { min-height: 44px; padding: 4px; font-size: 13px; line-height: 1.15; white-space: normal; }
+.dz-actions .btn:disabled { opacity: 0.4; }
+.dz-check { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 4px; font-size: 14px; }
+.dz-check input { width: 24px; height: 24px; flex: 0 0 auto; accent-color: #ffd166; }
+.dz-addrow { flex-shrink: 0; display: grid; grid-template-columns: 1.4fr 1.2fr 1fr; gap: 6px; padding-top: 8px; }
+.dz-addrow .btn { min-height: 52px; padding: 0 4px; font-size: 15px; }
+/* The picture menu, the Add form's place buttons and the fix rows */
 .dz-menu { display: flex; flex-direction: column; gap: 6px; }
 .dz-group { margin: 6px 0 0; font-size: 13px; color: var(--text-dim); }
 .dz-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
@@ -203,7 +209,6 @@
 .dz-fixrow { display: flex; align-items: center; gap: 8px; margin-top: 6px; padding: 0 2px; font-size: 13px; line-height: 1.2; color: var(--text-dim); }
 .dz-fixrow span { flex: 1 1 0; min-width: 0; }
 .dz-fixrow .btn { flex: 0 0 auto; min-width: 96px; min-height: 44px; }
-.design-strip[hidden] { display: none; }
 .design-status[hidden], .design-viewbar[hidden] { display: none; }
 .dz-sheet-head .dz-go { width: auto; min-height: 44px; padding: 0 14px; font-size: 15px; }
 .design-dialog button, .design-dialog select, .design-dialog input { font-family: inherit; }

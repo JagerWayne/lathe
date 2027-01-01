@@ -1,9 +1,8 @@
-// Part designer screen. The part is picked by tapping the 3D view or a chip; the bottom bar, the sheets and the
-// Edit sheet change it, and every change goes through js/modules/design-edit.js. "+ Add" opens the picture menu
-// (js/modules/design-shapes.js: MENU, fields, build, fixes, ownShape). A shape's form shows its build in the 3D
-// view as a preview with the new part selected: Add keeps it as one undo step, Cancel restores the part.
-// The side profile (corner drag) can replace the 3D view. Draft autosave, saved designs, From STL and Write
-// G-code are as before. The design is kept as a draft on this phone and can be saved under a name.
+// Part designer screen. The part is a stack of cards, from the free end to the chuck: "+ Cylinder" and "+ Curve"
+// add one at once, the open card holds its sizes, and it can be moved, copied, deleted or cut out (a hole).
+// Every change goes through js/modules/design-edit.js. "More…" opens the picture menu (js/modules/design-shapes.js:
+// MENU, fields, build, fixes, ownShape), whose form shows its build in the 3D view before Add keeps it. The side
+// profile (corner drag) can replace the 3D view. Draft autosave, saved designs, From STL and Write G-code.
 // Texts: config/ui.json "designer". Design rules: js/modules/design-program.js.
 import { CONFIG } from '../config.js';
 import { lock } from '../sim/machine-control.js';
@@ -15,7 +14,7 @@ import { normalise, FEATURES } from '../modules/design-common.js';
 import * as thread from '../modules/design-thread.js';
 import * as shapes from '../modules/design-shapes.js';
 import { designFromStl } from '../modules/design-from-stl.js';
-import { insert, remove, duplicate, resize, setFeature, addFeature, addBore, toNeck, flip, createHistory, STARTERS, selectionAt } from '../modules/design-edit.js';
+import { remove, duplicate, resize, setFeature, addSections, move, setCut, toNeck, flip, createHistory, STARTERS, selectionAt } from '../modules/design-edit.js';
 import { createView } from '../modules/design-view.js';
 import { ask } from './ask.js';
 
@@ -30,7 +29,6 @@ const MIN_LEN = 0.5;                              // mm
 const MIN_D = 0;                                  // mm; 0 = a pointed or rounded nose
 const LIMITS = { maxDiaMm: CONFIG.gcode.designProgram.maxBarDiaMm, maxLenMm: CONFIG.machine.stock.length.max * 10, bore: CONFIG.gcode.designProgram.bore, groove: CONFIG.gcode.designProgram.groove, live: CONFIG.tools.liveTools, mill: CONFIG.gcode.designProgram.mill, knurl: CONFIG.gcode.designProgram.knurl };
 const SHAPES = Object.keys(t.shapes);
-const TYPES = Object.keys(FEATURES);
 const SIDED = ['groove', 'thread'];               // features with a side: out or in
 const INTS = ['sides', 'count', 'teeth'];         // typed as whole numbers
 const PITCHES = thread.PITCHES ?? [1, 1.5, 2, 3, 4, 6];
@@ -100,8 +98,10 @@ const history = createHistory(design);
 let selection = null;                             // null | { kind, index }
 let problems = [];                                // checkDesign result for the design shown
 let note = { text: '', err: false, fix: null };   // a message for the status line; fix: { index, design } when a neck or flip can cure it
-let panelMode = null;                             // null (the bar) | 'edit' (the Edit sheet) | 'add' (the Add form) | 'sheet'
-let editSyncs = [];                               // the open sheet's boxes: refreshed after each change
+let panelMode = null;                             // null (the stack) | 'add' (the Add form) | 'menu' | 'sheet'
+let cutUndo = null;                               // { after, before }: unticking "cut out" right away puts the part back
+let stack = { key: '', syncs: [] };               // the cards on screen: rebuilt only when their list changes
+let editSyncs = [];                               // the Add form's boxes: refreshed after each change
 let add = null;                                   // the Add form: { item, sel, place, fields, values, endTouched, preview, selection, error, fixes }
 let viewMode = '3d';                              // '3d' or 'side': one at a time
 let view = null;                                  // the 3D view, made when the screen opens
@@ -158,11 +158,6 @@ function itemName(sel, d = design) {
   if (sel.kind === 'section') return `${t.sectionChip} ${sel.index + 1}`;
   if (sel.kind === 'bore') return `${t.boreChip} ${sel.index + 1}`;
   return `${t.types[d.features[sel.index].type]} ${sel.index + 1}`;
-}
-function summary(sel) {
-  const item = itemAt(sel);
-  if (sel.kind !== 'feature') return t.summary.replace('{start}', fmt(item.d1)).replace('{end}', fmt(item.d2)).replace('{len}', fmt(item.len));
-  return t.featureSummary.replace('{type}', t.types[item.type]).replace('{at}', fmt(item.at));
 }
 
 // ---- Edits: every change goes through design-edit.js; an error is shown plainly -----------------
@@ -228,23 +223,49 @@ function followStart(base, sel, patch) {
   return item && item.d1 === item.d2 ? { ...patch, d2: patch.d1 } : patch;
 }
 
-/** Changes an item (from the Edit sheet, or a drag in the view) by a patch. A refused edit keeps the design as it was. */
+/** Changes an item (from its card, or a drag in the view) by a patch. A size that leaves a problem is kept, so two
+    sizes can be typed one after the other: the card shows the problem and Write stays off. */
 function setPatch(sel, patch, final) {
   const p = sel.kind === 'feature' ? patch : followStart(design, sel, patch);
-  const r = sel.kind === 'feature' ? setFeature(design, sel.index, p, LIMITS) : resize(design, sel, p, LIMITS);
-  if (r.error) {
-    flash(r.error, true, sel.kind === 'section' && FIXABLE.test(r.error) ? { index: sel.index, design: withPatch(design, sel, p) } : null);
-    return false;
-  }
+  const r = sel.kind === 'feature' ? setFeature(design, sel.index, p, LIMITS) : resize(design, sel, p, LIMITS, true);
+  if (r.error) { flash(r.error, true); return false; }
   design = r.design;
   if (final) commit();
   else { note = { text: '', err: false, fix: null }; renderAll(); }
   return true;
 }
 
-function addBoreSection() { apply(addBore(design, LIMITS)); }
-function insertAt(sel, side) { apply(insert(design, sel, side, LIMITS)); }
-function duplicateSel() { apply(duplicate(design, selection, LIMITS)); }
+const LEN = 10;                                   // mm: a new cylinder or curve
+/** Stacks a cylinder or a curve after the open card, or at the chuck end, starting from the diameter there. */
+function addPart(shape) {
+  const index = selection?.kind === 'section' ? selection.index : design.sections.length - 1;
+  const prev = design.sections[index];
+  const from = prev.d2 > 0 ? prev.d2 : Math.max(prev.d1, LEN);
+  const other = from + 4 <= LIMITS.maxDiaMm - 2 ? from + 4 : from - 4;   // a step that can be seen
+  const news = shape === 'line' ? { len: LEN, d1: other, d2: other, shape } : { len: LEN, d1: from, d2: other, shape };
+  apply(addSections(design, { kind: 'section', index }, 'after', [news], [], LIMITS, t.addFailed));
+}
+/** Ticks or unticks "cut out". A hole is not where the part was, so the untick just after the tick takes it back. */
+function cutPart(sel, on) {
+  const before = design;
+  if (!on && cutUndo?.after === JSON.stringify(design)) return apply({ design: cutUndo.before, selection: cutUndo.selection });
+  const r = setCut(design, sel, on, LIMITS);
+  if (r.error) { flash(on ? `${t.holeStarts} ${r.error}` : r.error, true); return false; }
+  const was = design.sections[sel.index]?.len;
+  const cutSel = selection;
+  apply(r);
+  if (on) {
+    cutUndo = { after: JSON.stringify(design), before, selection: cutSel };
+    const depth = design.bore.at(-1).len;
+    if (depth < was) flash(t.holeShort.replace('{len}', fmt(depth)));
+  }
+  return true;
+}
+function copySel() {
+  if (selection.kind !== 'section') return apply(duplicate(design, selection, LIMITS));
+  const entry = shapes.ownShape(design, selection);   // keeps the curve and its features
+  apply(shapes.build('own', entry, design, selection, 'after', LIMITS));
+}
 function deleteSel() { apply(remove(design, selection, LIMITS)); }
 
 /** Corner handles in the side view. Each one knows which section patches move it (edits(v, z)). */
@@ -418,24 +439,6 @@ function problemSel(p, d = design) {
   if (/^Bore/.test(p.message) && d.bore.length) return { kind: 'bore', index: 0 };
   return null;
 }
-function renderChips() {
-  const d = shown();
-  const on0 = shownSel();
-  const bad = (sel) => problems.some((p) => sameSel(problemSel(p, d), sel));
-  const list = [
-    ...d.sections.map((_, i) => ({ kind: 'section', index: i })),
-    ...d.bore.map((_, i) => ({ kind: 'bore', index: i })),
-    ...d.features.map((_, i) => ({ kind: 'feature', index: i }))
-  ];
-  $('design-chips').replaceChildren(...list.map((sel) => {
-    const on = sameSel(sel, on0);
-    const b = btn(`${bad(sel) ? '! ' : ''}${itemName(sel, d)}`, () => select(on ? null : sel), 'dz-chip');
-    b.setAttribute('aria-pressed', String(on));
-    if (bad(sel)) { b.classList.add('bad'); b.setAttribute('aria-label', `${itemName(sel, d)}, needs a fix`); }
-    return b;
-  }));
-}
-
 /** Fix rows for a list of { label, design, selection }: the label, then a "Fix it" button. */
 function fixRows(list) {
   return list.slice(0, 2).map((fix) => {
@@ -474,10 +477,9 @@ function renderHeader() {
   $('design-undo').disabled = !history.canUndo() || !!add;
   $('design-redo').disabled = !history.canRedo() || !!add;
   $('design-write').disabled = !!add || problems.length > 0;
-  $('design-status-text').textContent = note.text || (selection ? `${itemName(selection)}: ${summary(selection)}` : t.hint);
+  $('design-status-text').textContent = note.text;
   $('design-status').classList.toggle('err', note.err);
-  $('design-deselect').textContent = t.done;
-  $('design-deselect').hidden = !selection || !!add;
+  $('design-status').hidden = !note.text;
   renderEstimate();
 }
 
@@ -492,32 +494,91 @@ function renderEstimate() {
     .replace('{dia}', Math.ceil(est.bar.diaMm)).replace('{len}', Math.ceil(est.bar.lenMm));
 }
 
-// ---- The bottom bar and the sheets -------------------------------------------------------------------
-function renderBar() {
-  let list;
-  let cols;
-  if (!selection) {
-    cols = 3;
-    list = [
-      [t.addBore, addBoreSection],
-      [t.startFrom, openStart],
-      [t.fromStl, () => $('design-stl-input').click()],
-      [`${t.material}: ${materialLabel()}`, openMaterial],
-      [t.savedTitle, openSaved],
-      [`${t.partOff}: ${design.partOff ? t.on : t.off}`, () => { design = { ...design, partOff: !design.partOff }; commit(); }]
-    ];
-  } else if (selection.kind === 'section') {
-    cols = 4;
-    list = [[t.edit, () => openEdit()], [t.addFeature, openAddFeature], [t.duplicate, duplicateSel], [t.delete, deleteSel]];
-  } else {
-    cols = 2;
-    list = [[t.edit, () => openEdit()], [t.delete, deleteSel]];
+// ---- The stack of cards ------------------------------------------------------------------------------
+const cardName = (sel) => {
+  const item = itemAt(sel);
+  if (sel.kind === 'feature') return t.types[item.type];
+  const what = item.shape !== 'line' ? t.curve : item.d1 === item.d2 ? t.cylinder : t.taper;
+  return sel.kind === 'bore' ? `${t.hole}: ${what}` : what;
+};
+
+function tick(label, on, set, cls) {
+  const box = Object.assign(document.createElement('input'), { type: 'checkbox', checked: on });
+  box.addEventListener('change', () => { if (!set(box.checked)) box.checked = on; });
+  const row = Object.assign(document.createElement('label'), { className: cls });
+  row.append(box, Object.assign(document.createElement('span'), { textContent: label }));
+  return row;
+}
+
+function cardBody(sel) {
+  const body = div('dz-fields dz-card-body');
+  const done = () => { if (JSON.stringify(design) !== JSON.stringify(history.current())) commit(); };
+  body.append(...fieldsFor(sel).map((fd) => fieldRow(fd, () => itemAt(sel)?.[fd.key], (v, final) => setPatch(sel, { [fd.key]: v }, final), done)));
+  const actions = div('dz-actions');
+  if (sel.kind !== 'feature') {
+    body.append(tick(t.cutOut, sel.kind === 'bore', (on) => cutPart(sel, on), 'dz-check dz-cutbox'));
+    const last = design[LIST[sel.kind]].length - 1;
+    const up = btn(t.moveUp, () => apply(move(design, sel, -1, LIMITS)));
+    const down = btn(t.moveDown, () => apply(move(design, sel, 1, LIMITS)));
+    up.disabled = sel.index === 0;
+    down.disabled = sel.index === last;
+    actions.append(up, down, btn(t.copy, copySel));
   }
-  const parts = [];
-  if (!selection || selection.kind === 'section') parts.push(btn(t.add, () => openMenu(), 'btn primary dz-add-big'));
-  const grid = div(`dz-bar n${cols}`);
-  grid.append(...list.map(([label, fn]) => btn(label, fn)));
-  $('design-panel').replaceChildren(...parts, grid);
+  actions.append(btn(t.delete, deleteSel));
+  if (sel.kind === 'section') actions.append(btn(t.addFeature, () => openMenu()), btn(t.saveShape, openSaveShape));
+  body.append(actions);
+  return body;
+}
+
+function card(sel, number) {
+  const open = sameSel(sel, selection);
+  const box = div(`dz-card${open ? ' open' : ''}`);
+  box.dataset.kind = sel.kind;
+  box.dataset.index = sel.index;
+  const head = btn('', () => select(open ? null : sel), 'dz-card-head');
+  head.setAttribute('aria-expanded', String(open));
+  const title = document.createElement('strong');
+  const sizes = document.createElement('span');
+  head.append(title, sizes);
+  box.append(head);
+  if (open) box.append(cardBody(sel));
+  editSyncs.push(() => {
+    const item = itemAt(sel);
+    if (!item) return;
+    title.textContent = `${number}. ${cardName(sel)}`;
+    sizes.textContent = sel.kind === 'feature' ? t.cardAt.replace('{at}', fmt(item.at))
+      : t.cardSize.replace('{len}', fmt(item.len)).replace('{start}', fmt(item.d1)).replace('{end}', fmt(item.d2));
+    box.classList.toggle('bad', problems.some((p) => sameSel(problemSel(p), sel)));
+  });
+  return box;
+}
+
+/** The cards (free end first), holes, features, "cut off" and the add buttons. Rebuilt when the list changes;
+    typing only refreshes the boxes, so the phone's keyboard stays open. */
+function renderStack() {
+  const panel = $('design-panel');
+  const key = JSON.stringify([selection, design.sections.length, design.bore.length, design.features.map((f) => f.type), design.partOff]);
+  if (key !== stack.key || !panel.querySelector('.dz-stack')) {
+    const scrolled = panel.querySelector('.dz-stack')?.scrollTop ?? 0;
+    const newPick = !stack.key.startsWith(`[${JSON.stringify(selection)},`);
+    editSyncs = [];
+    const list = div('dz-stack');
+    const cards = (kind) => design[LIST[kind]].map((_, index) => card({ kind, index }, index + 1));
+    list.append(para(t.freeEnd, 'dz-end'), ...cards('section'), para(t.chuckEnd, 'dz-end'));
+    if (design.bore.length) list.append(heading(t.holes), ...cards('bore'));
+    if (design.features.length) list.append(heading(t.features), ...cards('feature'));
+    list.append(tick(t.partOff, design.partOff, (on) => { design = { ...design, partOff: on }; commit(); return true; }, 'dz-check dz-partoff'));
+    const row = div('dz-addrow');
+    row.append(btn(t.addCylinder, () => addPart('line'), 'btn primary'), btn(t.addCurve, () => addPart('convex'), 'btn primary'), btn(t.moreMenu, () => openMenu()));
+    panel.replaceChildren(list, row);
+    stack = { key, syncs: editSyncs };
+    editSyncs = [];
+    list.scrollTop = scrolled;
+    stack.syncs.forEach((sync) => sync());
+    if (newPick) list.querySelector('.dz-card.open')?.scrollIntoView({ block: 'start' });
+    return;
+  }
+  stack.syncs.forEach((sync) => sync());
 }
 const materialLabel = () => CONFIG.materials.materials.find((m) => m.id === design.material)?.label ?? design.material;
 const classOf = () => CONFIG.materials.materials.find((m) => m.id === design.material)?.materialClass;   // speeds: gcode.json designProgram.classes
@@ -531,12 +592,11 @@ function showSheet(title, body, mode = 'sheet', onDone = closeSheet, doneText = 
   $('design-panel').replaceChildren(head, body);
   renderChrome();
 }
-/** The chips, status line and 3D/Side bar step aside for the Add form and the picture menu. */
+/** The 3D/Side bar steps aside for the Add form and the picture menu. */
 function renderChrome() {
   const plain = !!add || panelMode === 'menu';
-  $('design-chips').hidden = plain;
-  $('design-status').hidden = plain;
   document.querySelector('.design-viewbar').hidden = plain;
+  $('design-panel').classList.toggle('stacked', !panelMode);
   dialog.classList.toggle('dz-tall', panelMode === 'menu');
 }
 function closeSheet() {
@@ -593,6 +653,12 @@ function openMenu(edge = null) {
   const mine = edge ? [] : myShapes();
   if (mine.length) body.append(heading(t.myShapes), tileGrid(mine.map(ownTile)));
   if (!body.children.length) body.append(para(t.menuEmpty, 'design-hint'));
+  if (!edge) {
+    const grid = div('dz-bar n2');
+    grid.append(btn(t.startFrom, openStart), btn(t.fromStl, () => $('design-stl-input').click()),
+      btn(`${t.material}: ${materialLabel()}`, openMaterial), btn(t.savedTitle, openSaved));
+    body.append(heading(t.wholePart), grid);
+  }
   showSheet(edge ? t.edgeTitle : t.addTitle, body, 'menu');
 }
 
@@ -759,20 +825,9 @@ function fieldRow(fd, get, set, done) {
   return row;
 }
 
-/** The Edit sheet. focusKey (from a tap on a number in the view) puts the cursor in that box. */
-function openEdit(focusKey = null) {
-  if (!selection) return;
-  const sel = selection;
-  editSyncs = [];
-  const body = div('dz-fields');
-  const set = (key) => (v, final) => setPatch(sel, { [key]: v }, final);
-  const done = () => { if (JSON.stringify(design) !== JSON.stringify(history.current())) commit(); };
-  body.append(...fieldsFor(sel).map((fd) => fieldRow(fd, () => itemAt(sel)?.[fd.key], set(fd.key), done)));
-  body.append(btn(t.saveShape, openSaveShape, 'btn'));
-  showSheet(itemName(sel), body, 'edit');
-  editSyncs.forEach((sync) => sync());
-  renderView();
-  if (focusKey) body.querySelector(`[data-key="${focusKey}"] input, [data-key="${focusKey}"] select`)?.focus();
+/** A size tapped in the view: puts the cursor in that box of the open card. */
+function focusField(key) {
+  $('design-panel').querySelector(`.dz-card.open [data-key="${key}"] input, .dz-card.open [data-key="${key}"] select`)?.focus();
 }
 
 /** Keeps the selected part as one of my shapes (shapes.ownShape: plain JSON), with a name. */
@@ -796,12 +851,6 @@ function openSaveShape() {
   };
   body.append(input, btn(t.shapeSave, save, 'btn primary'));
   showSheet(t.saveShape, body);
-}
-
-function openAddFeature() {
-  const body = div('dz-bar n3');
-  body.append(...TYPES.map((id) => btn(t.types[id], () => apply(addFeature(design, selection, id, LIMITS)))));
-  showSheet(t.addFeature, body);
 }
 
 function openStart() {
@@ -886,10 +935,9 @@ function openSaved() {
   drawList();
 }
 
-/** The open sheet's boxes are refreshed after each change; the bar is rebuilt after each action. */
 function renderPanel() {
-  if (panelMode === 'edit' || panelMode === 'add') editSyncs.forEach((sync) => sync());
-  else if (!panelMode) renderBar();
+  if (panelMode === 'add') editSyncs.forEach((sync) => sync());
+  else if (!panelMode) renderStack();
 }
 
 // ---- Views -------------------------------------------------------------------------------------
@@ -904,7 +952,7 @@ function setViewMode(mode) {
 function renderView() {
   if (!dialog.open) return;
   if (viewMode === '3d') {
-    const editing = panelMode === 'edit' || !!add;   // edit: a handle at each end of the selected section
+    const editing = (!panelMode && !!selection) || !!add;   // edit: a handle at each end of the selected section
     view?.show(shown(), shownSel(), { mode: editing ? 'edit' : 'select' });
   } else drawEditor();
 }
@@ -914,7 +962,6 @@ function renderAll() {
   problems = checkDesign(shown(), LIMITS);
   keepDraft();
   renderChrome();
-  renderChips();
   renderMessages();
   renderHeader();
   renderPanel();
@@ -976,7 +1023,6 @@ $('btn-design').textContent = t.button;
 
 $('design-undo').addEventListener('click', () => { if (history.canUndo() && !add) { history.undo(); restoreFromHistory(); } });
 $('design-redo').addEventListener('click', () => { if (history.canRedo() && !add) { history.redo(); restoreFromHistory(); } });
-$('design-deselect').addEventListener('click', () => select(null));
 $('design-view-3d').addEventListener('click', () => setViewMode('3d'));
 $('design-view-side').addEventListener('click', () => setViewMode('side'));
 
@@ -985,9 +1031,8 @@ $('btn-design').addEventListener('click', () => {
   dialog.showModal();
   view ??= createView($('design-3d'), {
     onSelect: (sel) => { if (!add) select(sel); },
-    onInsert: (index, side) => { if (!add) insertAt({ kind: 'section', index }, side); },
-    // A size tapped in the view opens Edit on that field (len, d1 or d2 of the selected section)
-    onDim: (key) => { if (!add && selection) openEdit(key); },
+    // A size tapped in the view: its box (len, d1 or d2 of the selected section)
+    onDim: (key) => { if (!add && selection) focusField(key); },
     // A drag reports the section's length and the diameter of the end dragged; done=true at release
     onDrag: (index, end, v, done) => {
       if (add) return;

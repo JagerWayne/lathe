@@ -78,6 +78,8 @@ export function lines(design, ctx) {
       `G01 X${ctx.x(clear)} F${cfg.plungeMmRev}`                           // out, fed: no rapid beside the wheel
     );
   }
+  // Park: the next tool rapids from here in a straight line, which would cross the part
+  if (out.length) out.push(`G00 X${ctx.x(ctx.cfg.parkX)} Z${ctx.cfg.parkZ.toFixed(3)}`);
   return { lines: out, warnings: [], failed: false };
 }
 

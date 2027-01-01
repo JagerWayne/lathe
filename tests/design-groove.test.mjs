@@ -139,3 +139,12 @@ test('the dip trace takes at most layerMm of radius a pass (one deep bite stalls
   }
   assert.ok(Math.min(...stock.values()) < 13);
 });
+
+test('a dip parks the blade, so the next tool never rapids through the part', () => {
+  const d = design([sec(13, 28, 22), sec(10, 30, 30)], [{ type: 'knurl', at: 14, len: 8, pitch: 1.6, pattern: 1 }]);
+  const { p } = compileDesign(d);
+  const lines = p.text.split('\n');
+  const knurl = lines.findIndex((l) => l.startsWith('(KNURL'));
+  assert.ok(knurl > 0, p.warnings.join(' '));
+  assert.equal(lines[knurl - 1], `G00 X${cfg.parkX.toFixed(3)} Z${cfg.parkZ.toFixed(3)}`);
+});

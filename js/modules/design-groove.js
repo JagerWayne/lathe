@@ -150,6 +150,8 @@ export function dipLines(dips, design, ctx) {
       out.push(`G00 X${ctx.x(Math.max(top, ds[ds.length - 1]) + 2 * cfg.clearanceMm)}`);
     } while (level > lowest);
   }
+  // Park: the next tool rapids from here in a straight line, which would cross the part
+  if (out.length) out.push(`G00 X${ctx.x(ctx.cfg.parkX)} Z${n3(ctx.cfg.parkZ)}`);
   return { lines: out, warnings: [], failed: false };
 }
 
