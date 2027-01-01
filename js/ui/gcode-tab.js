@@ -94,7 +94,7 @@ for (const node of [panel.querySelector('.gc-tools'), $('gc-back'), panel.queryS
 }
 // A choice in the More menu closes it
 for (const button of $('gc-more').querySelectorAll('button')) button.addEventListener('click', () => { $('gc-more').open = false; });
-$('gc-samples').addEventListener('click', () => openSamples((sample) => replaceProgram(sampleText(sample), `${sample.name}: new blank mounted`, { freshBlank: true, sample: true })));
+$('gc-samples').addEventListener('click', () => openSamples(loadSample));
 
 /**
  * Puts another program in the editor. The user's own program is kept first, so a sample does not
@@ -117,10 +117,13 @@ async function replaceProgram(text, message, { freshBlank = false, sample = fals
   setFromSample(sample);
   showBack();
   open(text, message, freshBlank);
+  return true;
 }
 
 /** A program the milling card wrote: it is kept like a sample, so the user's own program stays backed up. */
 export const loadWrittenProgram = (text, message) => replaceProgram(text, message, { sample: true });
+/** A sample in the editor (the G-code dialog and the Project tab). Resolves true when it is loaded. */
+export const loadSample = (sample) => replaceProgram(sampleText(sample), `${sample.name}: new blank mounted`, { freshBlank: true, sample: true });
 
 function open(text, message, freshBlank = false) {
   if (isBusy()) return notify('Press Reset first');

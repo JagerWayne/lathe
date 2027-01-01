@@ -1,12 +1,16 @@
 // Sample programs as cards: a picture of the tool path, the material, the run time and the level.
+// The G-code dialog and the Project tab both list them (drawSamples). Names and buttons show at once;
+// the pictures are worked out one card per tick, so a phone does not stall when the list opens.
 import { GCODE, sampleText } from '../project/program-files.js';
 import { sampleFacts } from '../sim/executor.js';
 
 const dialog = document.getElementById('samples-dialog');
-const list = document.getElementById('samples-list');
+const dialogList = document.getElementById('samples-list');
 const facts = new Map();   // a sample's facts are the same every time: worked out once
-let drawn = false;
-let choose = null;   // what a card does, set by each openSamples call
+const drawn = new WeakSet();   // containers already listed
+const queue = [];          // cards still waiting for their picture
+let timer = 0;
+let choose = null;   // what a card does in the dialog, set by each openSamples call
 
 const factsOf = (sample) => {
   if (!facts.has(sample.id)) facts.set(sample.id, sampleFacts(sampleText(sample)));
@@ -33,43 +37,75 @@ function picture(f) {
 
 const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(Math.round(seconds % 60)).padStart(2, '0')}`;
 
-function card(sample) {
+// One card's picture and meta: numbers from the program only
+function fill({ sample, info, pic }) {
   const f = factsOf(sample);
+  info.textContent = [f.material, `run time ${clock(f.seconds)} at 1×`, sample.level].filter(Boolean).join(' · ');
+  pic.innerHTML = picture(f);
+}
+function fillLater(job) {
+  queue.push(job);
+  if (!timer) timer = setTimeout(runQueue, 0);
+}
+function runQueue() {
+  timer = 0;
+  const job = queue.shift();
+  if (!job) return;
+  fill(job);
+  if (queue.length) timer = setTimeout(runQueue, 0);
+}
+
+/** A card. actions(sample) -> [{ label, run, primary }] are its buttons. */
+function card(sample, actions, about) {
   const item = document.createElement('li');
   item.className = 'sample-card';
-  const meta = [f.material, `run time ${clock(f.seconds)} at 1×`, sample.level].filter(Boolean).join(' · ');
-  const text = document.createElement('div');
-  text.innerHTML = picture(f);   // numbers from the program only
+  const pic = document.createElement('div');
+  pic.className = 'sample-picture';
   const body = document.createElement('div');
   body.className = 'sample-text';
   const name = Object.assign(document.createElement('h3'), { textContent: sample.name });
-  const info = Object.assign(document.createElement('p'), { className: 'sample-meta', textContent: meta });
-  const about = Object.assign(document.createElement('p'), { textContent: sample.about ?? '' });
-  const use = Object.assign(document.createElement('button'), { className: 'btn', type: 'button', textContent: 'Use this sample' });
-  use.addEventListener('click', () => { dialog.close(); choose(sample); });
-  body.append(name, info, about, use);
-  item.append(text.firstElementChild, body);
+  const info = Object.assign(document.createElement('p'), { className: 'sample-meta' });
+  const buttons = document.createElement('div');
+  buttons.className = 'sample-actions';
+  buttons.append(...actions(sample).map((a) => {
+    const b = Object.assign(document.createElement('button'), { className: a.primary ? 'btn primary' : 'btn', type: 'button', textContent: a.label });
+    b.addEventListener('click', a.run);
+    return b;
+  }));
+  body.append(name, info);
+  if (about) body.append(Object.assign(document.createElement('p'), { textContent: sample.about ?? '' }));
+  body.append(buttons);
+  item.append(pic, body);
+  fillLater({ sample, info, pic });
   return item;
 }
 
-/** Shows the sample cards. `pick(sample)` runs when one is chosen, after the cards close. */
+/**
+ * Lists the samples in `container`, grouped, once per container. actions(sample) gives each card its buttons;
+ * about: also show the sample's note (the dialog).
+ */
+export function drawSamples(container, actions, { about = false } = {}) {
+  if (drawn.has(container)) return;
+  drawn.add(container);
+  container.classList.add('sample-groups');
+  const groups = new Map();
+  for (const sample of GCODE.samples) {
+    if (!groups.has(sample.group)) groups.set(sample.group, []);
+    groups.get(sample.group).push(sample);
+  }
+  for (const [group, samples] of groups) {
+    const head = Object.assign(document.createElement('h2'), { className: 'sample-group', textContent: group });
+    const ul = document.createElement('ul');
+    ul.className = 'sample-list';
+    ul.append(...samples.map((s) => card(s, actions, about)));
+    container.append(head, ul);
+  }
+}
+
+/** Shows the sample cards in the dialog. `pick(sample)` runs when one is chosen, after the cards close. */
 export function openSamples(pick) {
   choose = pick;
-  if (!drawn) {
-    drawn = true;
-    const groups = new Map();
-    for (const sample of GCODE.samples) {
-      if (!groups.has(sample.group)) groups.set(sample.group, []);
-      groups.get(sample.group).push(sample);
-    }
-    for (const [group, samples] of groups) {
-      const head = Object.assign(document.createElement('h2'), { className: 'sample-group', textContent: group });
-      const ul = document.createElement('ul');
-      ul.className = 'sample-list';
-      ul.append(...samples.map((s) => card(s)));
-      list.append(head, ul);
-    }
-  }
+  drawSamples(dialogList, (sample) => [{ label: 'Use this sample', run: () => { dialog.close(); choose(sample); } }], { about: true });
   dialog.showModal();
 }
 document.getElementById('samples-close').addEventListener('click', () => dialog.close());
