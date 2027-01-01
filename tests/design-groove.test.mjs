@@ -149,3 +149,33 @@ test('a dip parks the blade, so the next tool never rapids through the part', ()
   assert.ok(knurl > 0, p.warnings.join(' '));
   assert.equal(lines[knurl - 1], `G00 X${cfg.parkX.toFixed(3)} Z${cfg.parkZ.toFixed(3)}`);
 });
+
+test('a groove ending where a narrower section starts leaves no fin between them', () => {
+  // The reported part: M10 thread, a 3 mm relief groove 17..20 and an 8 mm neck 20..24 before the head
+  const d = design([sec(20, 10, 10), sec(4, 8, 8), sec(7, 16, 16)], [groove(17, 3, 7.9)]);
+  const { p, r } = compileDesign(d);
+  assert.deepEqual(r.alarms ?? [], []);
+  // Every feed move of the 1 mm blade, which covers s..s+1 where Z = -(s + 1)
+  const moves = [];
+  let blade = false, x = null, z = null;
+  for (const line of p.text.split('\n')) {
+    if (/^T/.test(line)) blade = p.toolsToAdd[Number(line.slice(1, 3))]?.size === 1;
+    const g = /^G0([01])\b/.exec(line);
+    if (!g) continue;
+    const nx = /X(-?[\d.]+)/.exec(line), nz = /Z(-?[\d.]+)/.exec(line);
+    const to = [nx ? Number(nx[1]) : x, nz ? Number(nz[1]) : z];
+    if (blade && g[1] === '1' && x !== null && z !== null) moves.push([[x, z], to]);
+    [x, z] = to;
+  }
+  assert.ok(moves.length, 'the dip is cut with the 1 mm blade');
+  const cutAt = (s) => {
+    let dia = Infinity;
+    for (const [a, b] of moves) for (let i = 0; i <= 400; i++) {
+      const mx = a[0] + (b[0] - a[0]) * i / 400, far = -(a[1] + (b[1] - a[1]) * i / 400);
+      if (s >= far - 1 - 1e-9 && s <= far + 1e-9) dia = Math.min(dia, mx);
+    }
+    return dia;
+  };
+  for (const s of [20.01, 20.05, 20.1, 20.2, 22, 23.95]) assert.ok(cutAt(s) <= 8.001, `neck is ${cutAt(s)} mm across at ${s}`);
+  for (const s of [24.02, 24.1, 24.2]) assert.ok(cutAt(s) >= 15.999, `the head is gouged at ${s}: ${cutAt(s)}`);
+});

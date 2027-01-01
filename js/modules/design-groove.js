@@ -11,6 +11,7 @@ const EPS = 1e-6;
 const n3 = (v) => v.toFixed(3);
 const micro = (mm) => String(Math.round(mm * 1000));   // G75 P and Q: whole microns
 const TRACE_MM = 0.2;                                  // trace points along z (the G01 path is straight between them)
+const SIDE_MM = 1e-4;                                  // how far to each side of a centre the floor is read
 const edgeOf = (ctx, centre, size) => ctx.z(centre + size / 2);   // program Z is the blade's far edge
 const entry = (size) => ({ tool: 'parting', size, offsetX: 0, offsetZ: size / 2, noseRadius: 0.1, tip: 3 });
 
@@ -131,10 +132,22 @@ export function dipLines(dips, design, ctx) {
     // The centres run past both ends, so the floor is exact wherever the part is monotone under the blade
     const lo = Math.max(0, a - h);
     const hi = Math.min(T, b + h);
+    // Also a centre where a blade edge meets each corner of the part. At a step the floor differs on the two sides
+    // of that centre, so both go in at the same Z: a slanted move there leaves a thin fin beside a groove
+    const at = [hi];
+    for (let c = lo; c < hi; c += TRACE_MM) at.push(c);
+    for (const p of pts) at.push(...[p.z - h, p.z + h].filter((c) => c > lo && c < hi));
+    const floorAt = (c) => maxRadiusIn(pts, Math.max(0, c - h), Math.min(T, c + h));
     const centres = [];
-    for (let c = lo; c < hi; c += TRACE_MM) centres.push(c);
-    centres.push(hi);
-    const floors = centres.map((c) => maxRadiusIn(pts, Math.max(0, c - h), Math.min(T, c + h)));
+    const floors = [];
+    for (const c of at.sort((p, q) => p - q)) {
+      if (centres.length && c - centres[centres.length - 1] < 1e-3) continue;
+      for (const r of [floorAt(Math.max(lo, c - SIDE_MM)), floorAt(Math.min(hi, c + SIDE_MM))]) {
+        if (centres[centres.length - 1] === c && Math.abs(floors[floors.length - 1] - r) < 1e-3) continue;
+        centres.push(c);
+        floors.push(r);
+      }
+    }
     // The trace takes at most layerMm of radius a pass: one deep bite stalls the motor
     const lowest = Math.min(...floors);
     let level = roughR;
