@@ -50,13 +50,13 @@
       'js/input/keyboard.js', 'js/input/measure.js', 'js/kit.js', 'js/machine/carriage.js',
       'js/machine/batch.js', 'js/machine/chisel.js', 'js/machine/extras.js', 'js/machine/frame.js', 'js/machine/lamp.js',
       'js/machine/parts.js', 'js/machine/spindle.js', 'js/machine/tailstock.js', 'js/main.js',
-      'js/modules/audio.js', 'js/modules/blueprints.js', 'js/modules/cutters.js', 'js/modules/design-bore.js', 'js/modules/design-common.js', 'js/modules/design-estimate.js', 'js/modules/design-from-stl.js', 'js/modules/design-shapes.js', 'js/modules/design-standards.js', 'js/modules/design-edit.js', 'js/modules/design-view.js', 'js/modules/design-groove.js', 'js/modules/design-knurl.js', 'js/modules/design-mill.js', 'js/modules/design-thread.js', 'js/modules/design-program.js', 'js/modules/export.js', 'js/modules/threemf.js',
+      'js/modules/audio.js', 'js/modules/blueprints.js', 'js/modules/cutters.js', 'js/modules/design-bore.js', 'js/modules/design-common.js', 'js/modules/design-estimate.js', 'js/modules/design-from-stl.js', 'js/modules/design-shapes.js', 'js/modules/design-standards.js', 'js/modules/side-view.js', 'js/modules/design-edit.js', 'js/modules/design-view.js', 'js/modules/design-groove.js', 'js/modules/design-knurl.js', 'js/modules/design-mill.js', 'js/modules/design-thread.js', 'js/modules/design-program.js', 'js/modules/export.js', 'js/modules/threemf.js',
       'js/modules/hardware.js', 'js/modules/insert.js', 'js/modules/lesson.js', 'js/modules/materials.js', 'js/modules/mill-steps.js', 'js/modules/outline.js', 'js/modules/prefs.js', 'js/modules/stl-import.js', 'js/project/blueprint.js',
       'js/project/files.js', 'js/project/keep.js', 'js/project/part-save.js', 'js/project/parts.js', 'js/project/program-files.js', 'js/scene/fit.js',
       'js/scene/preview.js', 'js/scene/quality.js', 'js/scene/renderer.js', 'js/scene/surfaces.js', 'js/scene/toolpath.js',
       'js/sim/chips.js', 'js/sim/chuck-path.js', 'js/sim/collision.js', 'js/sim/cutting.js', 'js/sim/executor.js',
       'js/sim/feed.js', 'js/sim/gearmath.js', 'js/sim/history.js', 'js/sim/live.js', 'js/sim/load.js',
-      'js/sim/machine-control.js', 'js/sim/milling.js', 'js/sim/path-geom.js',
+      'js/sim/machine-control.js', 'js/sim/timeline.js', 'js/sim/milling.js', 'js/sim/path-geom.js',
       'js/sim/tools.js', 'js/sim/update.js', 'js/sound.js', 'js/state.js', 'js/ui/cut-part.js',
       'js/ui/ask.js', 'js/ui/design-dialog.js', 'js/ui/dro.js', 'js/ui/drawing.js', 'js/ui/gcode-editor.js', 'js/ui/gcode-settings.js',
       'js/ui/gcode-tab.js', 'js/ui/gcode-run.js', 'js/ui/gcode-view.js', 'js/ui/gcode-widgets.js', 'js/ui/gcode-words.js',
@@ -914,6 +914,10 @@
         <button id="gc-save-stl">Save STL</button>
         <button id="gc-again">Run again</button>
       </div>
+    </div>
+    <div class="gc-timeline" id="gc-timeline-row" hidden>
+      <input type="range" id="gc-timeline" min="0" max="1000" value="0" aria-label="Program timeline" aria-describedby="gc-timeline-at">
+      <span id="gc-timeline-at"></span>
     </div>
     <div class="gc-strip-foot"><div id="gc-strip-state" role="status"></div><button id="gc-exit">Editor</button></div>
     <div class="gc-note">Training simulator. Verify programs on your machine.</div>
