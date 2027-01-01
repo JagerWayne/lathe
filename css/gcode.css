@@ -113,6 +113,10 @@ body.splash #gc-strip { display: none; }
 #gc-progress-fill { height: 100%; width: 0; background: #16a34a; }
 #gc-left { white-space: nowrap; }
 .gc-speeds { display: flex; gap: 5px; margin-top: 4px; }
+.gc-timeline { display: flex; align-items: center; gap: 8px; margin: 6px 0 2px; font: 700 11px/16px ui-monospace, Menlo, monospace; }
+.gc-timeline[hidden] { display: none; }
+#gc-timeline { flex: 1; min-width: 0; min-height: 32px; accent-color: #16a34a; }
+#gc-timeline-at { white-space: nowrap; }
 #gc-speed-buttons { display: flex; flex: 1; gap: 5px; min-width: 0; }
 #gc-speed-buttons button, #gc-focus, #gc-done button { flex: 1; min-width: 0; padding: 0 4px; }
 #gc-done { margin-top: 4px; }

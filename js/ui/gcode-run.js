@@ -6,9 +6,11 @@ import { GCODE } from '../project/program-files.js';
 import { events } from '../events.js';
 import { focusTool, leaveTool } from '../scene/fit.js';
 import { saveModel, suggestedStlName } from '../project/files.js';
+import { canSeek, seek, secondsAt, shareAt } from '../sim/timeline.js';
 
 const $ = (id) => document.getElementById(id);
 const BUSY = ['running', 'hold'];
+const TIMELINE = ['running', 'hold', 'done', 'alarm', 'stopped'];   // states in which the timeline slider can seek
 const names = CONFIG.ui.stlName;
 const focus = CONFIG.view.workFocus;
 
@@ -87,11 +89,29 @@ export function createRunStrip(exec, { runAgain }) {
   });
   $('gc-again').addEventListener('click', runAgain);
 
+  // Timeline: the slider is read on release (change); while it is held, the run's own time does not move it
+  const timeline = $('gc-timeline');
+  let grabbing = false;
+  timeline.addEventListener('pointerdown', () => { grabbing = true; });
+  window.addEventListener('pointerup', () => setTimeout(() => { grabbing = false; }, 50));
+  timeline.addEventListener('change', () => {
+    const { estimated } = exec.status();
+    seek(secondsAt(timeline.value / 1000, estimated));
+  });
+
   $('gc-focus').setAttribute('aria-pressed', zoom);
 
   return function update(status) {
     const busy = BUSY.includes(status.state);
     const done = status.state === 'done';
+
+    const timeline = $('gc-timeline');
+    const shown = canSeek() && TIMELINE.includes(status.state);
+    $('gc-timeline-row').hidden = !shown;
+    if (shown) {
+      setText('gc-timeline-at', `${clock(status.elapsed)} of ${clock(status.estimated)}`);
+      if (!grabbing) timeline.value = Math.round(shareAt(status.elapsed, status.estimated) * 1000);
+    }
 
     // A new run starts from anything but a hold (Single Block and Feed Hold resume the same run)
     if (status.state === 'running' && prev !== 'hold' && prev !== 'running') {

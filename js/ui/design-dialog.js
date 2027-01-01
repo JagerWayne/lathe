@@ -16,6 +16,7 @@ import * as shapes from '../modules/design-shapes.js';
 import { designFromStl } from '../modules/design-from-stl.js';
 import { remove, duplicate, resize, setFeature, addSections, move, addHole, toNeck, flip, createHistory, STARTERS, selectionAt } from '../modules/design-edit.js';
 import { createView } from '../modules/design-view.js';
+import { fitView, geoFor, zoomAt, panBy, pinchView, snapPoint, lockAxis } from '../modules/side-view.js';
 import { ask } from './ask.js';
 
 const t = CONFIG.ui.designer;
@@ -67,8 +68,6 @@ const ICON_ALIAS = { oring: 'ring', circlip: 'ring', relief: 'groove', rounded: 
 const iconSvg = (id) => `<svg viewBox="0 0 28 28" width="28" height="28" aria-hidden="true">${ICON[ICON_ALIAS[id] ?? id] ?? ICON.default}</svg>`;
 
 const clone = (v) => JSON.parse(JSON.stringify(v));
-const snap = (v) => Math.round(v * 2) / 2;
-const clampD = (v) => Math.min(LIMITS.maxDiaMm, Math.max(MIN_D, snap(v)));
 const fmt = (v) => (Number.isFinite(v) ? String(+v.toFixed(2)) : '');   // a value may be missing after a rebuild
 const read = (key) => { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } };
 const div = (cls) => Object.assign(document.createElement('div'), { className: cls });
@@ -103,9 +102,11 @@ let editSyncs = [];                               // the Add form's boxes: refre
 let add = null;                                   // the Add form: { item, sel, place, fields, values, endTouched, preview, selection, error, fixes }
 let viewMode = '3d';                              // '3d' or 'side': one at a time
 let view = null;                                  // the 3D view, made when the screen opens
-let drag = null;                                  // a corner moved in the side view
-let tap = null;                                   // a touch in the side view that may pick a section
+let sideView = null;                             // the side view's transform (null: fit the part on the next draw)
+let sideFit = null;                               // the fit transform: zoom is limited against it
 let geo = null;                                   // the side view's frame last drawn
+let pointers = new Map();                         // side view: pointer id -> { x, y } in the svg, while down
+let gesture = { kind: 'idle' };                   // side view: idle | pan | drag | pinch | spent (ended; wait for fingers up)
 let name = '';                                    // the name typed for a saved design
 
 const shown = () => (add ? (add.preview ?? design) : design);   // the design the views and chips show
@@ -297,13 +298,7 @@ function clampZ(b, z) {
   return Math.min(Math.max(z, lo), hi);
 }
 
-// ---- Side view (corner drag) -------------------------------------------------------------------
-function frame(W, H, total, top) {
-  const s = Math.min((W - 2 * PAD) / Math.max(total, 1), (H - 2 * PAD) / Math.max(top, 1));
-  const cy = H / 2;
-  const xOff = (W - total * s) / 2;
-  return { W, H, s, total, x: (z) => xOff + (total - z) * s, y: (d) => cy - (d / 2) * s, cy };
-}
+// ---- Side view (corner drag, pan, zoom) --------------------------------------------------------
 
 function el(name, attrs, text) {
   const node = document.createElementNS(SVG, name);
@@ -323,7 +318,9 @@ function drawEditor() {
   if (W < 40 || H < 40) return;                  // hidden or not laid out yet
   const Z = cumulative();
   const total = Z.at(-1);
-  const g = drag ? drag.g : frame(W, H, total, maxDia());
+  sideFit = fitView(W, H, total, maxDia(), PAD);
+  sideView ??= sideFit;
+  const g = geoFor(sideView, total);
   geo = g;
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
   const profile = profilePoints(design);
@@ -371,57 +368,97 @@ function drawEditor() {
   svg.replaceChildren(...nodes);
 }
 
-// A corner is moved relative to where the touch started (no jump); a touch that does not move picks a section
-svg.addEventListener('pointerdown', (e) => {
-  if (!geo || drag || add || !design.sections.length) return;
-  const r = svg.getBoundingClientRect();
-  const x = e.clientX - r.left;
-  const y = e.clientY - r.top;
+// Side view gestures. One finger on a corner drags it (locked to the dominant axis once it moves LOCK_PX); one
+// finger elsewhere pans, or picks a section if it does not move; two fingers pinch-zoom and pan; the wheel zooms at
+// the cursor. A second finger during a corner drag cancels it: the design goes back to where the drag began.
+const local = (e) => { const r = svg.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+const middle = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+const spread = (a, b) => Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
+const bounded = (v) => Math.min(LIMITS.maxDiaMm, Math.max(MIN_D, v));
+
+/** The corner under a point in the side view (within HIT px), or null. */
+function handleAt(p) {
   let best = null;
   let bestDist = HIT;
   for (const h of handles()) {
-    const dist = Math.hypot(x - geo.x(h.z), y - geo.y(h.d));
+    const dist = Math.hypot(p.x - geo.x(h.z), p.y - geo.y(h.d));
     if (dist <= bestDist) { best = h; bestDist = dist; }
   }
-  if (best) {
-    svg.setPointerCapture(e.pointerId);
-    drag = { h: best, g: geo, sx: e.clientX, sy: e.clientY, z0: best.z, d0: best.d, base: design };
-    tap = null;
-    e.preventDefault();
-    return;
-  }
-  tap = { x, y, sx: e.clientX, sy: e.clientY };
+  return best;
+}
+
+function startPinch() {
+  if (gesture.kind === 'drag') { design = gesture.base; renderAll(); }   // cancel the corner drag cleanly
+  const ids = [...pointers.keys()].slice(0, 2);
+  const [a, b] = ids.map((id) => pointers.get(id));
+  gesture = { kind: 'pinch', ids, start: sideView, m0: middle(a, b), d0: spread(a, b) };
+}
+
+svg.addEventListener('pointerdown', (e) => {
+  if (!geo || add || !design.sections.length) return;
+  const p = local(e);
+  pointers.set(e.pointerId, p);
+  svg.setPointerCapture(e.pointerId);
+  if (pointers.size === 2) return startPinch();
+  if (pointers.size !== 1) return;
+  e.preventDefault();
+  const h = handleAt(p);
+  if (h) {
+    const at = geo.toDesign(p.x, p.y);
+    const verts = handles().filter((o) => o.z !== h.z || o.d !== h.d);
+    gesture = { kind: 'drag', pid: e.pointerId, h, base: design, start: p, z0: h.z, d0: h.d, grab: { z: h.z - at.z, d: h.d - at.d }, lock: null, verts };
+  } else gesture = { kind: 'pan', pid: e.pointerId, start: p, v0: sideView, moved: false };
 });
 svg.addEventListener('pointermove', (e) => {
-  if (tap && Math.hypot(e.clientX - tap.sx, e.clientY - tap.sy) > 8) tap = null;
-  if (!drag) return;
-  const { h, g, base } = drag;
-  const v = clampD(drag.d0 - ((e.clientY - drag.sy) * 2) / g.s);
-  const z = h.b ? clampZ(h.b, snap(drag.z0 - (e.clientX - drag.sx) / g.s)) : drag.z0;
-  const r = applyList(base, h.edits(v, z));
-  if (r.error) { flash(r.error, true, FIXABLE.test(r.error) ? { index: r.index, design: r.design } : null); return; }
-  design = r.design;
-  note = { text: '', err: false, fix: null };
-  renderAll();
+  if (!pointers.has(e.pointerId)) return;
+  const p = local(e);
+  pointers.set(e.pointerId, p);
+  if (gesture.kind === 'pinch' && gesture.ids.includes(e.pointerId)) {
+    const [a, b] = gesture.ids.map((id) => pointers.get(id));
+    sideView = pinchView(gesture.start, sideFit, gesture.m0, middle(a, b), spread(a, b) / gesture.d0);
+    drawEditor();
+  } else if (gesture.kind === 'pan' && e.pointerId === gesture.pid) {
+    const dx = p.x - gesture.start.x;
+    const dy = p.y - gesture.start.y;
+    if (Math.hypot(dx, dy) > 8) gesture.moved = true;
+    if (gesture.moved) { sideView = panBy(gesture.v0, dx, dy); drawEditor(); }
+  } else if (gesture.kind === 'drag' && e.pointerId === gesture.pid) {
+    const { h, base, start, grab, verts } = gesture;
+    gesture.lock ??= lockAxis(p.x - start.x, p.y - start.y);
+    const want = geo.toDesign(p.x, p.y);
+    const at = snapPoint({ z: want.z + grab.z, d: want.d + grab.d }, verts, geo.s);
+    const v = bounded(gesture.lock === 'z' ? gesture.d0 : at.d);
+    const z = h.b ? clampZ(h.b, gesture.lock === 'd' ? gesture.z0 : at.z) : gesture.z0;
+    const r = applyList(base, h.edits(v, z));
+    if (r.error) { flash(r.error, true, FIXABLE.test(r.error) ? { index: r.index, design: r.design } : null); return; }
+    design = r.design;
+    note = { text: '', err: false, fix: null };
+    renderAll();
+  }
 });
-function endPointer() {
-  if (drag) {
-    const { base } = drag;
-    drag = null;
-    if (JSON.stringify(design) !== JSON.stringify(base)) commit();
-    else renderAll();                              // the view fits the part again now the finger is up
-    return;
-  }
-  if (tap && geo) {
-    const { x, y } = tap;
-    tap = null;
-    const z = geo.total - (x - geo.x(geo.total)) / geo.s;
-    select(selectionAt(design, z, Math.abs(y - geo.cy) / geo.s));
-  }
-  tap = null;
+function endPointer(e, cancelled = false) {
+  if (!pointers.delete(e.pointerId)) return;
+  if (gesture.kind === 'drag' && e.pointerId === gesture.pid) {
+    const { base } = gesture;
+    gesture = { kind: 'idle' };
+    if (cancelled) { design = base; renderAll(); }
+    else if (JSON.stringify(design) !== JSON.stringify(base)) commit();
+    else renderAll();                              // the view keeps its zoom; the chips and status follow the part
+  } else if (gesture.kind === 'pan' && e.pointerId === gesture.pid) {
+    if (!gesture.moved && !cancelled) select(selectionAt(design, geo.toDesign(gesture.start.x, gesture.start.y).z, Math.abs(gesture.start.y - geo.cy) / geo.s));
+    gesture = { kind: 'idle' };
+  } else if (gesture.kind === 'pinch') gesture = { kind: 'spent' };
+  if (pointers.size === 0) gesture = { kind: 'idle' };
 }
-svg.addEventListener('pointerup', endPointer);
-svg.addEventListener('pointercancel', endPointer);
+svg.addEventListener('pointerup', (e) => endPointer(e));
+svg.addEventListener('pointercancel', (e) => endPointer(e, true));
+svg.addEventListener('wheel', (e) => {
+  if (!geo) return;
+  e.preventDefault();
+  const dy = e.deltaY * (e.deltaMode === 1 ? 16 : 1);
+  sideView = zoomAt(sideView, sideFit, local(e), Math.exp(-dy * 0.0015));
+  drawEditor();
+}, { passive: false });
 
 // ---- Chips, problems and the status line -----------------------------------------------------------
 /** The item a problem is about: a section, a feature, the bore (its checks give no index), or null for the whole part. */
@@ -971,6 +1008,9 @@ function renderPanel() {
 // ---- Views -------------------------------------------------------------------------------------
 function setViewMode(mode) {
   viewMode = mode;
+  if (mode === 'side') sideView = null;            // a fresh view of the part, fitted
+  pointers.clear();
+  gesture = { kind: 'idle' };
   $('design-3d').hidden = mode !== '3d';
   $('design-side').hidden = mode !== 'side';
   $('design-view-3d').setAttribute('aria-pressed', String(mode === '3d'));
