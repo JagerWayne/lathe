@@ -66,6 +66,8 @@ export function lines(design, ctx) {
   const pts = profilePoints(design);
   const out = [];
   let current = null;
+  // Rapids along Z run clear of the whole part, then drop straight in: a diagonal rapid can clip a ball or a shoulder
+  const safeX = maxDiaIn(pts, 0, lengthOf(design.sections)) + 2 * cfg.clearanceMm;
   for (const g of [...list].sort((p, q) => p.at - q.at)) {
     const size = bladeFor(g.width, cfg);
     if (size === null) return { lines: [], warnings: ["A groove is narrower than the parting blade."], failed: true };
@@ -80,12 +82,15 @@ export function lines(design, ctx) {
     const h = size / 2;
     const startX = maxDiaIn(pts, a, b) + 2 * cfg.clearanceMm;   // clear of the part, so the rapid is safe
     out.push(
-      `G00 X${ctx.x(startX)} Z${edgeOf(ctx, a + h, size)}`,
+      `G00 X${ctx.x(safeX)}`,
+      `G00 Z${edgeOf(ctx, a + h, size)}`,
+      `G00 X${ctx.x(startX)}`,
       `G75 R${n3(cfg.retractMm)}`,
       `G75 X${ctx.x(g.dia)} Z${edgeOf(ctx, b - h, size)} P${micro(cfg.peckMm)} Q${micro(Math.min(cfg.stepMm, size))} F${cfg.roughFeed}`,
       `G01 X${ctx.x(g.dia)} F${cfg.finishFeed}`,
       `G01 Z${edgeOf(ctx, b - h, size)}`,
       `G00 X${ctx.x(startX)} Z${edgeOf(ctx, b - h, size)}`   // Z stated: the retract's wall check needs the exact Z
+      , `G00 X${ctx.x(safeX)}`
     );
   }
   out.push(`G00 X${ctx.x(ctx.cfg.parkX)} Z${n3(ctx.cfg.parkZ)}`);
@@ -117,7 +122,8 @@ export function dipLines(dips, design, ctx) {
     const roughD = Math.min(top, maxDiaIn(pts, a, b) + 2 * cfg.roughAllowMm);
     const startX = top + 2 * cfg.clearanceMm;
     out.push(
-      `G00 X${ctx.x(startX)} Z${edgeOf(ctx, a + h, size)}`,
+      `G00 X${ctx.x(startX)}`,   // out first, then along: the start diameter only grows from dip to dip
+      `G00 Z${edgeOf(ctx, a + h, size)}`,
       `G75 R${n3(cfg.retractMm)}`,
       `G75 X${ctx.x(roughD)} Z${edgeOf(ctx, b - h, size)} P${micro(cfg.peckMm)} Q${micro(Math.min(cfg.stepMm, size))} F${cfg.roughFeed}`,
       `G00 X${ctx.x(startX)}`
@@ -128,12 +134,14 @@ export function dipLines(dips, design, ctx) {
     const centres = [];
     for (let c = lo; c < hi; c += TRACE_MM) centres.push(c);
     centres.push(hi);
+    let floor = 0;
     centres.forEach((c, j) => {
-      const floor = maxDiaIn(pts, Math.max(0, c - h), Math.min(T, c + h));
+      floor = maxDiaIn(pts, Math.max(0, c - h), Math.min(T, c + h));
       if (j === 0) out.push(`G00 Z${edgeOf(ctx, c, size)}`);
       out.push(`G01 X${ctx.x(floor)} Z${edgeOf(ctx, c, size)} F${cfg.finishFeed}`);
     });
-    out.push(`G00 X${ctx.x(startX)}`);
+    // The trace can end over a bigger section past the dip: retract outwards from there, never in
+    out.push(`G00 X${ctx.x(Math.max(top, floor) + 2 * cfg.clearanceMm)}`);
   }
   return { lines: out, warnings: [], failed: false };
 }

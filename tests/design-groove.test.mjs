@@ -79,3 +79,40 @@ test('a full tool table with no parting blade writes no program', () => {
   assert.equal(p.text, '');
   assert.match(p.warnings.join(' '), /Free a station for the parting blade/);
 });
+
+test('no rapid move of the blade enters the part (balls, several dips, a groove beside them)', async () => {
+  const { designProgram } = await import('../js/modules/design-program.js');
+  const { profilePoints, diaAt } = await import('../js/modules/design-common.js');
+  const tools = JSON.parse(readFileSync(new URL('../config/tools.json', import.meta.url)));
+  const s = (len, d1, d2 = d1, shape = 'line') => ({ len, d1, d2, shape });
+  const parts = [
+    design([s(4, 6), s(7, 6, 20, 'convex'), s(7, 20, 6, 'convex'), s(4, 6)], [groove(19, 2, 4)]),
+    design([s(8, 20), s(8, 12), s(8, 26), s(8, 14), s(8, 30)], [groove(34, 3, 10)]),
+  ];
+  for (const d of parts) {
+    const pts = profilePoints(d);
+    const { text } = designProgram(d, { tools: tools.tools ?? tools, cfg, faceZ: 1, live: tools.liveTools });
+    let blade = false, x = null, z = null, checked = 0;
+    for (const line of text.split('\n')) {
+      if (/^T\d{4}$/.test(line)) blade = false;
+      if (/^G75/.test(line)) blade = true;
+      const nx = /\bX(-?[\d.]+)/.exec(line), nz = /\bZ(-?[\d.]+)/.exec(line);
+      if (/^G75 R/.test(line) || (!nx && !nz)) continue;
+      const to = [nx ? +nx[1] : x, nz ? +nz[1] : z];
+      if (/^G00/.test(line) && blade && x !== null && z !== null) {
+        for (let k = 0; k <= 200; k++) {
+          const px = x + ((to[0] - x) * k) / 200, pz = z + ((to[1] - z) * k) / 200;
+          // program Z is the blade's far edge: the blade (1 mm here) covers part z from -pz - 1 to -pz
+          for (let q = -pz - 1 + 0.01; q < -pz; q += 0.1) {
+            const g = d.features.find((f) => q > f.at && q < f.at + f.width);   // already cut by the groove
+            const dia = g ? g.dia : diaAt(pts, q);
+            if (dia !== null) assert.ok(px >= dia - 0.01, `${line}: X${px.toFixed(2)} is inside ${dia.toFixed(2)} at z ${q.toFixed(2)}`);
+          }
+        }
+        checked++;
+      }
+      [x, z] = to;
+    }
+    assert.ok(checked > 3, `only ${checked} rapids checked`);
+  }
+});
