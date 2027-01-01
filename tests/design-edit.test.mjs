@@ -307,3 +307,12 @@ test('addHole: a hole on the default two-step part, a narrower step inside a wid
   assert.equal(two.design.bore.length, 2);
   assert.ok(two.design.bore[1].r1 < two.design.bore[0].r1);
 });
+
+test('Delete on a feature card removes that feature only', async () => {
+  const { remove } = await import('../js/modules/design-edit.js');
+  const design = { material: 'al6061', partOff: false, sections: [{ len: 30, r1: 10, r2: 10, shape: 'line' }], bore: [],
+    features: [{ type: 'groove', at: 5, width: 2, floorR: 8, side: 'out' }, { type: 'groove', at: 15, width: 2, floorR: 8, side: 'out' }] };
+  const r = remove(design, { kind: 'feature', index: 0 }, limits);
+  assert.equal(r.error, undefined);
+  assert.deepEqual(r.design.features.map((f) => f.at), [15]);
+});

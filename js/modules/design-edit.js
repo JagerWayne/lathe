@@ -233,6 +233,10 @@ export function remove(design, sel, limits) {
     const selection = nb.length ? { kind: 'bore', index: Math.min(j, nb.length - 1) } : null;
     return commit(design, { ...design, bore: nb }, selection, limits, 'Cannot remove');
   }
+  if (sel?.kind === 'feature' && design.features?.[sel.index]) {
+    const features = design.features.filter((_, k) => k !== sel.index);
+    return commit(design, { ...design, features }, null, limits, 'Cannot remove');
+  }
   if (sel?.kind !== 'section' || !secs[sel.index]) return { error: 'Select a section or bore first.' };
   if (secs.length < 2) return { error: 'Cannot remove: a part needs at least one section.' };
   const i = sel.index;
