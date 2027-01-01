@@ -149,7 +149,7 @@ const cumulative = () => {
   for (const s of design.sections) Z.push(Z[Z.length - 1] + s.len);
   return Z;
 };
-const maxDia = () => Math.max(...design.sections.flatMap((s) => [s.d1, s.d2]));
+const maxDia = () => Math.max(0, ...profilePoints(design).map((p) => p.d));
 const itemAt = (sel, d = design) => d[LIST[sel.kind]][sel.index];
 const validSel = (sel) => (sel && itemAt(sel) ? sel : null);
 const sameSel = (a, b) => !!a && !!b && a.kind === b.kind && a.index === b.index;
@@ -545,7 +545,8 @@ function tick(label, on, set, cls) {
 function curveSwitch(sel) {
   const seg = div('dz-seg dz-curve');
   seg.setAttribute('role', 'group');
-  const picks = [['convex', t.shapes.convex], ['concave', t.shapes.concave], ['spline', t.shapes.spline]].map(([id, label]) => {
+  const shapes = [['convex', t.shapes.convex], ['concave', t.shapes.concave], ...(sel.kind === 'section' ? [['spline', t.shapes.spline]] : [])];
+  const picks = shapes.map(([id, label]) => {
     const b = btn(label, () => setPatch(sel, id === 'spline' ? { shape: id, mids: midsFor(itemAt(sel), itemAt(sel).mids?.length ?? 1) } : { shape: id }, true));
     editSyncs.push(() => b.setAttribute('aria-pressed', String(itemAt(sel)?.shape === id)));
     seg.append(b);

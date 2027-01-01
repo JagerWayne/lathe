@@ -59,27 +59,23 @@ export function normalise(raw, { materials, defaultMaterial }) {
 
 export const lengthOf = (sections) => sections.reduce((t, s) => t + s.len, 0);
 
-// A smooth section is a natural cubic spline through Start Ø, its middle Ø (evenly spaced along the length) and
-// End Ø. Every outline sees it as short straight chords (expandSmooth), so the program, the views and the checks
-// need no curve of their own. shortcut: chords, not arcs; at most 250 per section.
+// A smooth section is a monotone cubic (PCHIP) through Start Ø, its middle Ø (evenly spaced along the length)
+// and End Ø: smooth (first derivative continuous), and between two knots it never goes outside their diameters,
+// so it cannot overshoot into a dip nobody drew. Every outline sees it as short straight chords (expandSmooth),
+// so the program, the views and the checks need no curve of their own. shortcut: chords, not arcs; 1 mm each,
+// at most 250 per section.
 const CHORD_MM = 1;
-// Second derivatives at the knots of a natural cubic spline through y (even spacing h); M[0] = M[n] = 0.
-// Thomas algorithm for the tridiagonal system M[i-1] + 4M[i] + M[i+1] = 6 (y[i-1] - 2y[i] + y[i+1]) / h^2.
-function spline2nd(y, h) {
-  const n = y.length - 1;
-  const M = new Array(n + 1).fill(0);
-  const m = n - 1;
-  const cp = [];
-  const dp = [];
-  for (let k = 0; k < m; k++) {
-    const i = k + 1;
-    const r = 6 * (y[i - 1] - 2 * y[i] + y[i + 1]) / (h * h);
-    const den = 4 - (k > 0 ? cp[k - 1] : 0);
-    cp[k] = 1 / den;
-    dp[k] = (r - (k > 0 ? dp[k - 1] : 0)) / den;
-  }
-  for (let k = m - 1; k >= 0; k--) M[k + 1] = dp[k] - cp[k] * (k < m - 1 ? M[k + 2] : 0);
-  return M;
+// Slopes at the knots of a monotone cubic through y (even spacing h). A knot where the curve turns is flat.
+function pchipSlopes(y, h) {
+  const d = Array.from({ length: y.length - 1 }, (_, k) => (y[k + 1] - y[k]) / h);
+  const edge = (a, b) => {                          // a: the secant at the end, b: the next one in
+    let m = (3 * a - b) / 2;
+    if (Math.sign(m) !== Math.sign(a)) m = 0;
+    else if (Math.sign(a) !== Math.sign(b) && Math.abs(m) > Math.abs(3 * a)) m = 3 * a;
+    return m;
+  };
+  const inner = d.slice(0, -1).map((a, k) => (a * d[k + 1] <= 0 ? 0 : (2 * a * d[k + 1]) / (a + d[k + 1])));
+  return [edge(d[0], d[1]), ...inner, edge(d[d.length - 1], d[d.length - 2])];
 }
 
 /** Straight sections (shape 'line') that make up a smooth section: its Start and End Ø are exact. */
@@ -87,13 +83,13 @@ export function smoothChords(sec) {
   const y = [sec.d1, ...sec.mids, sec.d2];
   const n = y.length - 1;
   const h = sec.len / n;
-  const M = spline2nd(y, h);
+  const m = pchipSlopes(y, h);
   const dia = (z) => {
     const i = Math.min(n - 1, Math.floor(z / h));
     const u = (z - i * h) / h;
-    const A = 1 - u;
-    const B = u;
-    return A * y[i] + B * y[i + 1] + ((A ** 3 - A) * M[i] + (B ** 3 - B) * M[i + 1]) * h * h / 6;
+    const u2 = u * u;
+    const u3 = u2 * u;
+    return (2 * u3 - 3 * u2 + 1) * y[i] + (u3 - 2 * u2 + u) * h * m[i] + (3 * u2 - 2 * u3) * y[i + 1] + (u3 - u2) * h * m[i + 1];
   };
   const N = Math.min(250, Math.max(8, Math.ceil(sec.len / CHORD_MM)));
   const ds = Array.from({ length: N + 1 }, (_, j) => (j === 0 ? y[0] : j === N ? y[n] : dia(j * sec.len / N)));

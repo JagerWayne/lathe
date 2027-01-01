@@ -73,7 +73,7 @@ export function fixesFor(design, problem, limits) {
   if (Number.isInteger(n) && design.sections[n]) {
     if (/is more than/.test(problem.message)) {
       const cap = limits.maxDiaMm - BLANK.allowMm;
-      const sections = design.sections.map((s, k) => (k === n ? { ...s, d1: Math.min(s.d1, cap), d2: Math.min(s.d2, cap) } : s));
+      const sections = design.sections.map((s, k) => (k === n ? { ...s, d1: Math.min(s.d1, cap), d2: Math.min(s.d2, cap), ...(s.mids && { mids: s.mids.map((m) => Math.min(m, cap)) }) } : s));
       out.push({ label: `Cap section ${n + 1} at ${fmt(cap)} mm`, design: { ...design, sections }, selection: { kind: 'section', index: n } });
     }
     if (/gets smaller towards the chuck/.test(problem.message)) {

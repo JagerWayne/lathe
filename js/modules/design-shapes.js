@@ -36,7 +36,7 @@ function context(design, sel, limits) {
   const secs = design.sections ?? [];
   return {
     design, sel, limits, i: ok ? i : null, s: ok ? secs[i] : null,
-    g: ok ? geometry(secs)[i] : null, D: ok ? Math.max(secs[i].d1, secs[i].d2) : 20
+    g: ok ? geometry(secs)[i] : null, D: ok ? Math.max(secs[i].d1, secs[i].d2, ...(secs[i].mids ?? [])) : 20
   };
 }
 

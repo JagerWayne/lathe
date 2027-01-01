@@ -7,7 +7,7 @@
 // lines(design, ctx) and overrunMm(design).
 import { pickStation, toolWord } from '../gcode/mill-program.js';
 import { insertOf } from './insert.js';
-import { SHAPES, lengthOf as total, geometry, profilePoints, diaAt, envelopeOf, smoothChords } from './design-common.js';
+import { SHAPES, lengthOf as total, geometry, profilePoints, diaAt, envelopeOf, expandSmooth } from './design-common.js';
 import * as boreOp from './design-bore.js';
 import * as grooveOp from './design-groove.js';
 import * as knurlOp from './design-knurl.js';
@@ -25,7 +25,7 @@ const OPS = [...BEFORE, ...AFTER];
 export const BLANK = { facingMm: 1, bladeMm: 3, clearanceMm: 2, gripMm: 20, allowMm: 2, maxLenMm: 250 };
 const EPS = 1e-6;
 const n3 = (v) => v.toFixed(3);                  // program numbers (mm, mm/rev)
-const maxDia = (sections) => Math.max(0, ...sections.map((s) => Math.max(s.d1, s.d2)));
+const maxDia = (sections) => Math.max(0, ...expandSmooth(sections).map((s) => Math.max(s.d1, s.d2)));
 const blankDia = (design) => maxDia(design.sections) + BLANK.allowMm;
 // An operation that runs past the back face (drill point, cutter radius) asks for more bar
 const overrun = (design, limits) => Math.max(0, ...OPS.map((op) => op.overrunMm?.(design, limits) ?? 0));
@@ -45,12 +45,8 @@ export function checkDesign(design, limits) {
     else if (s.d1 > sectionMax || s.d2 > sectionMax) add(`diameter is more than ${sectionMax} mm.`);
     else if (!(Math.max(s.d1, s.d2) > 0)) add('give it a diameter.');
     if (!SHAPES.includes(s.shape) && s.shape !== 'spline') add('shape must be line, convex or concave.');
-    if (s.shape === 'spline') {
-      const dias = smoothChords(s).flatMap((c) => [c.d1, c.d2]);
-      if (s.mids.some((m) => !(m >= 0))) add('middle diameter cannot be negative.');
-      else if (s.mids.some((m) => m > sectionMax + EPS) || dias.some((d) => d > sectionMax + EPS)) add(`the smooth curve goes over ${sectionMax} mm.`);
-      else if (dias.some((d) => d < 0)) add('the smooth curve goes below 0 mm; raise its middle diameter.');
-    }
+    if (s.shape === 'spline' && s.mids.some((m) => !(m >= 0))) add('middle diameter cannot be negative.');
+    else if (s.shape === 'spline' && s.mids.some((m) => m > sectionMax + EPS)) add(`middle diameter is more than ${sectionMax} mm.`);
   });
   const whole = (message) => out.push({ section: null, message });
   const len = total(sections);
@@ -83,10 +79,10 @@ export function finishEntry(tools) {
 
 /**
  * Back-flank warning for the outside profile (insert.js), or null. Warns only: the program is still written.
- * shortcut: a curved section is judged by its chord, and a shoulder between sections is a flat wall.
+ * shortcut: a curved section is judged by its chords, and a shoulder between sections is a flat wall.
  */
 export function flankWarning(design, tools) {
-  const secs = geometry(design.sections ?? []);
+  const secs = geometry(expandSmooth(design.sections ?? []));
   const walls = [];
   secs.forEach((s, i) => {
     walls.push({ z0: s.s0, d0: s.d1, z1: s.s1, d1: s.d2 });

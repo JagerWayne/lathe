@@ -1,10 +1,10 @@
-// Part designer smooth sections: a natural cubic spline through Start, one or two middle diameters and End.
+// Part designer smooth sections: a monotone cubic (PCHIP) through Start, one or two middle diameters and End.
 // They are sampled into chords, so the checks, the profile and the G-code see only straight pieces.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { compile } from '../js/gcode/interpreter.js';
-import { checkDesign, designProgram, blankFor } from '../js/modules/design-program.js';
+import { checkDesign, designProgram, blankFor, BLANK } from '../js/modules/design-program.js';
 import { normalise, profilePoints, diaAt, envelopeOf, smoothChords, midsFor } from '../js/modules/design-common.js';
 import { resize, flip, createHistory } from '../js/modules/design-edit.js';
 import * as S from '../js/modules/design-shapes.js';
@@ -47,6 +47,17 @@ test('the curve passes through its middle diameters', () => {
   near(diaAt(two, 0), 20, 1e-9);
 });
 
+test('the curve never overshoots its diameters: between knots it stays between them', () => {
+  const cases = [[10, 12, 30], [16, 19.5, 20], [20, 10, 20], [20, 26, 8], [3, 20, 0], [10, 20, 10, 30]];
+  for (const y of cases) {
+    const mids = y.slice(1, -1);
+    const s = sm(20, y[0], y.at(-1), mids);
+    for (const c of smoothChords(s)) {
+      for (const v of [c.d1, c.d2]) assert.ok(v >= Math.min(...y) - 1e-9 && v <= Math.max(...y) + 1e-9, `${v} outside ${y}`);
+    }
+  }
+});
+
 test('with middle diameters on the line between the ends, the curve is that line', () => {
   const p = profilePoints({ sections: [sm(20, 10, 30, [20])] });
   for (const z of [2.5, 5, 10, 15, 17.5]) near(diaAt(p, z), 10 + z, 0.01);
@@ -63,10 +74,9 @@ test('a smooth section that goes below its neighbours is a dip, charged to its o
 test('checks: a valid curve passes; a middle over the bar or a curve below 0 is a problem on its card', () => {
   assert.deepEqual(checkDesign(design([sm(20, 10, 30, [12])]), limits), []);
   const over = checkDesign(design([sm(20, 10, 20, [cfg.maxBarDiaMm])]), limits);
-  assert.match(over[0].message, /goes over/);
+  assert.match(over[0].message, /more than/);
   assert.equal(over[0].section, 0);
-  const under = checkDesign(design([sm(12, 3, 3, [20, 0])]), limits);
-  assert.match(under[0].message, /below 0 mm/);
+  assert.deepEqual(checkDesign(design([sm(12, 3, 3, [20, 0])]), limits), []);   // a waist down to 0 is a valid shape
   assert.match(checkDesign(design([sm(10, 5, 5, [-1])]), limits)[0].message, /negative/);
 });
 
@@ -75,6 +85,18 @@ test('the program for a smooth section is G01 chords, no arcs, and the interpret
   assert.deepEqual(checkDesign(d, limits), []);
   const p = designProgram(d, { tools: config.tools, cfg, faceZ: config.facingAllowanceMm });
   assert.ok(!/G0[23] /.test(p.text), 'no arc words in the program');
+  const b = blankFor(d, limits);
+  const r = compile(p.text, { ...config, tools: { ...config.tools, ...p.toolsToAdd }, workOffsets: { G54: { x: 0, z: b.lenMm - config.facingAllowanceMm } }, start: { x: 150, z: 50 } });
+  assert.deepEqual(r.alarms, []);
+});
+
+test('a bulge sets the bar from its largest diameter, and its program compiles with no alarm', () => {
+  const d = design([sm(20, 10, 10, [20])]);
+  assert.deepEqual(checkDesign(d, limits), []);
+  const peak = Math.max(...profilePoints({ sections: d.sections }).map((p) => p.d));
+  near(peak, 20, 0.01);
+  assert.ok(blankFor(d, limits).diaMm >= peak + BLANK.allowMm - 1e-9);
+  const p = designProgram(d, { tools: config.tools, cfg, faceZ: config.facingAllowanceMm });
   const b = blankFor(d, limits);
   const r = compile(p.text, { ...config, tools: { ...config.tools, ...p.toolsToAdd }, workOffsets: { G54: { x: 0, z: b.lenMm - config.facingAllowanceMm } }, start: { x: 150, z: 50 } });
   assert.deepEqual(r.alarms, []);
