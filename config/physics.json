@@ -41,6 +41,10 @@
   },
   "sanding": {
     "defaultGrit": "180",
+    "tolerance": 0.04,
+    "unpreparedGap": 0.08,
+    "moveOnPercent": 95,
+    "maxRemovalMm": 0.15,
     "grits": [
       {"id": "80", "label": "80", "finish": 0.7, "removal": 0.014},
       {"id": "180", "label": "180", "finish": 0.45, "removal": 0.008},

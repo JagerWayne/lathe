@@ -22,6 +22,8 @@ export const heat = new Float32Array(SLICES);
 export const knurl = new Float32Array(SLICES);     // 0 none, else pattern + pitch in cm (see materials.js); 2 = spiral
 export const thread = new Float32Array(SLICES);    // external thread pitch (cm)
 export const threadIn = new Float32Array(SLICES);  // internal thread pitch (cm)
+export const sandGrit = new Float32Array(SLICES);  // finest grit finished (index + 1; sim/sanding.js)
+export const sandOff = new Float32Array(SLICES);   // radius sanded away (cm)
 
 // Undercuts: empty ring-shaped gaps hidden under the skin. Per slice up to GAP_SLOTS
 // gaps [gapLo, gapHi] (radius, cm), ascending, strictly between bore and outer radius.
@@ -32,7 +34,7 @@ export const gapHi = Array.from({ length: GAP_SLOTS }, () => new Float32Array(SL
 const MIN_WALL = 0.04;                              // thinner walls break away (cm)
 
 const ARRAYS = {
-  outer: profileRadii, inner: innerRadii, rough: roughness, heat, knurl, thread, threadIn,
+  outer: profileRadii, inner: innerRadii, rough: roughness, heat, knurl, thread, threadIn, sandGrit, sandOff,
   ...Object.fromEntries(gapLo.map((a, k) => [`gapLo${k}`, a])),
   ...Object.fromEntries(gapHi.map((a, k) => [`gapHi${k}`, a]))
 };

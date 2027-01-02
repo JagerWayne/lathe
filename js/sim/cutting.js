@@ -5,7 +5,7 @@ import { stopRadius, keepAbove } from '../modules/finger.js';
 import { SLICES, MIN_CUT_RPM, CHUCK_FACE_X, SPINDLE_Y } from '../constants.js';
 import { state, stock, getToolWorldX } from '../state.js';
 import {
-  profileRadii, innerRadii, roughness, heat, knurl, thread, threadIn, getSliceSpacing, truncateAt, blankLimit,
+  profileRadii, innerRadii, roughness, heat, knurl, thread, threadIn, sandGrit, sandOff, getSliceSpacing, truncateAt, blankLimit,
   removeRange, normalizeSlice, dropLooseRings, topBelow, isMilled, minOuter, maxWall, commitSlices
 } from '../workpiece/profile.js';
 import { markWorkpieceDirty } from '../workpiece/mesh.js';
@@ -19,6 +19,7 @@ import { beginEdit, groupEdits } from './history.js';
 import { strokeRoom } from './path-geom.js';
 import { getMountedToolSpec, getChiselSpec, forEachToolSlice } from './tools.js';
 import { millStep, resetMill } from './milling.js';
+import { nextGrit, isPrepared, sandSlice, sandRadius, level, progress, advice } from './sanding.js';
 
 const rates = CONFIG.physics.cutting;
 const { finish, sanding, heat: heatCfg, chatter: chatterCfg, knurl: knurlCfg, feed: feedCfg } = CONFIG.physics;
@@ -202,6 +203,7 @@ function applyCutting(x0, z0, x1, z1, opts) {
     if (!under && !ring) {                      // the skin above an undercut keeps its marks
       knurl[i] = 0;
       (internal ? threadIn : thread)[i] = opts.thread || 0;
+      if (!internal) sandGrit[i] = sandOff[i] = 0;
     }
     markWorkpieceDirty(i);
     if (amount > removedMax) {
@@ -226,10 +228,36 @@ function applyCutting(x0, z0, x1, z1, opts) {
   }
 }
 
+let warned = -Infinity;
+
+/** "Sanded to 400, 60% of the part" and the grit to use next. */
+export function sandingStatus() {
+  const text = CONFIG.ui.sanding;
+  const levels = [];
+  let roughest = 0;
+  for (let i = firstFree(); i <= stock.end; i++) {
+    if (profileRadii[i] <= 0) continue;
+    levels.push(level(sanding, roughness[i], sandGrit[i]));
+    roughest = Math.max(roughest, roughness[i]);
+  }
+  const { top, percent } = progress(sanding, levels);
+  if (top < 0) {
+    const first = sanding.grits[nextGrit(sanding, roughest)];
+    return first ? text.none.replace('{next}', first.label) : '';
+  }
+  const grit = sanding.grits[top];
+  const done = (grit.removal ? text.done.replace('{grit}', grit.label) : text.waxed).replace('{percent}', percent);
+  const { keep, next } = advice(sanding, top, percent, roughest);
+  if (keep !== undefined) return done + text.keepGoing.replace('{grit}', grit.label);
+  return next === null ? done : done + text.next.replace('{next}', sanding.grits[next].label);
+}
+
 /** Sandpaper smooths the surface; knurl and spiral wheels press a texture into it. */
 function applySurface(from, to, profile, dt, kind, code = 2) {
   const spacing = getSliceSpacing();
-  const grit = sanding.grits.find((g) => g.id === state.grit) ?? sanding.grits[0];
+  const k = Math.max(0, sanding.grits.findIndex((g) => g.id === state.grit));
+  const grit = sanding.grits[k];
+  let slices = 0, unready = 0, need = k;
   const rpmFactor = Math.min(rates.maxRpmFactor, Math.abs(state.currentRPM) / rates.referenceRpm);
   // Every slice passed over since the last frame, each treated once
   const swept = new Set();
@@ -249,21 +277,36 @@ function applySurface(from, to, profile, dt, kind, code = 2) {
       if (i > 0 && i < stock.end && grit.removal > 0 && !isMilled(i)) {   // milled: finish only
         const near = (j) => (isMilled(j) ? r : profileRadii[j]);
         const avg = (near(i - 1) + r + near(i + 1)) / 3;
-        profileRadii[i] = keepAbove(r + (avg - r) * 0.5 - grit.removal * rpmFactor * dt * 6, r, stopRadius(state.stopDiaMm));
+        profileRadii[i] = keepAbove(
+          sandRadius(sanding, r, r + (avg - r) * 0.5 - grit.removal * rpmFactor * dt * 6, sandOff[i]), r, stopRadius(state.stopDiaMm));
+        sandOff[i] += r - profileRadii[i];
         normalizeSlice(i);
       }
       // Coarser than the surface scratches it, finer polishes toward the grit
-      roughness[i] += (grit.finish - roughness[i]) * Math.min(1, dt * 3 * rpmFactor);
+      slices++;
+      if (!isPrepared(sanding, k, roughness[i])) {
+        unready++;
+        need = Math.min(need, nextGrit(sanding, roughness[i]));
+      }
+      const next = sandSlice(sanding, k, roughness[i], sandGrit[i], Math.min(1, dt * 3 * rpmFactor));
+      roughness[i] = next.rough;
+      sandGrit[i] = next.mark;
       knurl[i] = 0;
     } else {
       knurl[i] = code;
+      sandGrit[i] = 0;
     }
     touched = true;
     markWorkpieceDirty(i);
     lastContact = { i, r: profileRadii[i] };
   }
-  if (touched) {
-    state.engagement = Math.max(state.engagement, kind === 'sand' ? 0.05 : 0.4);
+  // Sanding is not a cut: no engagement, so no load and no cutting sound
+  if (touched && kind === 'sand') state.sanding = state.grit;
+  else if (touched) state.engagement = Math.max(state.engagement, 0.4);
+  if (unready > slices / 2 && performance.now() - warned > 4000) {
+    warned = performance.now();
+    events.notify(CONFIG.ui.sanding.tooFine
+      .replace('{grit}', grit.label).replace('{need}', sanding.grits[need].label));
   }
   return touched;
 }
@@ -327,6 +370,7 @@ function emitChips(dt, dust) {
 export function updateCutting(dt) {
   state.lastDOC = 0;
   lastContact = null;
+  state.sanding = '';
   const spinning = Math.abs(state.currentRPM) >= MIN_CUT_RPM;
   let dust = false;
   if (state.carvingMode === 'mounted') {

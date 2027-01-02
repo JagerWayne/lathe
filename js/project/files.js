@@ -6,7 +6,7 @@ import { kit } from '../kit.js';
 import { buildSTL, shapeThreads, spreadList, serializeProject, parseProject, PROJECT_MAX_CHARS } from '../modules/export.js';
 import { stlToThreeMF } from '../modules/threemf.js';
 import {
-  profileRadii, innerRadii, roughness, heat, knurl, thread, threadIn,
+  profileRadii, innerRadii, roughness, heat, knurl, thread, threadIn, sandGrit, sandOff,
   gapLo, gapHi, normalizeSlice, getSliceSpacing, loadProfile, milled, commitSlices, ANGLES, isShortened
 } from '../workpiece/profile.js';
 import { loadAutosave } from './program-files.js';
@@ -167,6 +167,7 @@ export function projectText(extra = {}) {
     milled: milled.slice(0, stock.end + 1), angles: ANGLES,
     outer: used(profileRadii), inner: used(innerRadii),
     rough: used(roughness), heat: used(heat), knurl: used(knurl), thread: used(thread), threadIn: used(threadIn),
+    sandGrit: used(sandGrit), sandOff: used(sandOff),
     length: stock.len, stockDia: stock.dia, stockLen: stock.len, shortened: isShortened(),
     material: state.material, chuckType: state.chuckType, blankShape: stock.shape,
     ...extra

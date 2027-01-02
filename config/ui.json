@@ -63,11 +63,11 @@
     "_about": "A short note after an update, shown once on the first load of that version. Keys are the version numbers in config/version.json: the entry for the release being pushed must have the same number. Nothing shows for a version with no entry.",
     "close": "Got it",
     "notes": {
-      "0.68": {
+      "0.69": {
         "title": "What's new",
         "items": [
-          "Hand tools: a new bar by your thumb with the tool, width or grit, depth and Undo.",
-          "Your hand tool choices are kept between visits."
+          "Sanding: use the grits in order, coarse to fine; wax only shines after 1200.",
+          "Sanding barely changes the size, has its own sound and shows how far you have got."
         ]
       }
     }
@@ -839,5 +839,13 @@
       { "id": "normal", "label": "Normal", "radialSegments": 128, "simplifyMm": 0.01, "coarseAngles": false },
       { "id": "fine", "label": "Fine", "radialSegments": 256, "simplifyMm": 0.002, "coarseAngles": false }
     ]
+  },
+  "sanding": {
+    "none": "Not sanded yet. Start with {next}",
+    "done": "Sanded to {grit}, {percent}% of the part",
+    "waxed": "Waxed, {percent}% of the part",
+    "keepGoing": " · keep on with {grit}",
+    "next": " · next: {next}",
+    "tooFine": "{grit} is too fine here: use {need} first"
   }
 }
