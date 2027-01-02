@@ -49,6 +49,8 @@
   #pip-frame { left: auto; right: calc(var(--land-x) + 56px); top: calc(58px + var(--safe-top)); width: 150px; height: 112px; }
   #pip-frame.split { left: 8px; right: calc(var(--land-x) + 56px); width: auto; }
   #load-meter { right: calc(var(--land-x) + 56px); }
+  .whats-new { top: calc(48px + var(--safe-top)); right: calc(var(--land-x) + 56px); margin: 0; }
+  body:has(#whats-new:not([hidden])) #pip-frame:not(.split) { top: calc(82px + var(--safe-top)); }   /* under the strip */
 
   /* Dials and buttons stand in the left column, the measure panel along the bottom */
   #float-bar, #pip-frame.expanded ~ #float-bar, #pip-frame.split ~ #float-bar {
