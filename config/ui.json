@@ -59,12 +59,11 @@
     "_about": "A short note after an update, shown once on the first load of that version. Keys are the version numbers in config/version.json: the entry for the release being pushed must have the same number. Nothing shows for a version with no entry.",
     "close": "Got it",
     "notes": {
-      "0.60": {
+      "0.61": {
         "title": "What's new",
         "items": [
-          "Hex head now adds a head; the old action is called Flats.",
-          "A thread shows its relief groove as its own, and a weak spot warning offers to widen it.",
-          "+ End hole and Side hole open a cutaway view, and a new start screen offers an example."
+          "Terms are explained where they appear, with dimension lines for the open card.",
+          "A short guide on your first blank part, and What's new is now a small strip."
         ]
       }
     }

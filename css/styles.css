@@ -1182,9 +1182,9 @@ html[data-text="large"] .tool-card span, html[data-text="large"] .tp-text small 
 /* Waits behind a question or the tips: a card under a modal dialog would show through its edges */
 body:has(dialog[open], #collision-toast.show, #update-note:not([hidden])) .whats-new { display: none; }   /* and clear of Back Off and the update button */
 .whats-new details { flex: 1 1 0; min-width: 0; }
-.whats-new summary { cursor: pointer; font-size: 14px; font-weight: 700; line-height: 28px; }
+.whats-new summary { cursor: pointer; font-size: 14px; font-weight: 700; line-height: 44px; }
 .whats-new ul { margin: 0 0 10px; padding-left: 18px; font-size: 14px; line-height: 1.4; max-height: 60dvh; overflow-y: auto; }
-.whats-new .btn { flex: 0 0 auto; min-height: 28px; height: 28px; padding: 0 12px; font-size: 13px; }
+.whats-new .btn { flex: 0 0 auto; min-height: 44px; height: 44px; padding: 0 12px; font-size: 13px; }
 .graphics-lost { position: fixed; inset: 0; z-index: 95; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(0, 0, 0, 0.7); }
 .graphics-lost-box { max-width: 340px; padding: 18px; border-radius: 16px; background: var(--surface-elev); color: var(--text); }
 .graphics-lost-box h2 { margin: 0 0 8px; font-size: 18px; color: var(--yellow); }

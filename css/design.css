@@ -33,7 +33,7 @@
 }
 .design-head .btn { min-height: 44px; padding: 0 10px; flex: 0 0 auto; }
 #design-write { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.15; }
-#design-write small { font-size: 11px; font-weight: 500; }
+#design-write small { font-size: 14px; font-weight: 500; }
 .design-guide { flex-shrink: 0; display: flex; align-items: center; gap: 8px; margin: 0; padding: 2px 10px; background: #3a3016; color: #fde68a; font-size: 14px; }
 .design-guide[hidden], .dz-guiding .dz-blank { display: none; }
 .design-guide span { flex: 1 1 0; min-width: 0; }
