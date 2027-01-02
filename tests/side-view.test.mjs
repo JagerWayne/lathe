@@ -89,3 +89,9 @@ test('the drawn grid is 0.5 mm, coarser when its lines would be too close', () =
   assert.equal(gridStep(5), 2);
   assert.equal(gridStep(0.1), 20);
 });
+
+test('spread handles stay inside the view', () => {
+  const out = spreadPoints([{ x: 12, y: 50 }, { x: 14, y: 50 }, { x: 16, y: 50 }], 40, { x0: 10, x1: 350, y0: 10, y1: 200 });
+  for (const p of out) assert.ok(p.x >= 10 && p.x <= 350 && p.y >= 10 && p.y <= 200);
+  for (let i = 0; i < 3; i++) for (let j = i + 1; j < 3; j++) assert.ok(Math.hypot(out[i].x - out[j].x, out[i].y - out[j].y) >= 30, `${i},${j}`);
+});

@@ -89,7 +89,7 @@ export function createSide(svg, { limits: LIMITS, design: getDesign, selection: 
     const at = list.map((h) => ({ x: g.x(h.z), y: g.y(h.r) }));
     const drawn = gesture.kind === 'drag'
       ? at.map((p, i) => { const o = offsets.get(list[i].key); return { x: p.x + (o?.x ?? 0), y: p.y + (o?.y ?? 0) }; })
-      : spreadPoints(at, GAP);
+      : spreadPoints(at, GAP, adjusted ? null : { x0: 10, x1: svg.clientWidth - 10, y0: 10, y1: svg.clientHeight - 10 });
     return list.map((h, i) => ({ ...h, x: at[i].x, y: at[i].y, cx: drawn[i].x, cy: drawn[i].y }));
   }
 
@@ -169,9 +169,13 @@ export function createSide(svg, { limits: LIMITS, design: getDesign, selection: 
     if (W < 40 || H < 40) return;                  // hidden or not laid out yet
     const total = cumulative().at(-1);
     size = `${W}x${H}`;
-    fit.hidden = !adjusted;                       // only after a pan or zoom: else it would lie over the labels
     sideFit = fitView(W, H, total, maxDia(), PAD);
     sideView ??= sideFit;
+    // A part that has outgrown a view the user never moved is fitted again (not under a held corner)
+    const seen = geoFor(sideView, total);
+    if (!adjusted && gesture.kind === 'idle' && (seen.x(total) < 0 || seen.x(0) > W || seen.y(maxDia() / 2) < 0)) sideView = sideFit;
+    // Shown only while the view is off the fit (a pan, a zoom, or the part grew): else it would lie over the labels
+    fit.hidden = ['s', 'tx', 'ty'].every((k) => Math.abs(sideView[k] - sideFit[k]) < 0.5);
     const g = geoFor(sideView, total);
     geo = g;
     svg.setAttribute('viewBox', `0 0 ${W} ${H}`);

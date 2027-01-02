@@ -194,6 +194,7 @@ function select(sel) {
   add = null;
   bad = null;
   selection = validSel(sel);
+  note = { text: '', err: false };              // the status line lies over the view: the next tap clears it
   panelMode = null;
   editSyncs = [];
   renderAll();
@@ -588,6 +589,7 @@ function renderChrome() {
   const plain = !!add || panelMode === 'menu';
   document.querySelector('.design-viewbar').hidden = plain;
   $('design-panel').classList.toggle('stacked', !panelMode);
+  $('design-divider').hidden = !!panelMode;       // a form or a sheet sizes itself
   dialog.classList.toggle('dz-tall', panelMode === 'menu');
 }
 function closeSheet() {
@@ -849,6 +851,7 @@ export async function openDesigner({ next = null, partName = '', from = null, as
       { label: t.replace, value: true }
     ])) !== true) return false;
     design = clean;
+    side.reset();                                 // another part: fitted
     history = createHistory(design);
     name = partName.slice(0, 40);
     savedAs = from;

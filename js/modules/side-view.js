@@ -61,8 +61,8 @@ export function snapPoint(p, vertices, s) {
 }
 
 /** Handle centres moved apart until each pair is `gap` px or more from one another (a short section has two corners
-    almost on top of each other). points: [{ x, y }], not changed. */
-export function spreadPoints(points, gap) {
+    almost on top of each other), kept inside box { x0, x1, y0, y1 } when given. points: [{ x, y }], not changed. */
+export function spreadPoints(points, gap, box = null) {
   const out = points.map((p) => ({ x: p.x, y: p.y }));
   for (let n = 0; n < 30; n++) {
     let moved = false;
@@ -79,6 +79,7 @@ export function spreadPoints(points, gap) {
         moved = true;
       }
     }
+    if (box) for (const p of out) { p.x = clamp(p.x, box.x0, box.x1); p.y = clamp(p.y, box.y0, box.y1); }
     if (!moved) break;
   }
   return out;
