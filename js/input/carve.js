@@ -41,9 +41,9 @@ function startManualStroke() {
   state.isManualDragging = true;
 }
 
-/** Moves the chisel to (x, z). A press that starts off the work is refused and moves nothing. */
+/** Moves the chisel to (x, z). A press past the end of the stock is refused and moves nothing. */
 function aimChisel(x, z, press) {
-  if (press && !pressOnWork(x - CHUCK_FACE_X, z, stock.len)) return false;
+  if (press && !pressOnWork(x - CHUCK_FACE_X, stock.len)) return false;
   setChiselTarget(x, z);
   return true;
 }

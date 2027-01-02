@@ -3,8 +3,8 @@
 // tested exactly, not by sampling.
 
 // ---- Hand tools -----------------------------------------------------------------
-/** A press cuts only if it starts on the near side of the axis (z >= 0) and short of the end (x <= len). */
-export const pressOnWork = (x, z, len) => z >= 0 && x <= len;
+/** A press past the end of the stock does not cut. The far side of the axis stays allowed: in an angled view the top of the bar projects there. */
+export const pressOnWork = (x, len) => x <= len;
 
 /** How much further in one stroke may take a slice: `maxDepth` below `startR`, its radius when the stroke began. */
 export const strokeRoom = (from, startR, maxDepth) => Math.max(0, from - (startR - maxDepth));

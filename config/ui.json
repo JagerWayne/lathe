@@ -58,10 +58,11 @@
     "_about": "A short note after an update, shown once on the first load of that version. Keys are the version numbers in config/version.json: the entry for the release being pushed must have the same number. Nothing shows for a version with no entry.",
     "close": "Got it",
     "notes": {
-      "0.65": {
+      "0.66": {
         "title": "What's new",
         "items": [
-          "A tidy-up behind the scenes. Nothing looks different."
+          "Hand tools: depth is now a real limit for each stroke, so no more plunging to the centre; one stroke is one Undo.",
+          "Fixed: lifting another finger, gaps when sanding fast, and a false MOTOR STALL at start-up."
         ]
       }
     }
