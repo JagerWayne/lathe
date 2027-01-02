@@ -1213,5 +1213,6 @@ body:has(dialog[open]) .whats-new { display: none; }
 :focus-visible { outline: 2px solid var(--yellow); outline-offset: 2px; }
 .design-seg .btn:focus-visible, .dz-seg .btn:focus-visible, .dz-stack :focus-visible { outline-offset: -3px; }
 .design-seg .btn[aria-pressed="true"]:focus-visible, .dz-seg .btn[aria-pressed="true"]:focus-visible { outline-color: #1b212c; }
-.gc-code:focus-within { outline: 2px solid var(--yellow); }
+.dz-stack .btn.primary:focus-visible { outline-color: #1b212c; }
+.gc-scroll:focus-within { outline: 2px solid var(--yellow); outline-offset: -2px; }
 .design-dialog:focus-visible { outline: none; }

@@ -197,6 +197,8 @@
 .dz-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
 .dz-tile-wrap { position: relative; }
 .dz-tile { min-height: 64px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 4px 2px; font-size: 14px; line-height: 1.1; }
+/* A saved shape: the delete x has the top corner, the icon and name sit under it */
+.dz-tile-wrap .dz-tile { width: 100%; padding-top: 46px; overflow-wrap: anywhere; }
 .dz-tile svg { width: 22px; height: 22px; }
 .dz-tile svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .dz-tile-wrap .dz-del { position: absolute; top: 0; right: 0; min-width: 44px; min-height: 44px; padding: 0; font-size: 20px; line-height: 1; background: #0b0e13; }
