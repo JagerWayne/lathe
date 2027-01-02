@@ -249,8 +249,10 @@
   <button id="update-note" class="update-note" type="button" hidden>New version ready, tap to reload</button>
 
   <aside id="whats-new" class="whats-new" role="status" hidden>
-    <h2 id="whats-new-title"></h2>
-    <ul id="whats-new-items"></ul>
+    <details>
+      <summary id="whats-new-title"></summary>
+      <ul id="whats-new-items"></ul>
+    </details>
     <button class="btn primary" type="button" id="whats-new-close"></button>
   </aside>
 
@@ -379,6 +381,7 @@
       <button class="btn" type="button" id="design-redo" disabled></button>
       <button class="btn primary" type="button" id="design-write" disabled></button>
     </header>
+    <p id="design-guide" class="design-guide" role="status" hidden><span id="design-guide-text"></span><button class="btn" type="button" id="design-guide-skip"></button></p>
     <p id="design-status" class="design-status" role="status"><span id="design-status-text"></span></p>
     <p id="design-estimate" class="design-estimate" hidden></p>
     <div class="design-viewbar">

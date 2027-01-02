@@ -12,7 +12,7 @@ import { checkDesign, profilePoints, designProgram, flankProblem } from '../modu
 import { say } from '../modules/design-text.js';
 import { createFields } from './design-fields.js';
 import { estimateDesign } from '../modules/design-estimate.js';
-import { normalise, fromStored, toStored, FEATURES, midRFor } from '../modules/design-common.js';
+import { normalise, fromStored, toStored, FEATURES, midRFor, dimLines } from '../modules/design-common.js';
 import * as thread from '../modules/design-thread.js';
 import * as shapes from '../modules/design-shapes.js';
 import { designFromStl } from '../modules/design-from-stl.js';
@@ -21,6 +21,7 @@ import { createView } from '../modules/design-view.js';
 import { fitView, geoFor, zoomAt, panBy, pinchView, snapPoint, lockAxis } from '../modules/side-view.js';
 import { ask } from './ask.js';
 import { cleanName, draftPart, needsOverwrite } from '../modules/part-names.js';
+import { guideStep } from '../modules/prefs.js';
 
 const t = CONFIG.ui.designer;
 const $ = (id) => document.getElementById(id);
@@ -48,6 +49,7 @@ const DRAFT = 'lathe-design-draft';               // kept while the page is open
 const SAVED = 'lathe-designs';                    // named designs on this phone
 const DRAFT_PART = 'lathe-design-part';          // the part on screen: its name, and the saved design it came from
 const MINE = 'lathe-my-shapes';                   // shapes the user saved from the designer on this phone
+const GUIDE = 'lathe-design-guide';              // set: the first-run strip is not shown again
 const PLACE_TEXT = { before: t.placeBefore, after: t.placeAfter, replace: t.placeReplace, start: t.placeFree, end: t.placeChuck };
 // Picture menu icons: small SVG shapes, stroke only. An item's icon, else its id, picks one; the rest get the default.
 const ICON = {
@@ -120,6 +122,23 @@ const part0 = draftPart(read(DRAFT_PART));
 let name = part0.name;                            // the part's name, kept with the draft
 let savedAs = part0.savedAs;                      // the saved design it was opened from or saved as
 let untouched = same(design, DEFAULT);            // nothing the user has made: replacing it asks nothing
+let guide = null;                                 // the first-run strip's step (prefs.js guideStep); null: not started
+const guideDone = () => { try { return !!localStorage.getItem(GUIDE); } catch { return false; } };
+
+/** Moves the first-run strip on. It is not shown again once Skipped or once its third step is reached. */
+function advanceGuide(event = {}) {
+  if (guide === null) return;
+  guide = guideStep(guide, { sections: design.sections.length, ...event });
+  if (guide >= 2) { try { localStorage.setItem(GUIDE, '1'); } catch { /* blocked: kept until reload */ } }
+}
+function renderGuide() {
+  if (guide === null && !add && !design.sections.length && !guideDone()) guide = 0;
+  advanceGuide();
+  const on = guide !== null && guide < 3;
+  dialog.classList.toggle('dz-guiding', on);
+  $('design-guide').hidden = !on || !!add || panelMode === 'menu';
+  if (on) $('design-guide-text').textContent = `${guide + 1}/3 · ${t.guide[guide]}`;
+}
 
 const shown = () => (add ? (add.preview ?? design) : design);   // the design the views and chips show
 const shownSel = () => (add ? add.selection : selection);
@@ -197,6 +216,9 @@ function apply(result) {
 function commit() {
   note = { text: '', err: false };
   untouched = false;
+  const sizes = (d) => JSON.stringify(d.sections.map((s) => [s.len, s.r1, s.r2, s.midR]));
+  const last = history.current();
+  advanceGuide({ sized: last.sections.length === design.sections.length && sizes(last) !== sizes(design) });
   if (bad && sameSel(bad.sel, selection)) { if (bad.patch) retryBad(); }   // another size may have made room for it
   else bad = null;
   if (JSON.stringify(design) !== JSON.stringify(history.current())) history.push(clone(design));
@@ -431,6 +453,7 @@ function drawEditor() {
   }
   nodes.push(
     ...design.sections.map((s, i) => el('text', { x: g.x(Z[i] + s.len / 2), y: H - 6, class: 'dz-len' }, `${fmt(s.len)}`)),
+    ...dimNodes(g),
     ...handles().map((h) => {
       const group = el('g', {});
       const x = g.x(h.z);
@@ -441,6 +464,23 @@ function drawEditor() {
   );
   svg.replaceChildren(...nodes);
 }
+
+/** The open card's dimension lines; the focused field's one is highlighted. */
+function dimNodes(g) {
+  if (add || panelMode) return [];
+  const focus = focusedKey();
+  const nodes = dimLines(design, selection).map((d) => {
+    let x0 = g.x(d.from.z), x1 = g.x(d.to.z);
+    let y0 = g.y(d.from.r), y1 = g.y(d.to.r);
+    if (d.from.r === d.to.r) { y0 -= 10; y1 -= 10; }
+    else if (d.toward !== undefined) { const dx = Math.sign(g.x(d.toward) - x0) * 5; x0 += dx; x1 += dx; }
+    const ticks = y0 === y1 ? `M${x0} ${y0 - 6}v12M${x1} ${y1 - 6}v12` : `M${x0 - 6} ${y0}h12M${x1 - 6} ${y1}h12`;
+    return el('path', { d: `M${x0} ${y0}L${x1} ${y1}${ticks}`, class: `dz-dim${d.key === focus ? ' on' : ''}`, 'data-key': d.key });
+  });
+  return nodes.sort((a) => (a.classList.contains('on') ? 1 : -1));   // the highlighted one on top
+}
+/** The field of the open card that has the focus (its box, list or − / + button). */
+const focusedKey = () => document.activeElement?.closest?.('#design-panel .dz-card.open [data-key]')?.dataset.key ?? null;
 
 // Side view gestures. One finger on a corner drags it (locked to the dominant axis once it moves LOCK_PX); one
 // finger elsewhere pans, or picks a section if it does not move; two fingers pinch-zoom and pan; the wheel zooms at
@@ -642,10 +682,16 @@ function midSwitch(sel) {
   return seg;
 }
 
+/** "Ø = diameter", once per card or form: under its first Ø field. */
+function diaHelp(fields) {
+  const i = fields.findIndex((fd) => fd.label.includes('Ø'));
+  return i < 0 ? fields : fields.map((fd, k) => (k === i ? { ...fd, help: t.diaHelp } : fd));
+}
+
 function cardBody(sel) {
   const body = div('dz-fields dz-card-body');
   const done = () => { if (JSON.stringify(design) !== JSON.stringify(history.current())) commit(); };
-  body.append(...fieldsFor(sel).map((fd) => {
+  body.append(...diaHelp(fieldsFor(sel)).map((fd) => {
     const make = (v) => (fd.patch ? fd.patch(v, itemAt(sel)) : { [fd.key]: v });
     return fieldRow(fd, () => (fd.get ?? ((x) => x?.[fd.key]))(itemAt(sel)),
       (v, final, text) => setPatch(sel, make(v), final, { fd, make, value: v, text }), done,
@@ -710,11 +756,11 @@ function renderStack() {
     fresh.disabled = blankNow;
     top.append(para(blankNow ? '' : t.freeEnd, 'dz-end'), fresh);
     list.append(top);
-    if (blankNow) list.append(para(t.blankHint, 'design-hint'));
+    if (blankNow) list.append(para(t.blankHint, 'design-hint dz-blank'));
     else list.append(...cards('section'), para(t.chuckEnd, 'dz-end'));
     if (design.bore.length) list.append(heading(t.holes), ...cards('bore'));
     if (design.features.length) list.append(heading(t.features), ...cards('feature'));
-    if (!blankNow) list.append(tick(t.partOff, design.partOff, (on) => { design = { ...design, partOff: on }; commit(); return true; }, 'dz-check dz-partoff'));
+    if (!blankNow) list.append(tick(t.partOff, design.partOff, (on) => { design = { ...design, partOff: on }; commit(); return true; }, 'dz-check dz-partoff'), para(t.partOffHelp, 'dz-help'));
     const row = div('dz-addrow');
     const hole = btn(t.addHole, () => apply(addHole(design, LIMITS)), 'btn primary');
     hole.disabled = blankNow;
@@ -888,7 +934,9 @@ function addForm() {
     seg.append(...picks);
     body.append(seg);
   }
-  for (const fd of add.fields) {
+  // "offset" and "pos" are measured from the selected section's own open end
+  const fields = add.fields.map((fd) => (fd.key === 'offset' || fd.key === 'pos' ? { ...fd, help: t.offsetHelp } : fd));
+  for (const fd of diaHelp(fields)) {
     body.append(fieldRow({ step: STEP[fd.key] ?? 1, ...fd, int: fd.int ?? INTS.includes(fd.key) }, () => add.values[fd.key], (v) => formSet(fd.key, v), () => {}));
   }
   return body;
@@ -948,7 +996,7 @@ function fieldsFor(sel) {
     if (FEATURE_DIA.includes(k)) {                   // a cutter size (cross hole) is picked from the list of diameters
       const sizes = SIZE_LISTS[f.type]?.dia;
       out.push(diaField(k, t.fields.dia, sizes ? { options: sizeOptions(sizes, 2 * f[k]), num: true } : {}));
-    } else if (k === 'pitch') out.push({ key: k, label: t.fields.pitch, options: sizeOptions(f.type === 'knurl' ? CONFIG.gcode.designProgram.knurl.pitchesMm : PITCHES, f.pitch), num: true });
+    } else if (k === 'pitch') out.push({ key: k, label: t.fields.pitch, help: f.type === 'thread' ? t.pitchHelp : undefined, options: sizeOptions(f.type === 'knurl' ? CONFIG.gcode.designProgram.knurl.pitchesMm : PITCHES, f.pitch), num: true });
     else if (k === 'pattern') out.push({ key: k, label: t.fields.pattern, options: CONFIG.gcode.designProgram.knurl.patterns.map((p) => [String(p), t.patterns[p]]), num: true });
     else if (list) out.push({ key: k, label: t.fields[k], options: sizeOptions(list, f[k]), num: true });
     else out.push({ key: k, label: t.fields[k], step: STEP[k] ?? 1, int: INTS.includes(k) });
@@ -1022,6 +1070,7 @@ export async function openDesigner({ next = null, partName = '', from = null, as
     dialog.showModal();
     view ??= createView($('design-3d'), {
       onSelect: (sel) => { if (!add) select(sel); },
+      labels: { free: t.freeEnd, chuck: t.chuckEnd },
       // A size tapped in the view: its box (len, r1 or r2 of the selected section)
       onDim: (key) => { if (!add && selection) focusField(key); },
       // A drag reports the section's length and the radius of the end dragged; done=true at release
@@ -1180,9 +1229,10 @@ function setViewMode(mode) {
 const isHole = (sel) => sel?.kind === 'bore' || (sel?.kind === 'feature' && shown().features[sel.index]?.type === 'crossHole');
 function renderView() {
   if (!dialog.open) return;
+  const dims = !add && !panelMode && !!selection;
   if (viewMode === '3d') {
     const editing = (!panelMode && !!selection) || !!add;   // edit: a handle at each end of the selected section
-    view?.show(shown(), shownSel(), { mode: editing ? 'edit' : 'select', reveal: isHole(shownSel()) });
+    view?.show(shown(), shownSel(), { mode: editing ? 'edit' : 'select', reveal: isHole(shownSel()), dims, focus: focusedKey() });
   } else drawEditor();
 }
 
@@ -1195,6 +1245,7 @@ function renderAll() {
   renderMessages();
   renderHeader();
   renderPanel();
+  renderGuide();
   partState();
   renderView();
 }
@@ -1237,6 +1288,7 @@ $('design-write').addEventListener('click', () => {
   if (!out.text) return flash((out.warnings ?? []).join(' ') || t.failed, true);   // no free tool station
   const added = Object.keys(out.toolsToAdd ?? {});
   if (added.length) setSettings({ tools: out.toolsToAdd });
+  advanceGuide({ over: true });
   dialog.close();
   const newNote = added.length ? t.toolAdded.replace('{station}', added.join(', ')) : '';
   const warnings = (out.warnings ?? []).join(' ');
@@ -1249,7 +1301,15 @@ $('design-title').textContent = t.title;
 $('design-close').textContent = t.close;
 $('design-undo').textContent = t.undo;
 $('design-redo').textContent = t.redo;
-$('design-write').textContent = t.write;
+$('design-write').replaceChildren(
+  Object.assign(document.createElement('span'), { textContent: t.write }),
+  Object.assign(document.createElement('small'), { textContent: t.writeSub })
+);
+$('design-guide-skip').textContent = t.guideSkip;
+$('design-guide-skip').addEventListener('click', () => { advanceGuide({ over: true }); renderGuide(); renderView(); });
+// The focused field's dimension line: only the view is redrawn, so the keyboard stays open
+$('design-panel').addEventListener('focusin', renderView);
+$('design-panel').addEventListener('focusout', () => requestAnimationFrame(renderView));
 $('design-view-3d').textContent = t.view3d;
 $('design-view-side').textContent = t.viewSide;
 

@@ -142,6 +142,38 @@ export function geometry(sections) {
   });
 }
 
+/**
+ * The dimension lines of one card: [{ key (its field), from, to, toward? }], points {z, r} in mm (r below 0: under the
+ * axis). toward: a diameter line sits at an end face, and this is the z to nudge it towards.
+ */
+export function dimLines(design, sel) {
+  const item = sel && design[{ section: 'sections', bore: 'bore', feature: 'features' }[sel.kind]]?.[sel.index];
+  if (!item || !design.sections.length) return [];
+  const across = (key, z, r, toward) => ({ key, from: { z, r }, to: { z, r: -r }, toward });
+  const along = (key, z0, z1, r) => ({ key, from: { z: z0, r }, to: { z: z1, r } });
+  if (sel.kind !== 'feature') {
+    const g = geometry(design[sel.kind === 'bore' ? 'bore' : 'sections'])[sel.index];
+    const mids = item.shape === 'spline' ? item.midR : [];
+    const mid = (g.s0 + g.s1) / 2;
+    const out = [along('len', g.s0, g.s1, Math.max(item.r1, item.r2, ...mids)), across('r1', g.s0, item.r1, mid)];
+    if (sel.kind === 'section' || item.r1 !== item.r2) out.push(across('r2', g.s1, item.r2, mid));   // a straight hole has one Ø
+    mids.forEach((r, k) => out.push(across(`mid${k}`, g.s0 + ((k + 1) * item.len) / (mids.length + 1), r, mid)));
+    return out;
+  }
+  const top = Math.max(...profilePoints(design).map((p) => p.r));
+  const width = item.width !== undefined ? 'width' : 'len';
+  const len = item[width] ?? 0;
+  const mid = item.at + len / 2;                    // a side hole's "at" is its centre
+  const out = [];
+  if (item.at > 0) out.push(along('at', 0, item.at, top));
+  if (len > 0) out.push(along(width, item.at, item.at + len, top));
+  if (item.holeR > 0) out.push(along('holeR', item.at - item.holeR, item.at + item.holeR, top));
+  if (item.floorR > 0) out.push(across('floorR', mid, item.floorR));
+  if (item.across > 0) out.push(across('across', mid, item.across / 2));
+  if (item.depth > 0) out.push({ key: 'depth', from: { z: mid, r: top }, to: { z: mid, r: top - item.depth } });
+  return out;
+}
+
 // One-way arc through both ends: a quarter circle or less, or it would turn back on itself and G71
 // could not rough it. The longer of the two sides (length, radius step) decides where the centre is.
 // A narrowing section (a bore: r2 < r1) gets its centre from the chord instead. "Convex" means the arc

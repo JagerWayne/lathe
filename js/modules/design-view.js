@@ -6,6 +6,8 @@
 //                           onEdge(sectionIndex, 'start'|'end') })
 //     -> { show(design, selection, { mode }), resetView(), dispose() }
 // selection = null | { kind: 'section'|'bore'|'feature', index }
+// opts.dims: draw the selection's dimension lines; opts.focus: the field whose line is highlighted.
+// labels: { free, chuck } end tags.
 // reveal: true turns Cutaway on (an end hole is inside); when it turns false again, the user's own setting returns.
 // mode 'select' (default): + markers add a section before/after the selected one.
 // mode 'edit': a handle at each end of the selected section instead. Dragging it along the axis sets len,
@@ -15,7 +17,7 @@
 //   calls onEdge. The selected section's size labels (length, Start, End diameter) are tappable: onDim(key).
 // The design's radii may get smaller towards the chuck (balls, necks): nothing here assumes they grow.
 import * as THREE from 'three';
-import { shapeAt, geometry as spans, profilePoints, lengthOf } from './design-common.js';
+import { shapeAt, geometry as spans, profilePoints, lengthOf, dimLines } from './design-common.js';
 
 const FOV = 30;
 const BASE_ANGLES = 48;
@@ -45,6 +47,9 @@ background:rgba(20,24,32,.85);border:1px solid #5b6577;border-radius:10px;paddin
 .dv-ui .dv-add{position:absolute;width:52px;height:52px;min-width:0;min-height:0;padding:0;margin:0;border-radius:50%;
 border:2px solid #fff;background:#2f6fd6;color:#fff;font-size:30px;line-height:1;transform:translate(-50%,-50%);
 box-shadow:0 2px 8px rgba(0,0,0,.5)}
+.dv-lines{position:absolute;inset:0;width:100%;height:100%;fill:none;stroke:#cbd5e1;stroke-width:1.5}
+.dv-lines .on{stroke:#ffd166;stroke-width:3.5}
+.dv-ui .dv-dim.on{border-color:#ffd166;color:#ffd166}
 .dv-label{position:absolute;transform:translate(-50%,0);padding:2px 6px;border-radius:6px;background:rgba(20,24,32,.75);
 color:#dfe5ef;font-size:12px;white-space:nowrap;pointer-events:none}
 .dv-ui .dv-dim{position:absolute;min-width:0;min-height:34px;padding:0 8px;font-size:13px;background:rgba(20,24,32,.82);
@@ -167,7 +172,8 @@ function classify(design, z, r, theta) {
 
 /** The 3D view inside `container` (give it a height). One WebGL context: call dispose() when the dialog closes. */
 export function createView(container, {
-  onSelect = () => {}, onInsert = () => {}, onDim = () => {}, onDrag = () => {}, onEdge = () => {}
+  onSelect = () => {}, onInsert = () => {}, onDim = () => {}, onDrag = () => {}, onEdge = () => {},
+  labels = { free: 'Open end', chuck: 'Held end (chuck)' }
 } = {}) {
   addStyle();
   if (getComputedStyle(container).position === 'static') container.style.position = 'relative';
@@ -226,16 +232,16 @@ export function createView(container, {
     });
     return b;
   };
-  const before = marker('before', 'Add a section before the selected one (free end side)');
-  const after = marker('after', 'Add a section after the selected one (chuck side)');
+  const before = marker('before', 'Add a section before the selected one (open end side)');
+  const after = marker('after', 'Add a section after the selected one (held end side)');
   const label = (text) => {
     const l = document.createElement('div');
     l.className = 'dv-label';
     l.textContent = text;
     return l;
   };
-  const freeLabel = label('Free end');
-  const chuckLabel = label('Chuck');
+  const freeLabel = label(labels.free);
+  const chuckLabel = label(labels.chuck);
   // The selected section's sizes: tappable, so the caller can ask for a number to type in
   const dim = (k) => {
     const b = button('');
@@ -252,7 +258,11 @@ export function createView(container, {
     handleEl[end].hidden = true;
     handleEl[end].setAttribute('aria-hidden', 'true');
   }
-  ui.append(tools, before, after, freeLabel, chuckLabel, dims.len, dims.r1, dims.r2, handleEl.start, handleEl.end);
+  const SVG = 'http://www.w3.org/2000/svg';
+  const lines = document.createElementNS(SVG, 'svg');
+  lines.setAttribute('class', 'dv-lines');
+  lines.setAttribute('aria-hidden', 'true');
+  ui.append(lines, tools, before, after, freeLabel, chuckLabel, dims.len, dims.r1, dims.r2, handleEl.start, handleEl.end);
   container.append(canvas, ui);
 
   let part = null;                 // {mesh, geo, base, colAttr, zOf, inOf, total, maxR}
@@ -260,6 +270,7 @@ export function createView(container, {
   let key = '';
   let selection = null;
   let mode = 'select';             // 'select' | 'edit'
+  let showDims = false, focus = null;
   let drag = null;                 // an edit drag in progress: see onDown
   let cut = false;
   let revealed = false, cutBefore = false;
@@ -340,6 +351,8 @@ export function createView(container, {
     }
     selection = sel ?? null;
     mode = opts.mode === 'edit' ? 'edit' : 'select';
+    showDims = !!opts.dims;
+    focus = opts.focus ?? null;
     if (!!opts.reveal !== revealed) {               // only on a change, so the button still works while the card is open
       revealed = !!opts.reveal;
       if (revealed) cutBefore = cut;
@@ -452,7 +465,30 @@ export function createView(container, {
     return classify(design, wx * 10, Math.hypot(wy, wz) * 10, Math.atan2(wz, wy));
   }
 
+  // Drawn over the part in the x-y plane; a length line sits a few px above, a diameter line a few px inside its end
+  function drawLines() {
+    const at = (p) => project(p.z / 10, p.r / 10, 0);
+    const list = showDims && part ? dimLines(design, selection) : [];
+    lines.replaceChildren(...list.map((d) => {
+      const a = at(d.from), b = at(d.to);
+      if (d.from.r === d.to.r) { a.y -= 10; b.y -= 10; }
+      else if (d.toward !== undefined) {
+        const dx = Math.sign(project(d.toward / 10, 0, 0).x - project(d.from.z / 10, 0, 0).x) * 5;
+        a.x += dx; b.x += dx;
+      }
+      const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+      const tx = (-(b.y - a.y) / len) * 6, ty = ((b.x - a.x) / len) * 6;   // the end ticks
+      const path = document.createElementNS(SVG, 'path');
+      path.setAttribute('d', `M${a.x} ${a.y}L${b.x} ${b.y}M${a.x - tx} ${a.y - ty}l${2 * tx} ${2 * ty}M${b.x - tx} ${b.y - ty}l${2 * tx} ${2 * ty}`);
+      path.dataset.key = d.key;
+      path.classList.toggle('on', d.key === focus);
+      return path;
+    }).sort((p, q) => p.classList.length - q.classList.length));   // the highlighted one on top
+    for (const [k, b] of Object.entries(dims)) b.classList.toggle('on', showDims && k === focus);
+  }
+
   function placeOverlay(w, h) {
+    drawLines();
     const sec = selection?.kind === 'section' ? design?.sections?.[selection.index] : null;
     const g = sec ? spans(design.sections)[selection.index] : null;
     const edit = mode === 'edit' && !!g;
@@ -469,9 +505,14 @@ export function createView(container, {
       el.style.top = `${p.y}px`;
     };
     // The end tags sit beyond the ends on the axis, clear of the sizes
-    const tag = (p) => ({ x: clamp(p.x, 48, w - 48), y: p.y });   // a long part runs to the edge of a phone
-    place(freeLabel, tag(at(-0.9, 0, 0)));
-    place(chuckLabel, tag(at(part.total / 10 + 0.9, 0, 0)));
+    // side: the tag grows away from the part, so it stays off the end's diameter line
+    const tag = (el, p, side) => {
+      el.hidden = false;                              // shown first: a hidden tag has no width
+      const half = el.offsetWidth / 2;
+      place(el, { x: clamp(p.x + side * half, half + 4, w - half - 4), y: p.y });   // a long part runs to the edge of a phone
+    };
+    tag(freeLabel, at(-0.4, 0, 0), -1);
+    tag(chuckLabel, at(part.total / 10 + 0.4, 0, 0), 1);
     // The selected section's length above it, its Start and End diameters below each end
     const GAP = 0.6;   // cm
     if (g) {

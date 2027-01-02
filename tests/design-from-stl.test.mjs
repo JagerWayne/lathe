@@ -184,7 +184,7 @@ test('a bore from the chuck end (big end) is listed, not modelled', () => {
   };
   const { design, warnings } = read(toStl(stlOf(truth)), LIMITS);
   assert.deepEqual(design.bore, []);
-  assert.ok(warnings.some((w) => /chuck end/.test(w)), JSON.stringify(warnings));
+  assert.ok(warnings.some((w) => /held end/.test(w)), JSON.stringify(warnings));
 });
 
 test('regular flats (two sides) become a flats feature', () => {

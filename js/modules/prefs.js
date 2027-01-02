@@ -22,6 +22,16 @@ export function messageMs(text, cfg) {
 }
 
 /**
+ * The designer's first-run strip: step 0 "add a cylinder", 1 "tap its numbers", 2 "write G-code"; 3 = gone.
+ * sections: how many the part has. sized: a size was just changed. over: Skip, or G-code was written.
+ */
+export function guideStep(step, { sections = 0, sized = false, over = false }) {
+  if (over || step >= 3) return 3;
+  if (step === 0) return sections > 0 ? 1 : 0;
+  return step === 1 && sized ? 2 : step;
+}
+
+/**
  * The update note to show now, or null. previous: the version stored at the last load (null if none).
  * firstVisit: nothing is stored and the tips were never seen, so there is nothing to update from.
  */

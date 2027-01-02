@@ -249,7 +249,7 @@ const ITEMS = {
   },
   gear: {
     label: 'Gear', places: ['on'], fields: FORM.gear,
-    make: (v, c) => (c.g.s0 > 0 ? { error: 'A gear can only be cut at the free end. Select section 1 first.' } : onFeatures(c, c.design, [{ type: 'gear', at: r3(c.g.s0), width: r3(c.s.len), module: v.module, teeth: v.teeth }], 0, 'Cannot add a gear'))
+    make: (v, c) => (c.g.s0 > 0 ? { error: 'A gear can only be cut at the open end. Select section 1 first.' } : onFeatures(c, c.design, [{ type: 'gear', at: r3(c.g.s0), width: r3(c.s.len), module: v.module, teeth: v.teeth }], 0, 'Cannot add a gear'))
   },
   repeat: {
     label: 'Repeat', places: ['on'], fields: FORM.repeat,

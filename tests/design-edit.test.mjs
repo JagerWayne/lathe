@@ -246,8 +246,8 @@ test('move swaps a section with its neighbour; a feature goes with the section i
 test('move refuses a feature across the two sections, and the ends of the list', () => {
   const d = design([sec(10, 12), sec(10, 16)], [{ type: 'groove', side: 'out', at: 8, width: 4, dia: 10 }]);
   assert.match(E.move(d, sel('section', 1), -1, limits).error, /crosses the section edge/);
-  assert.match(E.move(d, sel('section', 0), -1, limits).error, /free end/);
-  assert.match(E.move(d, sel('section', 1), 1, limits).error, /chuck end/);
+  assert.match(E.move(d, sel('section', 0), -1, limits).error, /open end/);
+  assert.match(E.move(d, sel('section', 1), 1, limits).error, /held end/);
 });
 
 test('a move that adds a checkDesign problem is still made', () => {

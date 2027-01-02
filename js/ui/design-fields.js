@@ -15,7 +15,7 @@ export function createFields({ t, btn, fmt, sync }) {
 
   /**
    * One field: a select, or big − / + buttons with the typed value between them. fd: { key, label, options?, num?, int?,
-   * step?, min?, next? }. get() is the value now; set(v, final, text) takes a value (final: it is taken, not a passing
+   * step?, min?, next?, help? (a line saying what the size means) }. get() is the value now; set(v, final, text) takes a value (final: it is taken, not a passing
    * keystroke; text: what the box shows); done() runs when the box is left. state(): null, or
    * { message, text?, warn?, fixes: [{ label, run }] } for the line under the field; text is a refused entry, which
    * stays in the box. invalid(text): the box holds no usable number.
@@ -26,6 +26,7 @@ export function createFields({ t, btn, fmt, sync }) {
     row.append(Object.assign(document.createElement('span'), { className: 'dz-label', textContent: fd.label }));
     const slot = Object.assign(div('dz-field-msg'), { id: `dz-msg-${fd.key}-${ids++}` });
     slot.setAttribute('aria-live', 'polite');
+    const help = fd.help ? Object.assign(para(fd.help, 'dz-help'), { id: `${slot.id}-help` }) : null;
     let fixes = [];
     const showMessage = (control) => {
       const s = state();
@@ -33,7 +34,8 @@ export function createFields({ t, btn, fmt, sync }) {
       const key = s ? JSON.stringify([s.message, !!s.warn, fixes.map((f) => f.label)]) : '';
       row.classList.toggle('bad', !!s && !s.warn);
       control.setAttribute('aria-invalid', String(!!s && !s.warn));
-      if (s) control.setAttribute('aria-describedby', slot.id);
+      const ids = [help?.id, s && slot.id].filter(Boolean).join(' ');
+      if (ids) control.setAttribute('aria-describedby', ids);
       else control.removeAttribute('aria-describedby');
       if (slot.dataset.key === key) return s;   // unchanged: the buttons stay put under the finger
       slot.dataset.key = key;
@@ -52,7 +54,7 @@ export function createFields({ t, btn, fmt, sync }) {
       const num = fd.num ?? typeof fd.value === 'number';
       s.addEventListener('change', () => set(num ? Number(s.value) : s.value, true, s.value));
       sync(() => { s.value = String(showMessage(s)?.text ?? get()); });
-      row.append(s, slot);
+      row.append(s, ...(help ? [help] : []), slot);
       return row;
     }
     const int = !!fd.int;
@@ -90,7 +92,7 @@ export function createFields({ t, btn, fmt, sync }) {
       showMessage(input);
       if (document.activeElement !== input) input.value = shown();
     });
-    row.append(stepper, slot);
+    row.append(stepper, ...(help ? [help] : []), slot);
     return row;
   }
 

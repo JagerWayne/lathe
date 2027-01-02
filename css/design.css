@@ -32,7 +32,15 @@
   border-bottom: 1px solid var(--border);
 }
 .design-head .btn { min-height: 44px; padding: 0 10px; flex: 0 0 auto; }
-#design-write { flex: 1 1 auto; min-width: 0; }
+#design-write { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.15; }
+#design-write small { font-size: 11px; font-weight: 500; }
+.design-guide { flex-shrink: 0; display: flex; align-items: center; gap: 8px; margin: 0; padding: 2px 10px; background: #3a3016; color: #fde68a; font-size: 14px; }
+.design-guide[hidden], .dz-guiding .dz-blank { display: none; }
+.design-guide span { flex: 1 1 0; min-width: 0; }
+.design-guide .btn { min-height: 44px; flex: 0 0 auto; }
+.dz-help { flex: 0 0 100%; margin: -4px 0 0; font-size: 14px; line-height: 1.25; color: var(--text-dim); }
+.dz-dim { fill: none; stroke: #cbd5e1; stroke-width: 1.5; pointer-events: none; }
+.dz-dim.on { stroke: #ffd166; stroke-width: 3.5; }
 #design-write:disabled { opacity: 0.5; }
 .design-status {
   flex-shrink: 0;

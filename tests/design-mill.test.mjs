@@ -62,7 +62,7 @@ test('flats: refused when the chord is wider than the widest end mill', () => {
 test('flats: sides, across and length are checked', () => {
   assert.match(messages(design([sec(30, 24)], [{ type: 'flats', at: 0, len: 30, sides: 9, across: 20 }]))[0], /need 1 to 8 sides/);
   assert.match(messages(design([sec(30, 24)], [{ type: 'flats', at: 0, len: 30, sides: 6, across: 30 }]))[0], /too wide: this section is only 24 mm/);
-  assert.match(messages(design([sec(30, 24)], [{ type: 'flats', at: 20, len: 20, sides: 1, across: 20 }]))[0], /past the chuck end/);
+  assert.match(messages(design([sec(30, 24)], [{ type: 'flats', at: 20, len: 20, sides: 1, across: 20 }]))[0], /past the held end/);
 });
 
 test('slots: the width must be an end mill size; the slot is cut at each of its positions', () => {
