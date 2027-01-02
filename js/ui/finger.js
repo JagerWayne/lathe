@@ -15,6 +15,9 @@ let lockedZ = null;      // the depth kept by Straight, set by the stroke's firs
 let view = canvas;       // the view the finger is on
 let frame = 0;
 
+/** True while the stroke under way is on the top view. */
+export const strokeOnPip = () => state.isManualDragging && view !== canvas;
+
 /** Where the tool is aimed for this pointer event, as [clientX, clientY]. */
 export function fingerAim(e) {
   if (e.type === 'pointerdown') {

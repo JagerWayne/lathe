@@ -15,6 +15,7 @@ import { getMountedToolSpec, getChiselSpec } from '../sim/tools.js';
 import { cDisplayAngle } from '../sim/live.js';
 import { drawBlueprintOverlay } from '../project/blueprint.js';
 import { zoomView } from './pip-zoom.js';
+import { strokeOnPip } from './finger.js';
 
 const style = CONFIG.view.pip;
 const pipHudCanvas = document.getElementById('pip-hud');
@@ -171,7 +172,7 @@ function targetFor(width, height) {
   return target;
 }
 
-let held = null;   // the hand tool when its stroke began
+let held = null;   // the tool when a stroke on the top view began
 
 export function renderPiP() {
   if (state.pipMode === 'off') return;
@@ -196,10 +197,10 @@ export function renderPiP() {
   const buffer = every > 1 ? targetFor(rect.width, rect.height) : null;
   if (!stale && buffer) return show(rect, buffer);
 
-  // The view holds still during a hand stroke, so the tool stays where the finger aims it.
+  // The view holds still during a stroke on it, so the tool stays where the finger aims it.
   // Taken only on drawn frames, so it always matches what the camera shows.
   const manual = state.carvingMode === 'manual';
-  if (!held || !(manual && state.isManualDragging)) {
+  if (!held || !(manual && strokeOnPip())) {
     held = { x: manual ? state.manualWorldX : getToolWorldX(), z: manual ? state.manualWorldZ : state.carriageZ };
   }
 
