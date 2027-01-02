@@ -1220,3 +1220,12 @@ body:has(dialog[open], #collision-toast.show, #update-note:not([hidden])) .whats
 .dz-stack .btn.primary:focus-visible { outline-color: #1b212c; }
 .gc-scroll:focus-within { outline: 2px solid var(--yellow); outline-offset: -2px; }
 .design-dialog:focus-visible { outline: none; }
+
+/* Shape guide (Hand tools card, and the match under the carving banner) */
+.sg { display: flex; flex-direction: column; gap: 8px; }
+.sg select { min-height: 44px; width: 100%; font: inherit; color: var(--text); background: var(--surface-solid); border: 1px solid var(--border); border-radius: 10px; padding: 0 10px; }
+.sg-status, .sg-legend { margin: 0; font-size: 13px; line-height: 1.4; }
+.sg-legend { color: var(--text-dim); }
+.sg-error { border-left: 3px solid var(--yellow); padding-left: 8px; font-weight: 700; }
+.sg-chip { position: fixed; left: 10px; top: min(calc(394px + var(--safe-top)), calc(100vh - 150px)); z-index: 19; min-height: 44px; background: var(--surface); }
+.sg [hidden], .sg-chip[hidden] { display: none; }

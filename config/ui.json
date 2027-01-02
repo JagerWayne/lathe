@@ -45,6 +45,27 @@
       "hint": "Send these details with a description of what you did."
     }
   },
+  "shapeGuide": {
+    "_about": "Hand tools: a target outline on the work. toleranceMm: how far from the line (on the radius) still counts as on target. status takes {match} {proud} {deep} {scale} {length} {tol}; chip is the short line under the carving banner.",
+    "on": "Shape guide: On",
+    "off": "Shape guide: Off",
+    "pick": "Shape to carve",
+    "toleranceMm": 1,
+    "colors": { "outline": "#1d4ed8", "proud": "#9a3412", "on": "#15803d", "deep": "#ff3355" },
+    "status": "Match {match}% (within {tol} mm). Proud {proud}%, too deep {deep}%. Shape at {scale}%, {length} mm long.",
+    "chip": "Match {match}%",
+    "chipNoFit": "Shape does not fit",
+    "legend": "Dashed: target.  /// proud, cut more.  ✕✕✕ too deep.  Solid line: on target.",
+    "errors": {
+      "small": "{name} does not fit this blank: it would be too small to carve. Use a longer or thicker blank.",
+      "thin": "{name} does not fit this blank: its neck would be thin enough to break. Use a thicker blank.",
+      "hollow": "{name} does not fit this tube: it would cut through the wall. Use a solid blank or another shape."
+    },
+    "groupWood": "Wood shapes",
+    "groupSaved": "My parts",
+    "groupSamples": "Samples",
+    "wood": { "beadCove": "Bead and cove", "vase": "Vase", "handle": "Tool handle" }
+  },
   "messages": {
     "_about": "How long a message stays: baseMs for up to freeChars characters, then msPerChar more for each extra character, at most maxMs. historySize: the last messages kept for Settings.",
     "baseMs": 2600,

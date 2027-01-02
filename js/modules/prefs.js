@@ -4,6 +4,7 @@
 // the G-code program and its backup, the tool table and the saved part are not here.
 export const RESET_KEYS = [
   'lathe-settings',              // sound, vibration, light, material, top view, diameter or radius
+  'lathe-shape-guide',         // hand tools: the shape guide, on or off and which shape
   'lathe-graphics',              // Graphics: Auto, High or Fast
   'latheSim.view',               // camera
   'latheSim.pipZoom',            // top view zoom
