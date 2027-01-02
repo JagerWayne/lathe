@@ -39,6 +39,7 @@ export function updateSound() {
     doc_mm: state.cutDepth,
     materialClass: materialDef(state.material).materialClass,
     interrupted: state.interrupted,
-    chatter: state.chatter > CONFIG.physics.chatter.threshold
+    chatter: state.chatter > CONFIG.physics.chatter.threshold,
+    sandGrit: CONFIG.physics.sanding.grits.findIndex((g) => g.id === state.sanding)
   });
 }

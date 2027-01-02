@@ -830,5 +830,14 @@
       { "id": "normal", "label": "Normal", "radialSegments": 128, "simplifyMm": 0.01, "coarseAngles": false },
       { "id": "fine", "label": "Fine", "radialSegments": 256, "simplifyMm": 0.002, "coarseAngles": false }
     ]
+  },
+  "sanding": {
+    "none": "Not sanded yet. Start with {next}",
+    "done": "Sanded to {grit}, {percent}% of the part",
+    "waxed": "Waxed, {percent}% of the part",
+    "keepGoing": " · keep on with {grit}",
+    "next": " · next: {next}",
+    "moveOnPercent": 95,
+    "tooFine": "{grit} is too fine here: use {need} first"
   }
 }

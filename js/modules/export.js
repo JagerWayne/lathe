@@ -10,7 +10,7 @@ const PROJECT_MILLED_VERSION = 2;
 const GAP_SLOTS = 3;
 const GAP_LO = Array.from({ length: GAP_SLOTS }, (_, k) => `gapLo${k}`);
 const GAP_HI = Array.from({ length: GAP_SLOTS }, (_, k) => `gapHi${k}`);
-const PROJECT_EXTRAS = ['rough', 'heat', 'knurl', 'thread', 'threadIn', ...GAP_LO, ...GAP_HI];
+const PROJECT_EXTRAS = ['rough', 'heat', 'knurl', 'thread', 'threadIn', 'sandGrit', 'sandOff', ...GAP_LO, ...GAP_HI];
 export const PROJECT_MAX_CHARS = 12000000;
 const PROJECT_MAX_PROGRAM = 200000; // chars; as the G-code editor's limit (config/gcode.json maxSourceBytes)
 const PROJECT_MAX_SLICES = 4096;

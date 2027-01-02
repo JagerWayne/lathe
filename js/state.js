@@ -72,6 +72,7 @@ export const state = {
   cutDepth: 0,          // the same, held briefly for load and sound
   load: 0,              // spindle load %
   chatter: 0,           // 0..1
+  sanding: '',          // grit id while sandpaper is on the work (sound)
   sparking: false,
   interrupted: false
 };

@@ -99,13 +99,22 @@ export function createLatheAudio(config) {
     vibDepth.connect(squealB.frequency);
     osc('sine', c.vibratoHz, vibDepth);
 
+    // Sandpaper: a soft hiss that swells once or so a second
+    const sandGain = gain(0, master);
+    const sandSwish = gain(1, sandGain);
+    const sandBp = filter('bandpass', config.sanding.baseHz, config.sanding.q, sandSwish);
+    noiseSource(noise, sandBp);
+    const swishDepth = gain(config.sanding.swishDepth);
+    swishDepth.connect(sandSwish.gain);
+    osc('sine', config.sanding.swishHz, swishDepth);
+
     // Live cutter motor: a higher whine of its own
     const liveGain = gain(0, master);
     const liveOsc = osc('triangle', 200, liveGain);
     const liveOsc2 = osc('sawtooth', 401, gain(0.25, liveGain));
 
     nodes = {
-      liveGain, liveOsc, liveOsc2,
+      liveGain, liveOsc, liveOsc2, sandGain, sandBp,
       master, noise, motor, motorGain, motorLp, beltGain, beltBp, cutGain, cutBp,
       chop, chopDepth, chopLfo, grainDepth, grainLfo, ringGain, ringOsc,
       squealGain, squealBp, squealA, squealB
@@ -129,6 +138,12 @@ export function createLatheAudio(config) {
     glide(n.motorGain.gain, spin * (motor.level + motor.levelPerSpeed * fast + motor.levelPerLoad * load), 0.08);
     glide(n.beltBp.frequency, belt.filterHz + rpm * belt.filterHzPerRpm);
     glide(n.beltGain.gain, spin * (belt.level + belt.levelPerSpeed * fast), 0.08);
+
+    // Finer grit, higher and quieter
+    const sanding = p.sandGrit >= 0 && rpm > cut.minRpm;
+    const { baseHz, pitchStep, level, levelStep } = config.sanding;
+    if (sanding) glide(n.sandBp.frequency, baseHz * pitchStep ** p.sandGrit);
+    glide(n.sandGain.gain, sanding ? level * levelStep ** p.sandGrit * (0.5 + 0.5 * fast) : 0, 0.04);
 
     const liveRpm = num(p.liveRpm, 0, 6000);
     const lf = (80 + liveRpm * 0.12) * (1 - 0.1 * Math.min(1, load));

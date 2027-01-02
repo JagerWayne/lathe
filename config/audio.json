@@ -9,6 +9,7 @@
     "plastic":          { "freq": 2300, "q": 1.4, "level": 0.35, "grainHz": 16,  "roughness": 0.35, "ring": 0,     "squealOffsetHz": 0 }
   },
   "defaultMaterial": "wood",
+  "sanding": { "baseHz": 1800, "pitchStep": 1.3, "q": 0.6, "level": 0.5, "levelStep": 0.82, "swishDepth": 0.35, "swishHz": 2.2 },
   "motor": {
     "baseHz": 28,
     "hzPerRpm": 0.045,
