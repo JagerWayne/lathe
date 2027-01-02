@@ -62,3 +62,9 @@ test('program file names carry the title from the O line', async () => {
   assert.equal(programFileName(`O1 (${'A'.repeat(90)})`), `O1-${'a'.repeat(60)}`);
   assert.equal(titleSlug('Ø28 × 60 Brass!'), 'ø28-60-brass');
 });
+
+test('finger control settings are kept only with the right type', () => {
+  const good = { fingerOffset: false, fingerGapPx: 90, fineMove: true, straightLock: true, stopDiaMm: 12.5 };
+  assert.deepEqual(checkSettings(good, []), good);
+  assert.deepEqual(checkSettings({ fingerOffset: 1, fingerGapPx: '90', stopDiaMm: -1 }, []), {});
+});

@@ -47,7 +47,9 @@
       'config/version.json', 'config/view.json', 'js/config.js', 'js/constants.js', 'js/events.js',
       'js/gcode/alarms.js', 'js/gcode/arcs.js', 'js/gcode/cycles.js', 'js/gcode/fixes.js', 'js/gcode/interpreter.js',
       'js/gcode/lexer.js', 'js/gcode/mill-program.js', 'js/gcode/milling.js', 'js/gcode/nose-comp.js', 'js/gcode/parser.js', 'js/input/carve.js', 'js/input/handwheels.js',
-      'js/input/keyboard.js', 'js/input/measure.js', 'js/kit.js', 'js/machine/carriage.js',
+      'js/input/keyboard.js',
+      'js/modules/finger.js',
+      'js/ui/finger.js', 'js/input/measure.js', 'js/kit.js', 'js/machine/carriage.js',
       'js/machine/batch.js', 'js/machine/chisel.js', 'js/machine/extras.js', 'js/machine/frame.js', 'js/machine/lamp.js',
       'js/machine/parts.js', 'js/machine/spindle.js', 'js/machine/tailstock.js', 'js/main.js',
       'js/modules/audio.js', 'js/modules/blueprints.js', 'js/modules/cutters.js', 'js/modules/design-bore.js', 'js/modules/design-common.js', 'js/modules/design-estimate.js', 'js/modules/design-from-stl.js', 'js/modules/design-shapes.js', 'js/modules/design-text.js', 'js/modules/design-standards.js', 'js/modules/side-view.js', 'js/modules/design-edit.js', 'js/modules/design-view.js', 'js/modules/design-groove.js', 'js/modules/design-knurl.js', 'js/modules/design-mill.js', 'js/modules/design-face.js', 'js/modules/design-thread.js', 'js/modules/design-program.js', 'js/modules/design-samples.js', 'js/modules/export.js', 'js/modules/threemf.js',
@@ -635,6 +637,16 @@
             <div class="slider-header"><span>Max Depth / Pass</span><span class="val" id="val-chisel-d">1.5 mm</span></div>
             <input type="range" id="rng-chisel-d" aria-label="Depth per pass" />
           </div>
+          <div class="row">
+            <button class="btn" id="btn-finger-offset"></button>
+            <button class="btn" id="btn-finger-fine"></button>
+            <button class="btn" id="btn-finger-straight"></button>
+          </div>
+          <div class="slider-group">
+            <div class="slider-header"><span id="lbl-finger-gap"></span><span class="val" id="val-finger-gap"></span></div>
+            <input type="range" id="rng-finger-gap" min="30" max="120" step="10" />
+          </div>
+          <label class="stop-dia"><span id="lbl-stop-dia"></span><input type="number" id="inp-stop-dia" min="0" step="0.5" inputmode="decimal" /></label>
         </div>
 
         <div class="card">
@@ -968,5 +980,6 @@
     import './js/main.js';
     import './js/ui/gcode-tab.js';
   </script>
+<div id="finger-tip" hidden aria-hidden="true"></div>
 </body>
 </html>

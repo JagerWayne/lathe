@@ -64,6 +64,11 @@ export const state = {
 
   // Runtime flags
   isManualDragging: false,
+  fingerOffset: d.fingerOffset,   // finger control, hand tools (js/ui/finger.js)
+  fingerGapPx: d.fingerGapPx,
+  fineMove: d.fineMove,
+  straightLock: d.straightLock,
+  stopDiaMm: d.stopDiaMm,
   handCut: true,         // handheld: true = a drag at the work carves, false = a drag turns the camera
   manualWorldX: 0,
   manualWorldZ: machine.travel.crossSlideRadius.default,

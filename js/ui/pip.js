@@ -171,6 +171,8 @@ function targetFor(width, height) {
   return target;
 }
 
+let held = null;   // the hand tool when its stroke began
+
 export function renderPiP() {
   if (state.pipMode === 'off') return;
   const rect = pipFrame.getBoundingClientRect();
@@ -194,20 +196,26 @@ export function renderPiP() {
   const buffer = every > 1 ? targetFor(rect.width, rect.height) : null;
   if (!stale && buffer) return show(rect, buffer);
 
+  // The view holds still during a hand stroke, so the tool stays where the finger aims it.
+  // Taken only on drawn frames, so it always matches what the camera shows.
   const manual = state.carvingMode === 'manual';
+  if (!held || !(manual && state.isManualDragging)) {
+    held = { x: manual ? state.manualWorldX : getToolWorldX(), z: manual ? state.manualWorldZ : state.carriageZ };
+  }
+
   const focusX = manual ? state.manualWorldX : getToolWorldX();
   const activeZ = manual ? state.manualWorldZ : state.carriageZ;
   const halfH = state.pipMode === 'split' ? style.splitHalfHeight : style.halfHeight;
   const halfW = halfH * (rect.width / rect.height);
   // Slide the view so the tip stays clear of the footer on large stock
-  const focusZ = Math.max(style.focusZ, activeZ - halfH * 0.2);
+  const focusZ = Math.max(style.focusZ, held.z - halfH * 0.2);
 
   // Zoom moves and shrinks the camera window, so the 3D view stays sharp and the
   // carving and caliper taps, which read the camera, follow it
   const pxPerCm = rect.height / (halfH * 2);
-  const zoom = zoomView('top', rect.width / 2, (activeZ - focusZ) * pxPerCm + rect.height / 2,
+  const zoom = zoomView('top', rect.width / 2, (held.z - focusZ) * pxPerCm + rect.height / 2,
     rect.width, rect.height);
-  const viewX = focusX + ((rect.width / 2 - zoom.x) / zoom.k - rect.width / 2) / pxPerCm;
+  const viewX = held.x + ((rect.width / 2 - zoom.x) / zoom.k - rect.width / 2) / pxPerCm;
   const viewZ = focusZ + ((rect.height / 2 - zoom.y) / zoom.k - rect.height / 2) / pxPerCm;
   const viewW = halfW / zoom.k;
   const viewH = halfH / zoom.k;

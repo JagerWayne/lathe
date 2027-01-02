@@ -15,7 +15,12 @@
     "tailstockTool": "live",
     "gear": "high",
     "muted": false,
-    "textSize": "normal"
+    "textSize": "normal",
+    "fingerOffset": true,
+    "fingerGapPx": 60,
+    "fineMove": false,
+    "straightLock": false,
+    "stopDiaMm": 0
   },
   "fullscreenOnFirstTap": true,
   "settings": {
@@ -109,6 +114,7 @@
   "text": {
     "_about": "Short labels and messages: the load meter, the top view readout, the Cut / Look switch, the blank buttons and saved setups.",
     "loadFix": {"CHATTER": "Chatter: slow down, or use tailstock support", "SPARKS": "Sparks: the cut is too deep. Take less per pass"},
+    "finger": {"fingerOffset": "Tip above finger", "fineMove": "Fine", "straightLock": "Straight", "gap": "Finger gap", "stopDia": "Stop at Ø mm", "stopOff": "off"},
     "handCutLabel": "Cut",
     "handLookLabel": "Look",
     "handCut": "FREEHAND CARVE: Drag across workpiece (3D or top view)",
