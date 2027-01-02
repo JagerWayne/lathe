@@ -6,6 +6,7 @@ import { chuckEnvelope } from '../machine/spindle.js';
 import { state, stock } from '../state.js';
 import { canvas, camera, controls, pipCam } from '../scene/renderer.js';
 import { beginManualSweep, flushManualSweep } from '../sim/cutting.js';
+import { pressOnWork } from '../sim/path-geom.js';
 
 const raycaster = new THREE.Raycaster();
 const carvePlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -SPINDLE_Y);
@@ -40,69 +41,82 @@ function startManualStroke() {
   state.isManualDragging = true;
 }
 
-function project3DPointerToCarve(clientX, clientY) {
+/** Moves the chisel to (x, z). A press that starts off the work is refused and moves nothing. */
+function aimChisel(x, z, press) {
+  if (press && !pressOnWork(x - CHUCK_FACE_X, z, stock.len)) return false;
+  setChiselTarget(x, z);
+  return true;
+}
+
+function project3DPointerToCarve(clientX, clientY, press) {
   const rect = canvas.getBoundingClientRect();
   pointerNDC.x = ((clientX - rect.left) / rect.width) * 2 - 1;
   pointerNDC.y = -((clientY - rect.top) / rect.height) * 2 + 1;
   raycaster.setFromCamera(pointerNDC, camera);
   if (raycaster.ray.intersectPlane(carvePlane, intersectPt)) {
-    setChiselTarget(intersectPt.x, intersectPt.z);
-    return true;
+    return aimChisel(intersectPt.x, intersectPt.z, press);
   }
   return false;
 }
 
-let activeTouchCount = 0;
+const fingers = new Set();   // pointers that went down on the canvas
+let strokeId = null;         // the one of them that is carving
+
 canvas.addEventListener('pointerdown', (e) => {
-  activeTouchCount++;
-  if (state.carvingMode === 'manual' && !state.measuring && state.handCut && activeTouchCount === 1) {
-    if (project3DPointerToCarve(e.clientX, e.clientY)) {
+  if (e.button !== 0) return;               // right and middle buttons only turn and pan the camera
+  if (e.isPrimary) fingers.clear();         // forget lost pointers
+  fingers.add(e.pointerId);
+  if (state.carvingMode === 'manual' && !state.measuring && state.handCut && fingers.size === 1) {
+    if (project3DPointerToCarve(e.clientX, e.clientY, true)) {
       // Lock orbit if user starts dragging near the workpiece envelope
       if (state.manualWorldZ < stock.dia * 0.5 + 3.0) {
+        strokeId = e.pointerId;
         startManualStroke();
         controls.enabled = false;
       }
     }
-  } else if (activeTouchCount >= 2) {
+  } else if (fingers.size >= 2) {
+    if (state.isManualDragging) flushManualSweep();
     state.isManualDragging = false;
     controls.enabled = true;
   }
 });
 
 canvas.addEventListener('pointermove', (e) => {
-  if (state.carvingMode === 'manual' && state.isManualDragging) {
+  if (state.carvingMode === 'manual' && state.isManualDragging && e.pointerId === strokeId) {
     project3DPointerToCarve(e.clientX, e.clientY);
   }
 });
 
-function endManualDrag() {
-  if (state.isManualDragging) flushManualSweep();
-  activeTouchCount = Math.max(0, activeTouchCount - 1);
-  if (activeTouchCount === 0) {
+function endManualDrag(e) {
+  if (!fingers.delete(e.pointerId)) return;  // a finger on a lever or the top view
+  if (e.pointerId === strokeId) {
+    strokeId = null;
+    if (state.isManualDragging) flushManualSweep();
     state.isManualDragging = false;
-    controls.enabled = true;
   }
+  if (!fingers.size) controls.enabled = true;
 }
 window.addEventListener('pointerup', endManualDrag);
 window.addEventListener('pointercancel', endManualDrag);
 
 // Direct carving inside the 2D Top-Down PiP frame
 export const pipFrame = document.getElementById('pip-frame');
-function projectPiPPointerToCarve(clientX, clientY) {
+function projectPiPPointerToCarve(clientX, clientY, press) {
   const rect = pipFrame.getBoundingClientRect();
   const nx = ((clientX - rect.left) / rect.width) * 2 - 1;
   const ny = ((clientY - rect.top) / rect.height) * 2 - 1;
   const wx = pipCam.position.x + nx * ((pipCam.right - pipCam.left) * 0.5);
   const wz = pipCam.position.z + ny * ((pipCam.top - pipCam.bottom) * 0.5);
-  setChiselTarget(wx, wz);
+  return aimChisel(wx, wz, press);
 }
 
 pipFrame.addEventListener('pointerdown', (e) => {
-  if (e.target.id === 'btn-pip-cycle') return;
-  if (state.carvingMode === 'manual' && !state.measuring && state.handCut) {
+  if (e.target.id === 'btn-pip-cycle' || e.button !== 0) return;
+  if (state.carvingMode === 'manual' && !state.measuring && state.handCut &&
+      projectPiPPointerToCarve(e.clientX, e.clientY, true)) {
     startManualStroke();
     pipFrame.setPointerCapture(e.pointerId);
-    projectPiPPointerToCarve(e.clientX, e.clientY);
   }
 });
 pipFrame.addEventListener('pointermove', (e) => {
@@ -110,10 +124,12 @@ pipFrame.addEventListener('pointermove', (e) => {
     projectPiPPointerToCarve(e.clientX, e.clientY);
   }
 });
-pipFrame.addEventListener('pointerup', (e) => {
+function endPiPDrag(e) {
   if (pipFrame.hasPointerCapture(e.pointerId)) {
     pipFrame.releasePointerCapture(e.pointerId);
     state.isManualDragging = false;
     flushManualSweep();
   }
-});
+}
+pipFrame.addEventListener('pointerup', endPiPDrag);
+pipFrame.addEventListener('pointercancel', endPiPDrag);

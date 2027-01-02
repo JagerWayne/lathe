@@ -117,9 +117,9 @@ function animate(now) {
   let dt = 0.016;
   if (timer) {
     timer.update(now);
-    dt = Math.min(timer.getDelta(), 0.05);
+    dt = Math.max(0, Math.min(timer.getDelta(), 0.05));   // the first frame can be negative
   } else {
-    dt = Math.min((now - fallbackLast) * 0.001, 0.05);
+    dt = Math.max(0, Math.min((now - fallbackLast) * 0.001, 0.05));
     fallbackLast = now;
   }
 

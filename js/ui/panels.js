@@ -28,7 +28,7 @@ import { notify } from './toast.js';
 import { confirmCutAway } from './ask.js';
 import { keepSetting, readSetups, writeSetups, SETUP_MAX } from '../project/keep.js';
 import { lock } from '../sim/machine-control.js';
-import { setDivide, applyCLock } from '../sim/live.js';
+import { setDivide, applyCLock, removeLiveCutter } from '../sim/live.js';
 
 const { machine, physics, ui, view, tools, materials } = CONFIG;
 const { travel } = machine;
@@ -351,6 +351,7 @@ for (const [id, key] of [['rng-carriage', 'carriageX'], ['rng-cross', 'carriageZ
 let microStep = false;
 /** One jog of the DRO. axis: 'carriage' | 'cross', dir: +-1. */
 export function jog(axis, dir, micro = microStep) {
+  if (state.carvingMode !== 'mounted') return;   // hand tools: the toolpost is hidden
   const mm = dir * (micro ? ui.microStepMm : ui.jogStepMm);
   if (axis === 'carriage') nudge('carriageX', mm / 10);
   else nudge('carriageZ', mm / (dro.diameterMode ? 20 : 10));
@@ -492,7 +493,10 @@ function buildTailChips() {
 export function setCarvingMode(mode) {
   if (lock.blocked()) return;
   stopFeed();
-  if (mode !== 'mounted') state.live.on = false;
+  if (mode !== 'mounted') {
+    removeLiveCutter();   // as the tool picker does
+    state.live.on = false;
+  }
   state.carvingMode = mode;
   $('btn-mode-mounted').classList.toggle('active', mode === 'mounted');
   $('btn-mode-manual').classList.toggle('active', mode === 'manual');

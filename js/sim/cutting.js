@@ -14,7 +14,8 @@ import { getDrill, getTailTipWorldX } from '../machine/tailstock.js';
 import { kit, materialDef, isWood } from '../kit.js';
 import { chips } from './chips.js';
 import { events } from '../events.js';
-import { beginEdit } from './history.js';
+import { beginEdit, groupEdits } from './history.js';
+import { strokeRoom } from './path-geom.js';
 import { getMountedToolSpec, getChiselSpec, forEachToolSlice } from './tools.js';
 import { millStep, resetMill } from './milling.js';
 
@@ -30,6 +31,7 @@ const pendingUpper = new Float32Array(SLICES);  // the same, while the depth lim
 let prevMounted = null;                         // tool tip last frame
 let prevManual = null;
 let manualStrokePending = false;
+let strokeStart = null;                         // radii when the hand stroke began; null between strokes
 let chipTimer = 0;
 let lastContact = null;                         // { i, r } of this frame's deepest cut
 
@@ -119,7 +121,7 @@ export function finishRemoval(lo, hi) {
 /**
  * Cuts along the segment (x0,z0)->(x1,z1) in world coordinates. Each slice's
  * target radius is found first; the depth limit is applied once.
- * opts: { profile, internal, maxStep, finish, dt, thread }
+ * opts: { profile, internal, maxStep, finish, dt, thread, startR, maxDepth } (the last two: hand strokes)
  */
 function applyCutting(x0, z0, x1, z1, opts) {
   const { profile, internal, maxStep, dt } = opts;
@@ -159,6 +161,8 @@ function applyCutting(x0, z0, x1, z1, opts) {
     const from = internal ? arr[i] : topBelow(i, upper);
     const under = !internal && from < profileRadii[i];
     let want = internal ? Math.min(target, profileRadii[i] - parting.minBoreWall) : Math.max(0, target);
+    const room = opts.startR ? strokeRoom(from, opts.startR[i], opts.maxDepth) : Infinity;
+    if (!internal) want = Math.max(want, from - room);
     // Only the part of a flat/bark blank that reaches this radius is really cut
     // A bar whose tip is outside the work is not in the bore at all
     if (internal && (innerRadii[i] <= 0 || target >= profileRadii[i])) continue;
@@ -170,7 +174,7 @@ function applyCutting(x0, z0, x1, z1, opts) {
     const depth = Math.abs(from - want);
     if (depth < EPS) continue;
     beginEdit();
-    const amount = Math.min(depth, Math.max(stepLimit, EPS));
+    const amount = Math.min(depth, Math.max(stepLimit, EPS), room);   // room: chatter must not go past it
     if (amount < depth && Number.isFinite(upper)) pendingUpper[i] = upper;
     const radius = internal ? from + amount : from - amount;
     const ring = isMilled(i);
@@ -221,16 +225,25 @@ function applyCutting(x0, z0, x1, z1, opts) {
 }
 
 /** Sandpaper smooths the surface; knurl and spiral wheels press a texture into it. */
-function applySurface(x, z, profile, dt, kind, code = 2) {
+function applySurface(from, to, profile, dt, kind, code = 2) {
   const spacing = getSliceSpacing();
   const grit = sanding.grits.find((g) => g.id === state.grit) ?? sanding.grits[0];
   const rpmFactor = Math.min(rates.maxRpmFactor, Math.abs(state.currentRPM) / rates.referenceRpm);
+  // Every slice passed over since the last frame, each treated once
+  const swept = new Set();
+  const steps = Math.max(1, Math.ceil(Math.max(Math.abs(to.x - from.x), Math.abs(to.z - from.z)) / spacing));
+  for (let n = 0; n <= steps; n++) {
+    const z = from.z + ((to.z - from.z) * n) / steps;
+    forEachToolSlice(profile, from.x + ((to.x - from.x) * n) / steps - CHUCK_FACE_X, z, spacing, firstFree(), stock.end, (i) => {
+      const r = profileRadii[i];
+      if (kind === 'sand' ? z <= r + rates.sandpaperReach : !isMilled(i) && z <= r + 0.02 && r - z <= knurlCfg.maxPressCm) swept.add(i);
+    });
+  }
   let touched = false;
-  forEachToolSlice(profile, x - CHUCK_FACE_X, z, spacing, firstFree(), stock.end, (i) => {
+  for (const i of [...swept].sort((a, b) => a - b)) {
     const r = profileRadii[i];
+    beginEdit();
     if (kind === 'sand') {
-      if (z > r + rates.sandpaperReach) return;
-      beginEdit();
       if (i > 0 && i < stock.end && grit.removal > 0 && !isMilled(i)) {   // milled: finish only
         const near = (j) => (isMilled(j) ? r : profileRadii[j]);
         const avg = (near(i - 1) + r + near(i + 1)) / 3;
@@ -241,14 +254,12 @@ function applySurface(x, z, profile, dt, kind, code = 2) {
       roughness[i] += (grit.finish - roughness[i]) * Math.min(1, dt * 3 * rpmFactor);
       knurl[i] = 0;
     } else {
-      if (isMilled(i) || z > r + 0.02 || r - z > knurlCfg.maxPressCm) return;
-      beginEdit();
       knurl[i] = code;
     }
     touched = true;
     markWorkpieceDirty(i);
     lastContact = { i, r: profileRadii[i] };
-  });
+  }
   if (touched) {
     state.engagement = Math.max(state.engagement, kind === 'sand' ? 0.05 : 0.4);
   }
@@ -325,7 +336,7 @@ export function updateCutting(dt) {
       lastContact = millStep(at(from), at(now), dt);
     } else if (spinning) {
       if (tool.knurl) {
-        applySurface(now.x, now.z, tool.profile, dt, 'knurl', tool.size ?? 1);
+        applySurface(now, now, tool.profile, dt, 'knurl', tool.size ?? 1);
       } else {
         applyCutting(from.x, from.z, now.x, now.z, {
           profile: tool.profile, internal: tool.internal, maxStep: tool.maxStep, finish: tool.finish, dt,
@@ -337,20 +348,21 @@ export function updateCutting(dt) {
     prevManual = null;
   } else {
     prevMounted = null;
-    if (state.isManualDragging || manualStrokePending) {
+    if (strokeStart && (state.isManualDragging || manualStrokePending)) {
       const tool = getChiselSpec();
       const now = { x: state.manualWorldX, z: state.manualWorldZ };
       const from = prevManual || now;
       if (spinning) {
         if (tool.abrasive) {
-          applySurface(now.x, now.z, tool.profile, dt, 'sand');
+          applySurface(from, now, tool.profile, dt, 'sand');
           dust = true;
         } else if (tool.texture) {
-          applySurface(now.x, now.z, tool.profile, dt, 'spiral');
+          applySurface(from, now, tool.profile, dt, 'spiral');
           dust = true;
         } else {
           applyCutting(from.x, from.z, now.x, now.z, {
-            profile: tool.profile, internal: false, maxStep: state.chiselDepthMm * 0.1, finish: tool.finish, dt
+            profile: tool.profile, internal: false, maxStep: state.chiselDepthMm * 0.1, finish: tool.finish, dt,
+            startR: strokeStart, maxDepth: state.chiselDepthMm * 0.1
           });
         }
       }
@@ -361,6 +373,7 @@ export function updateCutting(dt) {
     }
   }
   if (spinning) updateDrilling();
+  if (!state.isManualDragging) closeStroke();   // after the last segment was cut
 
   // Turning a flat or bark blank: the tool only touches part of each revolution
   if (lastContact && state.spindleMode !== 'mill') {
@@ -378,6 +391,13 @@ export function updateCutting(dt) {
 export function beginManualSweep() {
   prevManual = null;
   manualStrokePending = true;
+  strokeStart = Float32Array.from(profileRadii);
+  groupEdits(true);                            // one stroke, one undo step
+}
+function closeStroke() {
+  if (!strokeStart) return;                    // leaves a program's own group alone
+  strokeStart = null;
+  groupEdits(false);
 }
 /** Cut up to the last pointer position on the next frame, even if already released. */
 export function flushManualSweep() {
@@ -385,4 +405,6 @@ export function flushManualSweep() {
 }
 export function cancelManualSweep() {
   manualStrokePending = false;
+  state.isManualDragging = false;
+  closeStroke();
 }

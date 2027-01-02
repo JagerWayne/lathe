@@ -44,6 +44,7 @@ function step(direction) {
     applySpindleAngle();
   }
   endStroke();
+  if (group) group = 'open';   // undone in mid-stroke: what is cut next gets its own entry
   events.stockChanged();
   return true;
 }

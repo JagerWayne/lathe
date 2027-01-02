@@ -2,6 +2,13 @@
 // A point of the tool moves in a straight line from one pose to the next, so each move is
 // tested exactly, not by sampling.
 
+// ---- Hand tools -----------------------------------------------------------------
+/** A press cuts only if it starts on the near side of the axis (z >= 0) and short of the end (x <= len). */
+export const pressOnWork = (x, z, len) => z >= 0 && x <= len;
+
+/** How much further in one stroke may take a slice: `maxDepth` below `startR`, its radius when the stroke began. */
+export const strokeRoom = (from, startR, maxDepth) => Math.max(0, from - (startR - maxDepth));
+
 /** Parameter range t in [0, 1] where a + (b - a) * t < limit, or null when there is none. */
 export function below(a, b, limit) {
   if (a < limit && b < limit) return [0, 1];
