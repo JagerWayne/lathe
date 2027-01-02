@@ -46,8 +46,8 @@ background:rgba(20,24,32,.85);border:1px solid #5b6577;border-radius:10px;paddin
 border:2px solid #fff;background:#2f6fd6;color:#fff;font-size:30px;line-height:1;transform:translate(-50%,-50%);
 box-shadow:0 2px 8px rgba(0,0,0,.5)}
 .dv-label{position:absolute;transform:translate(-50%,0);padding:2px 6px;border-radius:6px;background:rgba(20,24,32,.75);
-color:#dfe5ef;font-size:12px;white-space:nowrap;pointer-events:none}
-.dv-ui .dv-dim{position:absolute;min-width:0;min-height:34px;padding:0 8px;font-size:13px;background:rgba(20,24,32,.82);
+color:#dfe5ef;font-size:14px;white-space:nowrap;pointer-events:none}
+.dv-ui .dv-dim{position:absolute;min-width:0;min-height:34px;padding:0 8px;font-size:14px;background:rgba(20,24,32,.82);
 transform:translate(-50%,-50%);white-space:nowrap}
 .dv-handle{position:absolute;width:30px;height:30px;border-radius:50%;box-sizing:border-box;border:3px solid #ffd166;
 background:rgba(47,111,214,.85);transform:translate(-50%,-50%);pointer-events:none;box-shadow:0 2px 6px rgba(0,0,0,.5)}

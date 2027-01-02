@@ -1208,3 +1208,10 @@ body:has(dialog[open]) .whats-new { display: none; }
 .prog-list li { display: flex; align-items: center; gap: 6px; padding: 4px 0; border-bottom: 1px solid var(--border); }
 .prog-list .prog-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .prog-list .btn { min-height: 44px; min-width: 64px; }
+
+/* Keyboard focus. Negative offset where the box around a button clips an outline outside it */
+:focus-visible { outline: 2px solid var(--yellow); outline-offset: 2px; }
+.design-seg .btn:focus-visible, .dz-seg .btn:focus-visible, .dz-stack :focus-visible { outline-offset: -3px; }
+.design-seg .btn[aria-pressed="true"]:focus-visible, .dz-seg .btn[aria-pressed="true"]:focus-visible { outline-color: #1b212c; }
+.gc-code:focus-within { outline: 2px solid var(--yellow); }
+.design-dialog:focus-visible { outline: none; }

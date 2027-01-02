@@ -20,7 +20,8 @@ import { remove, duplicate, resize, setFeature, addSections, move, addHole, crea
 import { createView } from '../modules/design-view.js';
 import { fitView, geoFor, zoomAt, panBy, pinchView, snapPoint, lockAxis } from '../modules/side-view.js';
 import { ask } from './ask.js';
-import { cleanName, draftPart, needsOverwrite } from '../modules/part-names.js';
+import { notify } from './toast.js';
+import { cleanName, draftPart, needsOverwrite, partLabel } from '../modules/part-names.js';
 
 const t = CONFIG.ui.designer;
 const $ = (id) => document.getElementById(id);
@@ -128,7 +129,8 @@ const keepDraft = () => {
   try {
     localStorage.setItem(DRAFT, JSON.stringify(toStored(design)));
     localStorage.setItem(DRAFT_PART, JSON.stringify({ name, savedAs }));
-  } catch { /* storage blocked: the draft is lost at reload */ }
+    return true;
+  } catch { return false; /* storage blocked: the draft is lost at reload */ }
 };
 
 function savedList() {
@@ -805,7 +807,7 @@ function openMenu(edge = null) {
   if (!edge) {
     const grid = div('dz-bar n2');
     grid.append(btn(t.startFrom, openStart), btn(t.fromStl, () => $('design-stl-input').click()),
-      btn(`${t.material}: ${materialLabel()}`, openMaterial), btn(t.savedTitle, openSaved));
+      btn(`${t.material}: ${materialLabel()}`, openMaterial), btn(t.myParts, openSaved));
     body.append(heading(t.wholePart), grid);
   }
   showSheet(edge ? t.edgeTitle : t.addTitle, body, 'menu');
@@ -1042,13 +1044,36 @@ export async function openDesigner({ next = null, partName = '', from = null, as
 
 /** A new part: a blank canvas in this material, under this name. */
 export const newPart = (partName, material) => openDesigner({ next: { ...blank().design, material }, partName, fresh: true });
-/** The saved designs (My parts): [{ name, design }]. */
-export const savedParts = () => savedList();
 /** Takes a design out of My parts. The part on screen keeps its name, unless it was saved as this one. */
-export function removePart(n) {
+function removePart(n) {
   if (!storeSaved(savedList().filter((e) => e.name !== n))) return false;
   if (savedAs === n) { savedAs = null; keepDraft(); }
   return true;
+}
+/**
+ * Saved parts as rows (name, material, Open, Delete), the same on the Project tab and under More….
+ * say(text, err): shows a message where the list is; changed(): draws the list again.
+ */
+export function partRows({ say, changed }) {
+  return savedList().map((p) => {
+    const row = Object.assign(document.createElement('li'), { className: 'part-row' });
+    const info = div('part-info');
+    info.append(Object.assign(document.createElement('strong'), { textContent: p.name }),
+      Object.assign(document.createElement('span'), { textContent: CONFIG.materials.materials.find((m) => m.id === p.design.material)?.label ?? p.design.material }));
+    const open = btn(t.openPart, () => openDesigner({ next: p.design, partName: p.name, from: p.name, askText: t.askText.replace('{name}', p.name) }).then(changed));
+    const del = btn(t.delete, async () => {
+      const answer = await ask(t.deleteTitle, t.deleteText.replace('{name}', p.name), [
+        { label: t.keepIt, value: false, primary: true },
+        { label: t.delete, value: true }
+      ]);
+      if (answer !== true) return;
+      if (!removePart(p.name)) return say(t.saveFailed, true);
+      say(t.deleted.replace('{name}', p.name));
+      changed();
+    });
+    row.append(info, open, del);
+    return row;
+  });
 }
 /** The name of the part on screen ('' when it has none). */
 export const currentPartName = () => name.trim();
@@ -1072,8 +1097,18 @@ async function savePart(typed) {
   partState();
 }
 
+/** What a screen reader hears for the side view. */
+function labelSide() {
+  const { sections } = shown();
+  const len = sections.reduce((sum, s) => sum + s.len, 0);
+  const dia = 2 * Math.max(0, ...profilePoints(shown()).map((p) => p.r));
+  $('design-svg').setAttribute('aria-label', (sections.length ? t.sideLabel : t.sideLabelBlank)
+    .replace('{name}', partLabel(name, t.untitled)).replace('{len}', fmt(len)).replace('{dia}', fmt(dia)));
+}
+
 /** The Save line: whether the part on screen is saved under its name as it is now. */
 function partState() {
+  labelSide();
   const el = document.querySelector('.dz-part-state');
   if (!el) return;
   const n = name.trim();
@@ -1126,36 +1161,16 @@ function openSaved() {
     placeholder: t.namePlaceholder, value: name
   });
   input.setAttribute('aria-label', t.name);
-  const list = div('dz-chips');
-  const empty = para(t.empty, 'design-hint');
+  const list = Object.assign(document.createElement('ul'), { className: 'part-rows' });
+  const empty = para(t.noParts, 'design-hint');
   const drawList = () => {
-    const saved = savedList();
-    empty.hidden = saved.length > 0;
-    list.replaceChildren(...saved.map((e) => btn(e.name, () => openNamed(e.name), 'dz-chip')));
+    const rows = partRows({ say: flash, changed: drawList });
+    empty.hidden = rows.length > 0;
+    list.replaceChildren(...rows);
   };
   const save = async () => { await savePart(input.value); drawList(); };
-  const del = async () => {
-    const n = input.value.trim();
-    if (!n) return flash(t.nameFirst, true);
-    if (!savedList().some((e) => e.name === n)) return;
-    const answer = await ask(t.deleteTitle, t.deleteText.replace('{name}', n), [
-      { label: t.keepIt, value: false, primary: true },
-      { label: t.delete, value: true }
-    ]);
-    if (answer !== true) return;
-    if (!removePart(n)) return flash(t.saveFailed, true);
-    input.value = '';
-    flash(t.deleted.replace('{name}', n));
-    drawList();
-  };
-  const openNamed = (n) => {
-    const entry = savedList().find((e) => e.name === n);
-    if (entry) openDesigner({ next: entry.design, partName: n, from: n, askText: t.askText.replace('{name}', n) });
-  };
-  const row = div('dz-row2');
-  row.append(btn(t.save, save, 'btn primary'), btn(t.delete, del));
-  body.append(input, row, list, empty);
-  showSheet(t.savedTitle, body);
+  body.append(input, btn(t.partSave, save, 'btn primary'), list, empty);
+  showSheet(t.myParts, body);
   drawList();
 }
 
@@ -1237,7 +1252,7 @@ $('design-write').addEventListener('click', () => {
   if (!out.text) return flash((out.warnings ?? []).join(' ') || t.failed, true);   // no free tool station
   const added = Object.keys(out.toolsToAdd ?? {});
   if (added.length) setSettings({ tools: out.toolsToAdd });
-  dialog.close();
+  dialog.close('written');   // its own message follows: no draft notice
   const newNote = added.length ? t.toolAdded.replace('{station}', added.join(', ')) : '';
   const warnings = (out.warnings ?? []).join(' ');
   loadWrittenProgram(out.text, `${newNote}${t.written}${warnings ? `. ${warnings}` : ''}`);
@@ -1261,6 +1276,9 @@ $('design-view-side').addEventListener('click', () => setViewMode('side'));
 $('btn-design').addEventListener('click', () => openDesigner());
 $('design-close').addEventListener('click', () => dialog.close());
 dialog.addEventListener('close', () => {
+  const written = dialog.returnValue === 'written';
+  dialog.returnValue = '';
+  if (!written && !untouched && design.sections.length && !isKept() && keepDraft()) notify(t.draftKept);
   view?.dispose();
   view = null;
   selection = null;
