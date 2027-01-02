@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { nextGrit, isPrepared, sandSlice, sandRadius, level, progress } from '../js/sim/sanding.js';
+import { nextGrit, isPrepared, sandSlice, sandRadius, level, progress, advice } from '../js/sim/sanding.js';
 import { serializeProject, parseProject } from '../js/modules/export.js';
 
 const cfg = JSON.parse(readFileSync(new URL('../config/physics.json', import.meta.url))).sanding;
@@ -66,4 +66,11 @@ test('sanding state is saved, and old saves still load', () => {
   assert.equal(p.sandGrit[0], 3);
   assert.ok(Math.abs(p.sandOff[0] - 0.005) < 1e-7);
   assert.equal(parseProject(serializeProject(base)).sandGrit, undefined);
+});
+
+test('the advice sends you back to the coarse grit the rest still needs', () => {
+  assert.deepEqual(advice(cfg, G180, 18, 0.85), { next: G80 });
+  assert.deepEqual(advice(cfg, G180, 18, 0.7), { keep: G180 });
+  assert.deepEqual(advice(cfg, G180, 95, 0.85), { next: G400 });
+  assert.deepEqual(advice(cfg, WAX, 100, 0), { next: null });
 });

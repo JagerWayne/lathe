@@ -17,7 +17,7 @@ import { events } from '../events.js';
 import { beginEdit } from './history.js';
 import { getMountedToolSpec, getChiselSpec, forEachToolSlice } from './tools.js';
 import { millStep, resetMill } from './milling.js';
-import { nextGrit, isPrepared, sandSlice, sandRadius, level, progress } from './sanding.js';
+import { nextGrit, isPrepared, sandSlice, sandRadius, level, progress, advice } from './sanding.js';
 
 const rates = CONFIG.physics.cutting;
 const { finish, sanding, heat: heatCfg, chatter: chatterCfg, knurl: knurlCfg, feed: feedCfg } = CONFIG.physics;
@@ -241,9 +241,9 @@ export function sandingStatus() {
   }
   const grit = sanding.grits[top];
   const done = (grit.removal ? text.done.replace('{grit}', grit.label) : text.waxed).replace('{percent}', percent);
-  if (percent < text.moveOnPercent) return done + text.keepGoing.replace('{grit}', grit.label);
-  const next = sanding.grits[top + 1];
-  return next ? done + text.next.replace('{next}', next.label) : done;
+  const { keep, next } = advice(sanding, top, percent, roughest);
+  if (keep !== undefined) return done + text.keepGoing.replace('{grit}', grit.label);
+  return next === null ? done : done + text.next.replace('{next}', sanding.grits[next].label);
 }
 
 /** Sandpaper smooths the surface; knurl and spiral wheels press a texture into it. */

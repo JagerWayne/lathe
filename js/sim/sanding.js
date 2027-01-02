@@ -35,3 +35,13 @@ export function progress(cfg, levels) {
   const done = top ? levels.filter((v) => v >= top).length : 0;
   return { top: top - 1, percent: done ? Math.max(1, Math.floor((done * 100) / levels.length)) : 0 };
 }
+
+/**
+ * What to do after reaching grit `top` on `percent` of the part, the roughest slice being `rough`:
+ * { keep } carry on with that grit, or { next } change to it (null when nothing is left).
+ */
+export function advice(cfg, top, percent, rough) {
+  if (percent >= cfg.moveOnPercent) return { next: top + 1 < cfg.grits.length ? top + 1 : null };
+  const need = nextGrit(cfg, rough);
+  return need >= 0 && need < top ? { next: need } : { keep: top };
+}

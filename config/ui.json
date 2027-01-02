@@ -837,7 +837,6 @@
     "waxed": "Waxed, {percent}% of the part",
     "keepGoing": " · keep on with {grit}",
     "next": " · next: {next}",
-    "moveOnPercent": 95,
     "tooFine": "{grit} is too fine here: use {need} first"
   }
 }
