@@ -86,10 +86,11 @@
     "_about": "A short note after an update, shown once on the first load of that version. Keys are the version numbers in config/version.json: the entry for the release being pushed must have the same number. Nothing shows for a version with no entry.",
     "close": "Got it",
     "notes": {
-      "0.70": {
+      "0.71": {
         "title": "What's new",
         "items": [
-          "Shape guide: pick a target outline, see it on the work and watch your match score."
+          "New menu: one drawer from the right replaces the bottom tabs. Tap Menu to open it.",
+          "Extra buttons are gone; each setting now has one place."
         ]
       }
     }
