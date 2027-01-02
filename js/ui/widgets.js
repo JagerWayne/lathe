@@ -930,7 +930,9 @@ export function updateWidgets() {
   const ownPlace = (widget) => spot(moved[env][widget.id]) ?? spot(held[widget.id]);
   const loose = shown.filter((widget) => !ownPlace(widget));
   // Sideways: the default widgets stay in the bottom two rows, so the machine above them is clear
-  if (sideways && !handBar.height) blocked.push({ x: 0, y: Math.round(0.65 * size) + 2 * GAP, w: usable, h: roomH });
+  // With the hand bar below them they stand at the right instead, clear of the stock
+  if (sideways) blocked.push(handBar.height ? { x: 0, y: 0, w: Math.round(usable * 0.65), h: roomH }
+    : { x: 0, y: Math.round(0.65 * size) + 2 * GAP, w: usable, h: roomH });
   const fixedFrom = blocked.length;
   for (const widget of shown) {
     const fixed = ownPlace(widget);

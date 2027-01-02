@@ -80,7 +80,7 @@ function place(drawer, sidePanel) {
   const column = floating.height > floating.width && floating.bottom > h - bottom - bar.offsetHeight;
   const left = column ? floating.right + 6 : 8;
   bar.style.left = `${Math.round(left)}px`;
-  bar.style.bottom = `${Math.round(bottom)}px`;
+  bar.style.bottom = `max(calc(6px + var(--safe-bottom)), ${Math.round(bottom)}px)`;
   bar.style.width = `${Math.round(Math.min(440, right - left))}px`;
 }
 
@@ -97,7 +97,7 @@ export function updateHandBar() {
 
   const tool = tools[state.manualChisel];
   if (use.textContent !== tool.for) use.textContent = tool.for;
-  showTool('🛠', tool.name);
+  showTool('', tool.name);
   if (abrasive()) showSize(text.grit, $('grit-chips').querySelector('.active')?.textContent ?? state.grit);
   else showSize(text.width, `${state.chiselWidthMm} mm`);
   const cuts = !abrasive() && !CONFIG.tools.manualTools[state.manualChisel].texture;
