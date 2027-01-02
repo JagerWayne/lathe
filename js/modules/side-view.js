@@ -60,6 +60,33 @@ export function snapPoint(p, vertices, s) {
   return { z, r };
 }
 
+/** Handle centres moved apart until each pair is `gap` px or more from one another (a short section has two corners
+    almost on top of each other). points: [{ x, y }], not changed. */
+export function spreadPoints(points, gap) {
+  const out = points.map((p) => ({ x: p.x, y: p.y }));
+  for (let n = 0; n < 30; n++) {
+    let moved = false;
+    for (let i = 0; i < out.length; i++) {
+      for (let j = i + 1; j < out.length; j++) {
+        let dx = out[j].x - out[i].x;
+        let dy = out[j].y - out[i].y;
+        let d = Math.hypot(dx, dy);
+        if (d >= gap - 0.5) continue;
+        if (d < 1e-6) { dx = -1; dy = 0; d = 1; }   // on top of each other: apart along the axis
+        const push = (gap - Math.hypot(out[j].x - out[i].x, out[j].y - out[i].y)) / 2 / d;
+        out[i].x -= dx * push; out[i].y -= dy * push;
+        out[j].x += dx * push; out[j].y += dy * push;
+        moved = true;
+      }
+    }
+    if (!moved) break;
+  }
+  return out;
+}
+
+/** mm between the lines of the drawn snap grid: GRID, or a multiple of it that stays `minPx` apart on screen. */
+export const gridStep = (s, minPx = 8) => GRID * ([1, 2, 4, 10, 20].find((n) => GRID * n * s >= minPx) ?? 40);
+
 /** The axis a corner drag is locked to: the dominant one of the finger's move, once it passed LOCK_PX; null before. */
 export function lockAxis(dx, dy) {
   if (Math.hypot(dx, dy) < LOCK_PX) return null;

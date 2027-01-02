@@ -17,7 +17,7 @@ import { normalise, fromStored, toStored, FEATURES, midRFor } from '../modules/d
 import * as thread from '../modules/design-thread.js';
 import * as shapes from '../modules/design-shapes.js';
 import { designFromStl } from '../modules/design-from-stl.js';
-import { remove, duplicate, resize, setFeature, addSections, move, addHole, createHistory, STARTERS, problemSel, fixesFor, closestOk, widenForAcross, slopeFix } from '../modules/design-edit.js';
+import { remove, duplicate, resize, setFeature, addSections, move, addHole, createHistory, STARTERS, keepSelection, problemSel, fixesFor, closestOk, widenForAcross, slopeFix } from '../modules/design-edit.js';
 import { createView } from '../modules/design-view.js';
 import { ask } from './ask.js';
 import { cleanName, draftPart, needsOverwrite } from '../modules/part-names.js';
@@ -100,6 +100,7 @@ let flank = null;                                  // back-flank warning for the
 let note = { text: '', err: false };              // a message for the status line
 let bad = null;                                   // a refused entry: { sel, key, text, message, patch?, fixes }
 let panelMode = null;                             // null (the stack) | 'add' (the Add form) | 'menu' | 'sheet'
+const stepSel = new WeakMap();                    // undo step -> { before, after }: the card open round that change
 let stack = { key: '', syncs: [] };               // the cards on screen: rebuilt only when their list changes
 let editSyncs = [];                               // the Add form's boxes: refreshed after each change
 let add = null;                                   // the Add form: { item, sel, place, fields, values, endTouched, preview, selection, error, fixes }
@@ -169,20 +170,24 @@ function apply(result) {
   bad = null;
   if (result?.error) { flash(result.error, true); return false; }
   if (!result?.design) return false;
+  const before = selection;
   design = result.design;
   if ('selection' in result) selection = validSel(result.selection);
   panelMode = null;
   editSyncs = [];
-  commit();
+  commit(before);
   return true;
 }
 /** Keeps the design as a step in the undo history (only when it changed) and redraws. */
-function commit() {
+function commit(before = selection) {
   note = { text: '', err: false };
   untouched = false;
   if (bad && sameSel(bad.sel, selection)) { if (bad.patch) retryBad(); }   // another size may have made room for it
   else bad = null;
-  if (JSON.stringify(design) !== JSON.stringify(history.current())) history.push(clone(design));
+  if (JSON.stringify(design) !== JSON.stringify(history.current())) {
+    history.push(clone(design));
+    stepSel.set(history.current(), { before, after: selection });
+  }
   renderAll();
 }
 function select(sel) {
@@ -193,11 +198,18 @@ function select(sel) {
   editSyncs = [];
   renderAll();
 }
-function restoreFromHistory() {
+/** Undo (back) or redo: the other design, with a card still open (design-edit keepSelection). */
+function step(back) {
+  if (add || !(back ? history.canUndo() : history.canRedo())) return;
+  const old = design;
+  const undone = back ? stepSel.get(history.current()) : null;
+  if (back) history.undo();
+  else history.redo();
+  const meta = back ? undone : stepSel.get(history.current());
   add = null;
   bad = null;
   design = clone(history.current());
-  selection = validSel(selection);
+  selection = keepSelection(old, design, selection, back ? meta?.after : meta?.before, back ? meta?.before : meta?.after);
   panelMode = null;
   editSyncs = [];
   note = { text: '', err: false };
@@ -317,8 +329,52 @@ const side = createSide($('design-svg'), {
   live: (next) => { design = next; bad = null; note = { text: '', err: false }; renderAll(); },
   restore: (d) => { design = d; renderAll(); },
   commit,
-  select,
+  select: pick,
+  fitText: t.fit,
+  labels: [t.sideDia, t.sideDiaEnds],
   error: (text) => flash(text, true)
+});
+
+/** A tap in a view: opens that item's card and brings it into sight (also when it is open already). */
+function pick(sel) {
+  select(sel);
+  $('design-panel').querySelector('.dz-card.open')?.scrollIntoView({ block: 'nearest' });
+}
+
+// ---- The divider between the view and the panel: drag it, tap it (big view and back), or arrow keys --------
+const divider = $('design-divider');
+const PANEL_MIN = 150;                            // px: the add buttons and a line of the stack
+divider.setAttribute('aria-label', t.divider);
+const panelPx = () => $('design-panel').getBoundingClientRect().height;
+function setPanel(px) {                           // null: the default split
+  dialog.classList.toggle('dz-split', px !== null);
+  if (px !== null) dialog.style.setProperty('--panel-h', `${(Math.max(PANEL_MIN, px) / window.innerHeight) * 100}dvh`);   // a share of the screen: turning the phone keeps it
+  divider.setAttribute('aria-valuenow', String(Math.round((panelPx() / window.innerHeight) * 100)));
+}
+const toggleSplit = () => setPanel(panelPx() > PANEL_MIN + 20 ? PANEL_MIN : null);
+let split = null;                                 // { y, h } while the divider is held
+let dragged = false;                              // the last hold moved it: its click is not a tap
+divider.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  divider.setPointerCapture(e.pointerId);
+  split = { y: e.clientY, h: panelPx() };
+  dragged = false;
+});
+divider.addEventListener('pointermove', (e) => {
+  if (!split || (!dragged && Math.abs(e.clientY - split.y) < 6)) return;
+  dragged = true;
+  setPanel(split.h + split.y - e.clientY);
+});
+divider.addEventListener('pointerup', () => { split = null; });
+// On the click, not the pointerup: moving the divider first would let that click land on what slid under the finger
+divider.addEventListener('click', () => { if (!dragged) toggleSplit(); });
+divider.addEventListener('pointercancel', () => { split = null; });
+divider.addEventListener('keydown', (e) => {
+  const move = { ArrowUp: 40, ArrowDown: -40 }[e.key];
+  if (move) setPanel(panelPx() + move);
+  else if (e.key === 'Enter' || e.key === ' ') toggleSplit();
+  else return;
+  e.preventDefault();
 });
 
 // ---- Chips, problems and the status line -----------------------------------------------------------
@@ -485,7 +541,7 @@ function renderStack() {
   const key = JSON.stringify([selection, design.sections.length, design.bore.length, design.features.map((f) => f.type), design.sections.map((s) => [s.shape, s.midR?.length ?? 0]), design.bore.map((s) => s.shape), design.partOff]);
   if (key !== stack.key || !panel.querySelector('.dz-stack')) {
     const scrolled = panel.querySelector('.dz-stack')?.scrollTop ?? 0;
-    const newPick = !stack.key.startsWith(`[${JSON.stringify(selection)},`);
+    const newPick = !panel.querySelector('.dz-stack') || !stack.key.startsWith(`[${JSON.stringify(selection)},`);
     editSyncs = [];
     const list = div('dz-stack');
     list.append(partBar());
@@ -807,7 +863,7 @@ export async function openDesigner({ next = null, partName = '', from = null, as
   if (!dialog.open) {
     dialog.showModal();
     view ??= createView($('design-3d'), {
-      onSelect: (sel) => { if (!add) select(sel); },
+      onSelect: (sel) => { if (!add) pick(sel); },
       // A size tapped in the view: its box (len, r1 or r2 of the selected section)
       onDim: (key) => { if (!add && selection) focusField(key); },
       // A drag reports the section's length and the radius of the end dragged; done=true at release
@@ -1037,8 +1093,8 @@ $('design-write').textContent = t.write;
 $('design-view-3d').textContent = t.view3d;
 $('design-view-side').textContent = t.viewSide;
 
-$('design-undo').addEventListener('click', () => { if (history.canUndo() && !add) { history.undo(); restoreFromHistory(); } });
-$('design-redo').addEventListener('click', () => { if (history.canRedo() && !add) { history.redo(); restoreFromHistory(); } });
+$('design-undo').addEventListener('click', () => step(true));
+$('design-redo').addEventListener('click', () => step(false));
 $('design-view-3d').addEventListener('click', () => setViewMode('3d'));
 $('design-view-side').addEventListener('click', () => setViewMode('side'));
 

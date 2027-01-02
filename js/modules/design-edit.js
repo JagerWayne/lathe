@@ -39,7 +39,7 @@ const typeName = (f) => say(`type.${f.type}`);
 const refuse = (code, vars) => ({ error: say(code, vars), code });
 const cannot = (what, code, vars) => ({ error: `${what}. ${say(code, vars)}`, code });
 // Where a feature starts and ends from the free end (a hole's at is its centre)
-const spanOf = (f) => (f.type === 'crossHole' ? [f.at - f.holeR, f.at + f.holeR] : [f.at, f.at + (f.len ?? f.width ?? 0)]);
+export const spanOf = (f) => (f.type === 'crossHole' ? [f.at - f.holeR, f.at + f.holeR] : [f.at, f.at + (f.len ?? f.width ?? 0)]);
 // Index of the section or bore section holding z (the last one at or past its end)
 const indexAt = (list, z) => {
   const i = geometry(list).findIndex((s) => z < s.s1 - EPS);
@@ -628,6 +628,22 @@ export function flip(design, limits) {
 }
 
 /** Undo and redo for a design. One entry per push; a push identical to the current design is ignored. */
+/**
+ * The card to open after Undo or Redo. current: the open one; from, to: the one open after and before the step being
+ * undone (redo: the other way round). The user still on `from` goes to `to`; else the open card stays. A card that is
+ * gone gives its neighbour of the same kind, then the section it was on. old: the design before the step.
+ */
+export function keepSelection(old, design, current, from, to) {
+  const list = (s) => design[{ section: 'sections', bore: 'bore', feature: 'features' }[s.kind]];
+  const same = (a, b) => a?.kind === b?.kind && a?.index === b?.index;
+  const want = to && same(current, from) ? to : current;
+  if (!want) return null;
+  if (list(want)[want.index]) return want;
+  if (list(want).length) return { kind: want.kind, index: list(want).length - 1 };
+  const last = design.sections.length - 1;
+  return last < 0 ? null : { kind: 'section', index: Math.min(sectionOf(old, want) ?? last, last) };
+}
+
 export function createHistory(design) {
   let list = [copy(design)];
   let at = 0;

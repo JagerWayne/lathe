@@ -379,18 +379,19 @@
       <button class="btn" type="button" id="design-redo" disabled></button>
       <button class="btn primary" type="button" id="design-write" disabled></button>
     </header>
-    <p id="design-status" class="design-status" role="status"><span id="design-status-text"></span></p>
-    <p id="design-estimate" class="design-estimate" hidden></p>
     <div class="design-viewbar">
       <div class="design-seg" role="group">
         <button class="btn" type="button" id="design-view-3d" aria-pressed="true"></button>
         <button class="btn" type="button" id="design-view-side" aria-pressed="false"></button>
       </div>
+      <p id="design-estimate" class="design-estimate" hidden></p>
     </div>
     <div class="design-view">
       <div id="design-3d" class="design-3d"></div>
       <div class="design-editor" id="design-side" hidden><svg id="design-svg" role="img" aria-label="Side profile of the part"></svg></div>
+      <p id="design-status" class="design-status" role="status"><span id="design-status-text"></span></p>
     </div>
+    <div id="design-divider" class="design-divider" role="separator" aria-orientation="horizontal" tabindex="0"></div>
     <div id="design-messages" class="design-messages" role="alert"></div>
     <div id="design-panel" class="design-panel"></div>
     <input type="file" id="design-stl-input" accept=".stl,model/stl" hidden />
