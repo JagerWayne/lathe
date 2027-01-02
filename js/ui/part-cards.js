@@ -4,16 +4,13 @@ import { CONFIG } from '../config.js';
 import { SAMPLE_DESIGNS } from '../modules/design-samples.js';
 import { fromStored } from '../modules/design-common.js';
 import { cleanName, partLabel } from '../modules/part-names.js';
-import { openDesigner, newPart, savedParts, removePart, currentPartName, hasPart } from './design-dialog.js';
+import { openDesigner, newPart, partRows, currentPartName, hasPart } from './design-dialog.js';
 import { drawSamples } from './samples.js';
 import { loadSample } from './gcode-tab.js';
-import { ask } from './ask.js';
 import { notify } from './toast.js';
 
 const $ = (id) => document.getElementById(id);
 const t = CONFIG.ui.designer;
-const materialName = (id) => CONFIG.materials.materials.find((m) => m.id === id)?.label ?? id;
-const button = (label, onClick, cls = 'btn') => Object.assign(document.createElement('button'), { type: 'button', className: cls, textContent: label, onclick: onClick });
 
 $('part-card-title').textContent = t.partCard;
 $('btn-part-new').textContent = t.newPart;
@@ -24,30 +21,10 @@ $('samples-hint').textContent = t.samplesHint;
 /** The part buttons and My parts, from what is saved now. */
 function renderParts() {
   $('btn-design').textContent = hasPart() ? t.continuePart.replace('{name}', partLabel(currentPartName(), t.untitled)) : t.tryExample;
-  const parts = savedParts();
+  const rows = partRows({ say: notify, changed: renderParts });
   $('my-parts-empty').textContent = t.noParts;
-  $('my-parts-empty').hidden = parts.length > 0;
-  $('my-parts').replaceChildren(...parts.map((p) => {
-    const row = document.createElement('li');
-    row.className = 'part-row';
-    const info = document.createElement('div');
-    info.className = 'part-info';
-    info.append(Object.assign(document.createElement('strong'), { textContent: p.name }),
-      Object.assign(document.createElement('span'), { textContent: materialName(p.design.material) }));
-    const open = button(t.openPart, () => openDesigner({ next: p.design, partName: p.name, from: p.name, askText: t.askText.replace('{name}', p.name) }).then(renderParts));
-    const del = button(t.delete, async () => {
-      const answer = await ask(t.deleteTitle, t.deleteText.replace('{name}', p.name), [
-        { label: t.keepIt, value: false, primary: true },
-        { label: t.delete, value: true }
-      ]);
-      if (answer !== true) return;
-      if (!removePart(p.name)) return notify(t.saveFailed);
-      notify(t.deleted.replace('{name}', p.name));
-      renderParts();
-    });
-    row.append(info, open, del);
-    return row;
-  }));
+  $('my-parts-empty').hidden = rows.length > 0;
+  $('my-parts').replaceChildren(...rows);
 }
 
 // New part: a small sheet for the name and material; the designer then opens on a blank part

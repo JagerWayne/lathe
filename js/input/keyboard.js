@@ -14,8 +14,13 @@ window.addEventListener('keydown', (e) => {
   if (typing(e.target)) return;
   if (e.ctrlKey || e.metaKey) {
     const key = e.key.toLowerCase();
-    if (key === 'z') { e.preventDefault(); (e.shiftKey ? doRedo : doUndo)(); }
-    else if (key === 'y') { e.preventDefault(); doRedo(); }
+    if (key !== 'z' && key !== 'y') return;
+    e.preventDefault();
+    const redo = key === 'y' || e.shiftKey;
+    const designer = document.getElementById('design-dialog');
+    if (!designer?.open) (redo ? doRedo : doUndo)();
+    // In the designer it works the part's own history, never the cut part behind; a question on top waits
+    else if (!document.getElementById('ask-dialog').open) document.getElementById(redo ? 'design-redo' : 'design-undo').click();
     return;
   }
   if (e.code === 'Space') {

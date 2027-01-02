@@ -22,6 +22,8 @@
 @media (min-width: 820px) {
   .design-dialog { width: min(720px, 100vw); height: min(900px, 94dvh); max-height: 94dvh; margin: auto; border: 1px solid var(--border); border-radius: 16px; }
 }
+/* 14 px at least; :where keeps this as weak as .btn, so the larger sizes below still win */
+:where(.design-dialog, .part-row, .sample-actions) .btn { font-size: 14px; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .design-head {
   flex-shrink: 0;
@@ -59,7 +61,7 @@
   pointer-events: none;
 }
 .design-status.err { color: #ffd166; }
-.design-estimate { flex: 1 1 0; min-width: 0; margin: 0; font-size: 13px; line-height: 1.25; text-align: right; color: var(--text-dim); }
+.design-estimate { flex: 1 1 0; min-width: 0; margin: 0; font-size: 14px; line-height: 1.25; text-align: right; color: var(--text-dim); }
 .design-status #design-status-text { min-width: 0; overflow-wrap: anywhere; }
 /* The view takes the room the other parts leave; the 3D view or the side profile, never both */
 .design-view { position: relative; flex: 1 1 0; min-height: 120px; }
@@ -84,26 +86,14 @@
 .dz-sel { fill: #ffd16622; stroke: #ffd166; stroke-width: 1.5; stroke-dasharray: 4 3; }
 .dz-axis { stroke: #6b7280; stroke-width: 1; stroke-dasharray: 6 4; }
 .dz-body { fill: #c9a46a44; stroke: #e5e7eb; stroke-width: 2; stroke-linejoin: round; }
-.dz-len { fill: #9ca3af; font: 600 12px system-ui, sans-serif; text-anchor: middle; }
+.dz-len { fill: #9ca3af; font: 600 14px system-ui, sans-serif; text-anchor: middle; }
 .dz-handle { fill: #ffd166; stroke: #1b212c; stroke-width: 2; }
 .dz-cut { fill: #0d1016; }                       /* a groove or the bore: empty space */
 .dz-edge { fill: none; stroke: #e5e7eb; stroke-width: 1.5; }
 .dz-feat { stroke: #9ca3af; stroke-width: 1.5; stroke-dasharray: 4 3; }
-/* Chips: the saved designs */
-.dz-chip {
-  flex: 0 0 auto;
-  min-height: 44px;
-  padding: 0 14px;
-  border: 1px solid var(--border);
-  border-radius: 22px;
-  background: #0b0e13;
-  color: var(--text);
-  font: 600 14px system-ui, sans-serif;
-  white-space: nowrap;
-}
 .design-messages { flex: 0 1 auto; min-height: 52px; max-height: 20dvh; overflow-y: auto; padding: 0 10px; }
 .design-messages:empty { display: none; }
-.design-messages p { margin: 6px 0 0; padding: 8px 10px; border-radius: 10px; background: #3b2a0c; color: #ffd166; font-size: 13px; line-height: 1.3; }
+.design-messages p { margin: 6px 0 0; padding: 8px 10px; border-radius: 10px; background: #3b2a0c; color: #ffd166; font-size: 14px; line-height: 1.3; }
 .design-messages .dz-prob {
   display: block;
   width: 100%;
@@ -114,7 +104,7 @@
   border-radius: 10px;
   background: #3b2a0c;
   color: #ffd166;
-  font: 600 13px/1.3 system-ui, sans-serif;
+  font: 600 14px/1.3 system-ui, sans-serif;
   text-align: left;
 }
 .dz-fix { display: flex; gap: 6px; margin-top: 6px; }
@@ -132,10 +122,10 @@
 .dz-bar { display: grid; gap: 6px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .dz-bar.n3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .dz-bar.n4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.dz-bar .btn, .dz-list .btn, .dz-chips .btn, .dz-row2 .btn {
+.dz-bar .btn, .dz-list .btn, .dz-row2 .btn {
   min-height: 48px;
   padding: 4px 6px;
-  font-size: 13px;
+  font-size: 14px;
   line-height: 1.15;
   white-space: normal;
 }
@@ -145,7 +135,7 @@
 .dz-sheet-head h3 { margin: 0; font-size: 16px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dz-sheet-head .btn { min-height: 44px; flex: 0 0 auto; }
 .dz-fields { display: flex; flex-direction: column; gap: 8px; }
-.dz-field { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; color: var(--text-dim); }
+.dz-field { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 14px; color: var(--text-dim); }
 .dz-field-msg { flex: 0 0 100%; min-width: 0; margin-top: -4px; }
 .dz-field-msg:empty { display: none; }
 .dz-field-msg p { margin: 0; padding: 6px 10px; border-radius: 10px; background: #3d1d1d; color: #ffb4a8; line-height: 1.3; }
@@ -196,23 +186,21 @@
   color: var(--text);
   font: 600 16px system-ui, sans-serif;
 }
-.dz-chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.dz-chips .btn.dz-chip { min-height: 44px; }
-.design-hint { margin: 0; font-size: 13px; line-height: 1.3; color: var(--text-dim); }
+.design-hint { margin: 0; font-size: 14px; line-height: 1.3; color: var(--text-dim); }
 /* The stack: cards that scroll, the add buttons always under them */
 .design-panel.stacked { flex: 0 1 55dvh; max-height: 55dvh; display: flex; flex-direction: column; overflow: hidden; }
 .dz-stack { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
 .dz-stack > * { flex-shrink: 0; }
-.dz-end { margin: 0; font-size: 11px; text-align: center; color: var(--text-dim); }
+.dz-end { margin: 0; font-size: 14px; text-align: center; color: var(--text-dim); }
 .dz-card { border: 1px solid var(--border); border-radius: 12px; background: #0b0e13; }
 .dz-card.open { border-color: #ffd166; }
 .dz-card.bad { border-color: #ff8a75; }
-.dz-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-height: 48px; padding: 4px 10px; border: 0; background: none; color: var(--text); font-size: 13px; text-align: left; }
+.dz-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-height: 48px; padding: 4px 10px; border: 0; background: none; color: var(--text); font-size: 14px; text-align: left; }
 .dz-card-head strong { font-size: 15px; }
 .dz-card-head span { color: var(--text-dim); text-align: right; }
 .dz-card-body { padding: 0 8px 8px; }
 .dz-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
-.dz-actions .btn { min-height: 44px; padding: 4px; font-size: 13px; line-height: 1.15; white-space: normal; }
+.dz-actions .btn { min-height: 44px; padding: 4px; font-size: 14px; line-height: 1.15; white-space: normal; }
 .dz-actions .btn:disabled { opacity: 0.4; }
 .dz-check { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 4px; font-size: 14px; }
 .dz-check input { width: 24px; height: 24px; flex: 0 0 auto; accent-color: #ffd166; }
@@ -220,14 +208,16 @@
 .dz-addrow .btn { min-height: 52px; padding: 0 2px; font-size: 14px; white-space: nowrap; }
 .dz-addrow .btn:disabled, .dz-top .btn:disabled { opacity: 0.4; }
 .dz-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.dz-top .btn { min-height: 44px; font-size: 13px; }
+.dz-top .btn { min-height: 44px; font-size: 14px; }
 .dz-curve { flex-shrink: 0; margin: 8px 0; }
 /* The picture menu, the Add form's place buttons and the fix rows */
 .dz-menu { display: flex; flex-direction: column; gap: 6px; }
-.dz-group { margin: 6px 0 0; font-size: 13px; color: var(--text-dim); }
+.dz-group { margin: 6px 0 0; font-size: 14px; color: var(--text-dim); }
 .dz-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
 .dz-tile-wrap { position: relative; }
-.dz-tile { min-height: 64px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 4px 2px; font-size: 11px; line-height: 1.1; }
+.dz-tile { min-height: 64px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 4px 2px; font-size: 14px; line-height: 1.1; }
+/* A saved shape: the delete x has the top corner, the icon and name sit under it */
+.dz-tile-wrap .dz-tile { width: 100%; padding-top: 46px; overflow-wrap: anywhere; }
 .dz-tile svg { width: 22px; height: 22px; }
 .dz-tile svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .dz-tile-wrap .dz-del { position: absolute; top: 0; right: 0; min-width: 44px; min-height: 44px; padding: 0; font-size: 20px; line-height: 1; background: #0b0e13; }
@@ -236,10 +226,10 @@
 .dz-seg .btn[aria-pressed="true"] { background: #ffd166; color: #1b212c; }
 .dz-go { width: 100%; min-height: 52px; font-size: 16px; }
 .dz-go:disabled { opacity: 0.5; }
-.dz-warn { margin: 6px 0 0; padding: 8px 10px; border-radius: 10px; background: #3a3016; color: #fde68a; font-size: 13px; line-height: 1.3; }
+.dz-warn { margin: 6px 0 0; padding: 8px 10px; border-radius: 10px; background: #3a3016; color: #fde68a; font-size: 14px; line-height: 1.3; }
 button.dz-warn { width: 100%; border: 0; text-align: left; font-family: inherit; }
-.dz-err { margin: 6px 0 0; padding: 8px 10px; border-radius: 10px; background: #3d1d1d; color: #ffb4a8; font-size: 13px; line-height: 1.3; }
-.dz-fixrow { display: flex; align-items: center; gap: 8px; margin-top: 6px; padding: 0 2px; font-size: 13px; line-height: 1.2; color: var(--text-dim); }
+.dz-err { margin: 6px 0 0; padding: 8px 10px; border-radius: 10px; background: #3d1d1d; color: #ffb4a8; font-size: 14px; line-height: 1.3; }
+.dz-fixrow { display: flex; align-items: center; gap: 8px; margin-top: 6px; padding: 0 2px; font-size: 14px; line-height: 1.2; color: var(--text-dim); }
 .dz-fixrow span { flex: 1 1 0; min-width: 0; }
 .dz-fixrow .btn { flex: 0 0 auto; min-width: 96px; min-height: 44px; }
 .dz-fixrow.dz-warn { padding: 6px 8px; color: #fde68a; }
@@ -263,15 +253,15 @@ button.dz-warn { width: 100%; border: 0; text-align: left; font-family: inherit;
 .dz-part-row > input[type="text"] { flex: 1 1 0; min-width: 0; }
 .dz-part-row > .dz-select { flex: 1 1 0; min-width: 0; }
 .dz-part-row > .btn { min-height: 48px; flex: 0 0 auto; }
-.dz-part-state { font-size: 12px; color: var(--text-dim); white-space: nowrap; }
+.dz-part-state { font-size: 14px; color: var(--text-dim); white-space: nowrap; }
 .dz-part-state.dz-unsaved { color: var(--yellow); }
 
 /* My parts and the samples on the Project tab (js/ui/part-cards.js) */
-.part-rows { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.part-rows { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
 .part-row { display: flex; align-items: center; gap: 8px; }
 .part-info { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; }
 .part-info strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
-.part-info span { font-size: 12px; color: var(--text-dim); }
+.part-info span { font-size: 14px; color: var(--text-dim); }
 .part-row .btn { min-height: 44px; }
 .sample-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .sample-actions .btn { min-height: 40px; margin-top: 4px; }
