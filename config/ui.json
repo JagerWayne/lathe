@@ -59,11 +59,11 @@
     "_about": "A short note after an update, shown once on the first load of that version. Keys are the version numbers in config/version.json: the entry for the release being pushed must have the same number. Nothing shows for a version with no entry.",
     "close": "Got it",
     "notes": {
-      "0.61": {
+      "0.62": {
         "title": "What's new",
         "items": [
-          "Terms are explained where they appear, with dimension lines for the open card.",
-          "A short guide on your first blank part, and What's new is now a small strip."
+          "The view is taller on phones, with a divider you can drag.",
+          "The side view labels diameters, has a Fit button and highlights what is selected."
         ]
       }
     }
@@ -229,7 +229,7 @@
     "keepIt": "Keep it",
     "estimate": "Cutting about {min} min {sec} s. Bar Ø{dia} × {len} mm.",
     "write": "Write G-code",
-    "writeSub": "Make the cutting program",
+    "writeSub": "Make the program",
     "diaHelp": "Ø = diameter",
     "pitchHelp": "Distance between thread turns",
     "offsetHelp": "Distance from this section's open end",
@@ -314,6 +314,10 @@
   "stlFailed": "Could not make a design from that file",
     "view3d": "3D",
     "viewSide": "Side",
+    "fit": "Fit",
+    "divider": "Drag to resize the view",
+    "sideDia": "Ø{d}",
+    "sideDiaEnds": "Ø{a}→{b}",
     "undo": "Undo",
     "redo": "Redo",
     "done": "Done",

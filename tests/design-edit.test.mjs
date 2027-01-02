@@ -317,3 +317,19 @@ test('Delete on a feature card removes that feature only', async () => {
   assert.equal(r.error, undefined);
   assert.deepEqual(r.design.features.map((f) => f.at), [15]);
 });
+
+test('after undo a card stays open', () => {
+  const sec = (n) => ({ sections: Array(n).fill({ len: 10, r1: 5, r2: 5 }), bore: [], features: [] });
+  const s = (index) => ({ kind: 'section', index });
+  // undo of an add (card 2 was added while card 1 was open): back to card 1
+  assert.deepEqual(E.keepSelection(sec(3), sec(2), s(2), s(2), s(0)), s(0));
+  // the user has since opened another card: it stays
+  assert.deepEqual(E.keepSelection(sec(3), sec(2), s(1), s(2), s(0)), s(1));
+  // nothing was open before the change, and the added card is gone: its neighbour
+  assert.deepEqual(E.keepSelection(sec(3), sec(2), s(2), s(2), null), s(1));
+  // a feature that is gone: the section it was on
+  const withF = { ...sec(2), features: [{ type: 'groove', at: 12, width: 2 }] };
+  assert.deepEqual(E.keepSelection(withF, sec(2), { kind: 'feature', index: 0 }, undefined, undefined), s(1));
+  // the card was closed by a delete: undo opens the one that was open before
+  assert.deepEqual(E.keepSelection(sec(2), sec(3), null, null, s(0)), s(0));
+});

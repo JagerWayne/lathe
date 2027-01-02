@@ -8,17 +8,17 @@ import { CONFIG } from '../config.js';
 import { lock } from '../sim/machine-control.js';
 import { getSettings, setSettings } from '../sim/executor.js';
 import { loadWrittenProgram } from './gcode-tab.js';
-import { checkDesign, profilePoints, designProgram, flankProblem } from '../modules/design-program.js';
+import { checkDesign, designProgram, flankProblem } from '../modules/design-program.js';
 import { say } from '../modules/design-text.js';
 import { createFields } from './design-fields.js';
+import { createSide } from './design-side.js';
 import { estimateDesign } from '../modules/design-estimate.js';
 import { normalise, fromStored, toStored, FEATURES, midRFor, dimLines } from '../modules/design-common.js';
 import * as thread from '../modules/design-thread.js';
 import * as shapes from '../modules/design-shapes.js';
 import { designFromStl } from '../modules/design-from-stl.js';
-import { remove, duplicate, resize, setFeature, addSections, move, addHole, createHistory, STARTERS, selectionAt, problemSel, fixesFor, closestOk, widenForAcross, slopeFix } from '../modules/design-edit.js';
+import { remove, duplicate, resize, setFeature, addSections, move, addHole, createHistory, STARTERS, keepSelection, problemSel, fixesFor, closestOk, widenForAcross, slopeFix } from '../modules/design-edit.js';
 import { createView } from '../modules/design-view.js';
-import { fitView, geoFor, zoomAt, panBy, pinchView, snapPoint, lockAxis } from '../modules/side-view.js';
 import { ask } from './ask.js';
 import { cleanName, draftPart, needsOverwrite } from '../modules/part-names.js';
 import { guideStep } from '../modules/prefs.js';
@@ -26,12 +26,6 @@ import { guideStep } from '../modules/prefs.js';
 const t = CONFIG.ui.designer;
 const $ = (id) => document.getElementById(id);
 const dialog = $('design-dialog');
-const svg = $('design-svg');
-const SVG = 'http://www.w3.org/2000/svg';
-const PAD = 26;                                   // px round the profile: room for the corner handles
-const HIT = 30;                                   // px: a touch this close to a corner picks it
-const MIN_LEN = 0.5;                              // mm
-const MIN_R = 0;                                  // mm; 0 = a pointed or rounded nose
 const LIMITS = { maxDiaMm: CONFIG.gcode.designProgram.maxBarDiaMm, maxLenMm: CONFIG.machine.stock.length.max * 10, bore: CONFIG.gcode.designProgram.bore, groove: CONFIG.gcode.designProgram.groove, live: CONFIG.tools.liveTools, mill: CONFIG.gcode.designProgram.mill, knurl: CONFIG.gcode.designProgram.knurl };
 const SIDED = ['groove', 'thread'];               // features with a side: out or in
 const INTS = ['sides', 'count', 'teeth'];         // typed as whole numbers
@@ -108,16 +102,12 @@ let flank = null;                                  // back-flank warning for the
 let note = { text: '', err: false };              // a message for the status line
 let bad = null;                                   // a refused entry: { sel, key, text, message, patch?, fixes }
 let panelMode = null;                             // null (the stack) | 'add' (the Add form) | 'menu' | 'sheet'
+const stepSel = new WeakMap();                    // undo step -> { before, after }: the card open round that change
 let stack = { key: '', syncs: [] };               // the cards on screen: rebuilt only when their list changes
 let editSyncs = [];                               // the Add form's boxes: refreshed after each change
 let add = null;                                   // the Add form: { item, sel, place, fields, values, endTouched, preview, selection, error, fixes }
 let viewMode = '3d';                              // '3d' or 'side': one at a time
 let view = null;                                  // the 3D view, made when the screen opens
-let sideView = null;                             // the side view's transform (null: fit the part on the next draw)
-let sideFit = null;                               // the fit transform: zoom is limited against it
-let geo = null;                                   // the side view's frame last drawn
-let pointers = new Map();                         // side view: pointer id -> { x, y } in the svg, while down
-let gesture = { kind: 'idle' };                   // side view: idle | pan | drag | pinch | spent (ended; wait for fingers up)
 const part0 = draftPart(read(DRAFT_PART));
 let name = part0.name;                            // the part's name, kept with the draft
 let savedAs = part0.savedAs;                      // the saved design it was opened from or saved as
@@ -179,12 +169,6 @@ function storeMine(list) {
 }
 
 // ---- Selection and names ----------------------------------------------------------------------
-const cumulative = () => {
-  const Z = [0];
-  for (const s of design.sections) Z.push(Z[Z.length - 1] + s.len);
-  return Z;
-};
-const maxDia = () => 2 * Math.max(0, ...profilePoints(design).map((p) => p.r));
 const itemAt = (sel, d = design) => d[LIST[sel.kind]][sel.index];
 const validSel = (sel) => (sel && itemAt(sel) ? sel : null);
 const sameSel = (a, b) => !!a && !!b && a.kind === b.kind && a.index === b.index;
@@ -207,15 +191,16 @@ function apply(result) {
   bad = null;
   if (result?.error) { flash(result.error, true); return false; }
   if (!result?.design) return false;
+  const before = selection;
   design = result.design;
   if ('selection' in result) selection = validSel(result.selection);
   panelMode = null;
   editSyncs = [];
-  commit();
+  commit(before);
   return true;
 }
 /** Keeps the design as a step in the undo history (only when it changed) and redraws. */
-function commit() {
+function commit(before = selection) {
   note = { text: '', err: false };
   untouched = false;
   const sizes = (d) => JSON.stringify(d.sections.map((s) => [s.len, s.r1, s.r2, s.midR]));
@@ -223,35 +208,37 @@ function commit() {
   advanceGuide({ sized: last.sections.length === design.sections.length && sizes(last) !== sizes(design) });
   if (bad && sameSel(bad.sel, selection)) { if (bad.patch) retryBad(); }   // another size may have made room for it
   else bad = null;
-  if (JSON.stringify(design) !== JSON.stringify(history.current())) history.push(clone(design));
+  if (JSON.stringify(design) !== JSON.stringify(history.current())) {
+    history.push(clone(design));
+    stepSel.set(history.current(), { before, after: selection });
+  }
   renderAll();
 }
 function select(sel) {
   add = null;
   bad = null;
   selection = validSel(sel);
+  note = { text: '', err: false };              // the status line lies over the view: the next tap clears it
   panelMode = null;
   editSyncs = [];
   renderAll();
 }
-function restoreFromHistory() {
+/** Undo (back) or redo: the other design, with a card still open (design-edit keepSelection). */
+function step(back) {
+  if (add || !(back ? history.canUndo() : history.canRedo())) return;
+  const old = design;
+  const undone = back ? stepSel.get(history.current()) : null;
+  if (back) history.undo();
+  else history.redo();
+  const meta = back ? undone : stepSel.get(history.current());
   add = null;
   bad = null;
   design = clone(history.current());
-  selection = validSel(selection);
+  selection = keepSelection(old, design, selection, back ? meta?.after : meta?.before, back ? meta?.before : meta?.after);
   panelMode = null;
   editSyncs = [];
   note = { text: '', err: false };
   renderAll();
-}
-
-/** A cylinder (Start Ø = End Ø) changes as a whole: design-edit refuses one end alone, so both ends move. */
-function coupled(base, sel, patch) {
-  if (sel.kind === 'feature' || !('r1' in patch || 'r2' in patch)) return patch;
-  const item = base[LIST[sel.kind]][sel.index];
-  if (!item || item.r1 !== item.r2) return patch;
-  const v = 'r1' in patch ? patch.r1 : patch.r2;
-  return { ...patch, r1: v, r2: v };
 }
 
 /** Edit sheet: a cylinder's Start moves its End too; End alone changes End only (a taper). */
@@ -358,224 +345,67 @@ function deleteSel() {
 }
 const blank = () => ({ design: { ...design, sections: [], bore: [], features: [], partOff: false }, selection: null });
 
-/** Corner handles in the side view. Each one knows which section patches move it (edits(v, z)). */
-function handles() {
-  const { sections } = design;
-  const Z = cumulative();
-  const n = sections.length;
-  const sec = (i) => ({ kind: 'section', index: i });
-  const out = [{ b: 0, z: 0, r: sections[0].r1, edits: (v) => [[sec(0), { r1: v }]] }];
-  const lens = (b, z) => [[sec(b - 1), { len: z - Z[b - 1] }], [sec(b), { len: Z[b + 1] - z }]];
-  for (let b = 1; b < n; b++) {
-    const a = sections[b - 1];
-    const c = sections[b];
-    if (a.r2 === c.r1) out.push({ b, z: Z[b], r: a.r2, edits: (v, z) => [...lens(b, z), [sec(b - 1), { r2: v }], [sec(b), { r1: v }]] });
-    else {
-      out.push({ b, z: Z[b], r: a.r2, edits: (v, z) => [...lens(b, z), [sec(b - 1), { r2: v }]] });
-      out.push({ b, z: Z[b], r: c.r1, edits: (v, z) => [...lens(b, z), [sec(b), { r1: v }]] });
-    }
-  }
-  out.push({ b: n, z: Z[n], r: sections[n - 1].r2, edits: (v, z) => [[sec(n - 1), { len: z - Z[n - 1], r2: v }]] });
-  return out;
-}
-/** Applies a list of [sel, patch] to a design in turn. Returns { design } or { error }. */
-function applyList(base, list) {
-  let d = base;
-  for (const [sel, patch] of list) {
-    const r = resize(d, sel, coupled(d, sel, patch), LIMITS);
-    if (r.error) return r;
-    d = r.design;
-  }
-  return { design: d };
-}
-function clampZ(b, z) {
-  const Z = cumulative();
-  const n = design.sections.length;
-  const lo = Z[b - 1] + MIN_LEN;
-  const hi = b < n ? Z[b + 1] - MIN_LEN : Infinity;
-  return Math.min(Math.max(z, lo), hi);
-}
-
-// ---- Side view (corner drag, pan, zoom) --------------------------------------------------------
-
-function el(name, attrs, text) {
-  const node = document.createElementNS(SVG, name);
-  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
-  if (text !== undefined) node.textContent = text;
-  return node;
-}
-
-// Points of a profile as "x,y" pairs for an svg polygon: top half, then the bottom half mirrored
-const halfPoints = (g, pts) => pts.map((p) => `${g.x(p.z).toFixed(1)},${g.y(p.r).toFixed(1)}`);
-const mirrorPoints = (g, pts) => pts.map((p) => `${g.x(p.z).toFixed(1)},${(2 * g.cy - g.y(p.r)).toFixed(1)}`).reverse();
-
-function drawEditor() {
-  if (!design.sections.length) return svg.replaceChildren();
-  const W = Math.round(svg.clientWidth);
-  const H = Math.round(svg.clientHeight);
-  if (W < 40 || H < 40) return;                  // hidden or not laid out yet
-  const Z = cumulative();
-  const total = Z.at(-1);
-  sideFit = fitView(W, H, total, maxDia(), PAD);
-  sideView ??= sideFit;
-  const g = geoFor(sideView, total);
-  geo = g;
-  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
-  const profile = profilePoints(design);
-  const bottom = (r) => 2 * g.cy - g.y(r);
-  const outer = maxDia() / 2;
-  const nodes = [
-    el('line', { x1: g.x(total) - 12, x2: g.x(0) + 12, y1: g.cy, y2: g.cy, class: 'dz-axis' }),
-    el('polygon', { points: [...halfPoints(g, profile), ...mirrorPoints(g, profile)].join(' '), class: 'dz-body' })
-  ];
-  if (selection?.kind === 'section') {
-    const i = selection.index;
-    nodes.push(el('rect', { x: g.x(Z[i + 1]), y: g.y(outer) - 4, width: g.x(Z[i]) - g.x(Z[i + 1]), height: bottom(outer) - g.y(outer) + 8, class: 'dz-sel' }));
-  }
-  // Grooves: outside, the metal above the groove bottom is cut away; inside, the centre is hollowed out
-  for (const f of design.features) {
-    if (f.type !== 'groove') continue;
-    const x0 = g.x(f.at + f.width);
-    const w = g.x(f.at) - x0;
-    if (f.side === 'in') {
-      nodes.push(el('rect', { x: x0, y: g.y(f.floorR), width: w, height: bottom(f.floorR) - g.y(f.floorR), class: 'dz-cut' }));
-    } else {
-      nodes.push(el('rect', { x: x0, y: g.y(outer), width: w, height: g.y(f.floorR) - g.y(outer), class: 'dz-cut' }));
-      nodes.push(el('rect', { x: x0, y: bottom(f.floorR), width: w, height: bottom(outer) - bottom(f.floorR), class: 'dz-cut' }));
-    }
-    nodes.push(el('line', { x1: x0, x2: x0 + w, y1: g.y(f.floorR), y2: g.y(f.floorR), class: 'dz-feat' }));
-    nodes.push(el('line', { x1: x0, x2: x0 + w, y1: bottom(f.floorR), y2: bottom(f.floorR), class: 'dz-feat' }));
-  }
-  // The bore: empty space inside the outside, with its edges drawn
-  if (design.bore.length) {
-    const bore = profilePoints({ sections: design.bore });
-    nodes.push(el('polygon', { points: [...halfPoints(g, bore), ...mirrorPoints(g, bore)].join(' '), class: 'dz-cut' }));
-    nodes.push(el('polyline', { points: halfPoints(g, bore).join(' '), class: 'dz-edge' }));
-    nodes.push(el('polyline', { points: mirrorPoints(g, bore).reverse().join(' '), class: 'dz-edge' }));
-  }
-  nodes.push(
-    ...design.sections.map((s, i) => el('text', { x: g.x(Z[i] + s.len / 2), y: H - 6, class: 'dz-len' }, `${fmt(s.len)}`)),
-    ...dimNodes(g),
-    ...handles().map((h) => {
-      const group = el('g', {});
-      const x = g.x(h.z);
-      const y = g.y(h.r);
-      group.append(el('circle', { cx: x, cy: y, r: 22, class: 'dz-hit' }), el('circle', { cx: x, cy: y, r: 9, class: 'dz-handle' }));
-      return group;
-    })
-  );
-  svg.replaceChildren(...nodes);
-}
-
-/** The open card's dimension lines; the focused field's one is highlighted. */
-function dimNodes(g) {
-  if (add || panelMode) return [];
-  const focus = focusedKey();
-  const nodes = dimLines(design, selection).map((d) => {
-    let x0 = g.x(d.from.z), x1 = g.x(d.to.z);
-    let y0 = g.y(d.from.r), y1 = g.y(d.to.r);
-    if (d.from.r === d.to.r) { y0 -= 10; y1 -= 10; }
-    else if (d.toward !== undefined) { const dx = Math.sign(g.x(d.toward) - x0) * 5; x0 += dx; x1 += dx; }
-    const ticks = y0 === y1 ? `M${x0} ${y0 - 6}v12M${x1} ${y1 - 6}v12` : `M${x0 - 6} ${y0}h12M${x1 - 6} ${y1}h12`;
-    return el('path', { d: `M${x0} ${y0}L${x1} ${y1}${ticks}`, class: `dz-dim${d.key === focus ? ' on' : ''}`, 'data-key': d.key });
-  });
-  return nodes.sort((a) => (a.classList.contains('on') ? 1 : -1));   // the highlighted one on top
-}
 /** The field of the open card that has the focus (its box, list or − / + button). */
 const focusedKey = () => document.activeElement?.closest?.('#design-panel .dz-card.open [data-key]')?.dataset.key ?? null;
 
-// Side view gestures. One finger on a corner drags it (locked to the dominant axis once it moves LOCK_PX); one
-// finger elsewhere pans, or picks a section if it does not move; two fingers pinch-zoom and pan; the wheel zooms at
-// the cursor. A second finger during a corner drag cancels it: the design goes back to where the drag began.
-const local = (e) => { const r = svg.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
-const middle = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
-const spread = (a, b) => Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
-const bounded = (r) => Math.min(LIMITS.maxDiaMm / 2, Math.max(MIN_R, r));
-
-/** The corner under a point in the side view (within HIT px), or null. */
-function handleAt(p) {
-  let best = null;
-  let bestDist = HIT;
-  for (const h of handles()) {
-    const dist = Math.hypot(p.x - geo.x(h.z), p.y - geo.y(h.r));
-    if (dist <= bestDist) { best = h; bestDist = dist; }
-  }
-  return best;
-}
-
-function startPinch() {
-  if (gesture.kind === 'drag') { design = gesture.base; renderAll(); }   // cancel the corner drag cleanly
-  const ids = [...pointers.keys()].slice(0, 2);
-  const [a, b] = ids.map((id) => pointers.get(id));
-  gesture = { kind: 'pinch', ids, start: sideView, m0: middle(a, b), d0: spread(a, b) };
-}
-
-svg.addEventListener('pointerdown', (e) => {
-  if (!geo || add || !design.sections.length) return;
-  const p = local(e);
-  pointers.set(e.pointerId, p);
-  svg.setPointerCapture(e.pointerId);
-  if (pointers.size === 2) return startPinch();
-  if (pointers.size !== 1) return;
-  e.preventDefault();
-  const h = handleAt(p);
-  if (h) {
-    const at = geo.toDesign(p.x, p.y);
-    const verts = handles().filter((o) => o.z !== h.z || o.r !== h.r);
-    gesture = { kind: 'drag', pid: e.pointerId, h, base: design, start: p, z0: h.z, r0: h.r, grab: { z: h.z - at.z, r: h.r - at.r }, lock: null, verts };
-  } else gesture = { kind: 'pan', pid: e.pointerId, start: p, v0: sideView, moved: false };
+// ---- Side view (js/ui/design-side.js) ---------------------------------------------------------
+const side = createSide($('design-svg'), {
+  limits: LIMITS,
+  design: () => design,
+  selection: () => selection,
+  locked: () => !!add,
+  live: (next) => { design = next; bad = null; note = { text: '', err: false }; renderAll(); },
+  restore: (d) => { design = d; renderAll(); },
+  commit,
+  select: pick,
+  fitText: t.fit,
+  labels: [t.sideDia, t.sideDiaEnds],
+  dims: () => (add || panelMode ? [] : dimLines(design, selection)),
+  focused: focusedKey,
+  error: (text) => flash(text, true)
 });
-svg.addEventListener('pointermove', (e) => {
-  if (!pointers.has(e.pointerId)) return;
-  const p = local(e);
-  pointers.set(e.pointerId, p);
-  if (gesture.kind === 'pinch' && gesture.ids.includes(e.pointerId)) {
-    const [a, b] = gesture.ids.map((id) => pointers.get(id));
-    sideView = pinchView(gesture.start, sideFit, gesture.m0, middle(a, b), spread(a, b) / gesture.d0);
-    drawEditor();
-  } else if (gesture.kind === 'pan' && e.pointerId === gesture.pid) {
-    const dx = p.x - gesture.start.x;
-    const dy = p.y - gesture.start.y;
-    if (Math.hypot(dx, dy) > 8) gesture.moved = true;
-    if (gesture.moved) { sideView = panBy(gesture.v0, dx, dy); drawEditor(); }
-  } else if (gesture.kind === 'drag' && e.pointerId === gesture.pid) {
-    const { h, base, start, grab, verts } = gesture;
-    gesture.lock ??= lockAxis(p.x - start.x, p.y - start.y);
-    const want = geo.toDesign(p.x, p.y);
-    const at = snapPoint({ z: want.z + grab.z, r: want.r + grab.r }, verts, geo.s);
-    const v = bounded(gesture.lock === 'z' ? gesture.r0 : at.r);
-    const z = h.b ? clampZ(h.b, gesture.lock === 'r' ? gesture.z0 : at.z) : gesture.z0;
-    const r = applyList(base, h.edits(v, z));
-    if (r.error) { flash(r.error, true); return; }
-    design = r.design;
-    bad = null;
-    note = { text: '', err: false };
-    renderAll();
-  }
-});
-function endPointer(e, cancelled = false) {
-  if (!pointers.delete(e.pointerId)) return;
-  if (gesture.kind === 'drag' && e.pointerId === gesture.pid) {
-    const { base } = gesture;
-    gesture = { kind: 'idle' };
-    if (cancelled) { design = base; renderAll(); }
-    else if (JSON.stringify(design) !== JSON.stringify(base)) commit();
-    else renderAll();                              // the view keeps its zoom; the chips and status follow the part
-  } else if (gesture.kind === 'pan' && e.pointerId === gesture.pid) {
-    if (!gesture.moved && !cancelled) select(selectionAt(design, geo.toDesign(gesture.start.x, gesture.start.y).z, Math.abs(gesture.start.y - geo.cy) / geo.s));
-    gesture = { kind: 'idle' };
-  } else if (gesture.kind === 'pinch') gesture = { kind: 'spent' };
-  if (pointers.size === 0) gesture = { kind: 'idle' };
+
+/** A tap in a view: opens that item's card and brings it into sight (also when it is open already). */
+function pick(sel) {
+  select(sel);
+  $('design-panel').querySelector('.dz-card.open')?.scrollIntoView({ block: 'nearest' });
 }
-svg.addEventListener('pointerup', (e) => endPointer(e));
-svg.addEventListener('pointercancel', (e) => endPointer(e, true));
-svg.addEventListener('wheel', (e) => {
-  if (!geo) return;
+
+// ---- The divider between the view and the panel: drag it, tap it (big view and back), or arrow keys --------
+const divider = $('design-divider');
+const PANEL_MIN = 150;                            // px: the add buttons and a line of the stack
+divider.setAttribute('aria-label', t.divider);
+const panelPx = () => $('design-panel').getBoundingClientRect().height;
+function setPanel(px) {                           // null: the default split
+  dialog.classList.toggle('dz-split', px !== null);
+  if (px !== null) dialog.style.setProperty('--panel-h', `${(Math.max(PANEL_MIN, px) / window.innerHeight) * 100}dvh`);   // a share of the screen: turning the phone keeps it
+  divider.setAttribute('aria-valuenow', String(Math.round((panelPx() / window.innerHeight) * 100)));
+}
+const toggleSplit = () => setPanel(panelPx() > PANEL_MIN + 20 ? PANEL_MIN : null);
+let split = null;                                 // { y, h } while the divider is held
+let dragged = false;                              // the last hold moved it: its click is not a tap
+divider.addEventListener('pointerdown', (e) => {
   e.preventDefault();
-  const dy = e.deltaY * (e.deltaMode === 1 ? 16 : 1);
-  sideView = zoomAt(sideView, sideFit, local(e), Math.exp(-dy * 0.0015));
-  drawEditor();
-}, { passive: false });
+  divider.setPointerCapture(e.pointerId);
+  split = { y: e.clientY, h: panelPx() };
+  dragged = false;
+});
+divider.addEventListener('pointermove', (e) => {
+  if (!split || (!dragged && Math.abs(e.clientY - split.y) < 6)) return;
+  dragged = true;
+  setPanel(split.h + split.y - e.clientY);
+});
+divider.addEventListener('pointerup', () => { split = null; });
+// On the click, not the pointerup: moving the divider first would let that click land on what slid under the finger
+divider.addEventListener('click', () => { if (!dragged) toggleSplit(); });
+divider.addEventListener('pointercancel', () => { split = null; });
+divider.addEventListener('keydown', (e) => {
+  const move = { ArrowUp: 40, ArrowDown: -40 }[e.key];
+  if (move) setPanel(panelPx() + move);
+  else if (e.key === 'Enter' || e.key === ' ') toggleSplit();
+  else return;
+  e.preventDefault();
+});
 
 // ---- Chips, problems and the status line -----------------------------------------------------------
 /** The fields of the open card, by key: a problem of one of them is said under it, not at the top. */
@@ -747,7 +577,7 @@ function renderStack() {
   const key = JSON.stringify([selection, design.sections.length, design.bore.length, design.features.map((f) => f.type), design.sections.map((s) => [s.shape, s.midR?.length ?? 0]), design.bore.map((s) => s.shape), design.partOff]);
   if (key !== stack.key || !panel.querySelector('.dz-stack')) {
     const scrolled = panel.querySelector('.dz-stack')?.scrollTop ?? 0;
-    const newPick = !stack.key.startsWith(`[${JSON.stringify(selection)},`);
+    const newPick = !panel.querySelector('.dz-stack') || !stack.key.startsWith(`[${JSON.stringify(selection)},`);
     editSyncs = [];
     const list = div('dz-stack');
     list.append(partBar());
@@ -794,6 +624,7 @@ function renderChrome() {
   const plain = !!add || panelMode === 'menu';
   document.querySelector('.design-viewbar').hidden = plain;
   $('design-panel').classList.toggle('stacked', !panelMode);
+  $('design-divider').hidden = !!panelMode;       // a form or a sheet sizes itself
   dialog.classList.toggle('dz-tall', panelMode === 'menu');
   renderGuide();
 }
@@ -1058,6 +889,7 @@ export async function openDesigner({ next = null, partName = '', from = null, as
       { label: t.replace, value: true }
     ])) !== true) return false;
     design = clean;
+    side.reset();                                 // another part: fitted
     history = createHistory(design);
     name = partName.slice(0, 40);
     savedAs = from;
@@ -1072,7 +904,7 @@ export async function openDesigner({ next = null, partName = '', from = null, as
   if (!dialog.open) {
     dialog.showModal();
     view ??= createView($('design-3d'), {
-      onSelect: (sel) => { if (!add) select(sel); },
+      onSelect: (sel) => { if (!add) pick(sel); },
       labels: { free: t.freeEnd, chuck: t.chuckEnd },
       // A size tapped in the view: its box (len, r1 or r2 of the selected section)
       onDim: (key) => { if (!add && selection) focusField(key); },
@@ -1219,9 +1051,7 @@ function renderPanel() {
 // ---- Views -------------------------------------------------------------------------------------
 function setViewMode(mode) {
   viewMode = mode;
-  if (mode === 'side') sideView = null;            // a fresh view of the part, fitted
-  pointers.clear();
-  gesture = { kind: 'idle' };
+  side.reset();                                   // a fresh view of the part, fitted
   $('design-3d').hidden = mode !== '3d';
   $('design-side').hidden = mode !== 'side';
   $('design-view-3d').setAttribute('aria-pressed', String(mode === '3d'));
@@ -1236,7 +1066,7 @@ function renderView() {
   if (viewMode === '3d') {
     const editing = (!panelMode && !!selection) || !!add;   // edit: a handle at each end of the selected section
     view?.show(shown(), shownSel(), { mode: editing ? 'edit' : 'select', reveal: isHole(shownSel()), dims, focus: focusedKey() });
-  } else drawEditor();
+  } else side.draw();
 }
 
 /** Everything that shows the design: the status, chips, problems, the bar and the views. */
@@ -1315,8 +1145,8 @@ $('design-panel').addEventListener('focusout', () => requestAnimationFrame(rende
 $('design-view-3d').textContent = t.view3d;
 $('design-view-side').textContent = t.viewSide;
 
-$('design-undo').addEventListener('click', () => { if (history.canUndo() && !add) { history.undo(); restoreFromHistory(); } });
-$('design-redo').addEventListener('click', () => { if (history.canRedo() && !add) { history.redo(); restoreFromHistory(); } });
+$('design-undo').addEventListener('click', () => step(true));
+$('design-redo').addEventListener('click', () => step(false));
 $('design-view-3d').addEventListener('click', () => setViewMode('3d'));
 $('design-view-side').addEventListener('click', () => setViewMode('side'));
 

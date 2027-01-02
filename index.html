@@ -58,7 +58,7 @@
       'js/sim/feed.js', 'js/sim/gearmath.js', 'js/sim/history.js', 'js/sim/live.js', 'js/sim/load.js',
       'js/sim/machine-control.js', 'js/sim/timeline.js', 'js/sim/milling.js', 'js/sim/path-geom.js',
       'js/sim/tools.js', 'js/sim/update.js', 'js/sound.js', 'js/state.js', 'js/ui/cut-part.js',
-      'js/ui/ask.js', 'js/ui/design-dialog.js', 'js/ui/design-fields.js', 'js/ui/dro.js', 'js/ui/drawing.js', 'js/ui/gcode-editor.js', 'js/ui/gcode-settings.js',
+      'js/ui/ask.js', 'js/ui/design-dialog.js', 'js/ui/design-fields.js', 'js/ui/design-side.js', 'js/ui/dro.js', 'js/ui/drawing.js', 'js/ui/gcode-editor.js', 'js/ui/gcode-settings.js',
       'js/ui/gcode-tab.js', 'js/ui/gcode-run.js', 'js/ui/gcode-view.js', 'js/ui/gcode-widgets.js', 'js/ui/gcode-words.js',
       'js/ui/help.js', 'js/ui/hud.js', 'js/ui/immersive.js', 'js/ui/milling.js', 'js/ui/offline.js', 'js/ui/panels.js', 'js/ui/part-cards.js', 'js/ui/parts-list.js', 'js/ui/photo.js', 'js/ui/pip-zoom.js', 'js/ui/pip.js', 'js/ui/project.js', 'js/ui/sheet.js', 'js/ui/stl-import-dialog.js',
       'js/ui/problems.js', 'js/ui/samples.js', 'js/ui/settings.js', 'js/ui/sidebar.js', 'js/ui/splash.js', 'js/ui/toast.js', 'js/ui/tool-picker.js', 'js/ui/whats-new.js',
@@ -73,7 +73,7 @@
   // Every script URL carries the release number, so a browser cannot mix files cached from an
   // earlier release with new ones (an iPhone did: "Importing binding name ... is not found").
   // Raise BUILD with config/version.json; tests/loader.test.mjs checks they match.
-  var BUILD = '0.61';
+  var BUILD = '0.62';
   var VENDOR = {"three": "./vendor/three-0.188.0/build/three.module.js", "three/addons/": "./vendor/three-0.188.0/examples/jsm/"};
   var imports = {};
   for (var name in VENDOR) imports[name] = VENDOR[name];
@@ -382,18 +382,19 @@
       <button class="btn primary" type="button" id="design-write" disabled></button>
     </header>
     <p id="design-guide" class="design-guide" role="status" hidden><span id="design-guide-text"></span><button class="btn" type="button" id="design-guide-skip"></button></p>
-    <p id="design-status" class="design-status" role="status"><span id="design-status-text"></span></p>
-    <p id="design-estimate" class="design-estimate" hidden></p>
     <div class="design-viewbar">
       <div class="design-seg" role="group">
         <button class="btn" type="button" id="design-view-3d" aria-pressed="true"></button>
         <button class="btn" type="button" id="design-view-side" aria-pressed="false"></button>
       </div>
+      <p id="design-estimate" class="design-estimate" hidden></p>
     </div>
     <div class="design-view">
       <div id="design-3d" class="design-3d"></div>
       <div class="design-editor" id="design-side" hidden><svg id="design-svg" role="img" aria-label="Side profile of the part"></svg></div>
+      <p id="design-status" class="design-status" role="status"><span id="design-status-text"></span></p>
     </div>
+    <div id="design-divider" class="design-divider" role="separator" aria-orientation="horizontal" aria-valuemin="0" aria-valuemax="100" aria-valuenow="45" tabindex="0"></div>
     <div id="design-messages" class="design-messages" role="alert"></div>
     <div id="design-panel" class="design-panel"></div>
     <input type="file" id="design-stl-input" accept=".stl,model/stl" hidden />

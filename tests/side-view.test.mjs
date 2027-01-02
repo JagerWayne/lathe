@@ -1,7 +1,7 @@
 // The side view's transform, zoom, pinch, snap and ortho lock: pure math, no DOM.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fitView, geoFor, zoomAt, panBy, pinchView, snapPoint, lockAxis, SNAP_PX } from '../js/modules/side-view.js';
+import { fitView, geoFor, zoomAt, panBy, pinchView, snapPoint, lockAxis, spreadPoints, gridStep, SNAP_PX } from '../js/modules/side-view.js';
 
 const near = (a, b, eps = 1e-9) => assert.ok(Math.abs(a - b) < eps, `${a} != ${b}`);
 
@@ -74,4 +74,24 @@ test('the ortho lock picks the dominant axis once the finger has moved', () => {
   assert.equal(lockAxis(10, 4), 'z');
   assert.equal(lockAxis(-4, 10), 'r');
   assert.equal(lockAxis(8, 8), 'z');
+});
+
+test('handles are drawn apart, and far ones stay put', () => {
+  const pts = [{ x: 100, y: 50 }, { x: 103, y: 50 }, { x: 103, y: 50 }, { x: 300, y: 50 }];
+  const out = spreadPoints(pts, 40);
+  for (let i = 0; i < 3; i++) for (let j = i + 1; j < 3; j++) assert.ok(Math.hypot(out[i].x - out[j].x, out[i].y - out[j].y) >= 39, `${i},${j}`);
+  assert.deepEqual(out[3], { x: 300, y: 50 });
+  assert.deepEqual(pts[1], { x: 103, y: 50 });
+});
+
+test('the drawn grid is 0.5 mm, coarser when its lines would be too close', () => {
+  assert.equal(gridStep(20), 0.5);
+  assert.equal(gridStep(5), 2);
+  assert.equal(gridStep(0.1), 20);
+});
+
+test('spread handles stay inside the view', () => {
+  const out = spreadPoints([{ x: 12, y: 50 }, { x: 14, y: 50 }, { x: 16, y: 50 }], 40, { x0: 10, x1: 350, y0: 10, y1: 200 });
+  for (const p of out) assert.ok(p.x >= 10 && p.x <= 350 && p.y >= 10 && p.y <= 200);
+  for (let i = 0; i < 3; i++) for (let j = i + 1; j < 3; j++) assert.ok(Math.hypot(out[i].x - out[j].x, out[i].y - out[j].y) >= 30, `${i},${j}`);
 });
