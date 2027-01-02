@@ -33,6 +33,7 @@ import './ui/stl-import-dialog.js';
 import { updateHud } from './ui/hud.js';
 import { updateLesson } from './ui/help.js';
 import { updateWidgets } from './ui/widgets.js';
+import { updateHandBar } from './ui/hand-bar.js';
 import { renderPiP } from './ui/pip.js';
 import { quality, updateQuality } from './scene/quality.js';
 import { batchMachine } from './machine/batch.js';
@@ -146,6 +147,7 @@ function animate(now) {
   // Readouts and widgets at half the frame rate: they cost more than they need to
   if (frame % 2 === 0) {
     updateHud();
+    updateHandBar();   // before the widgets, which stand on it
     updateWidgets();
     updateMilling();
     updateToolButton();

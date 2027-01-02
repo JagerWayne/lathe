@@ -32,17 +32,17 @@ function draw() {
   }
 }
 
-function drawSlider({ input, value, ...attrs }, label) {
+function drawSlider({ input, value, unit = '%', ...attrs }, label) {
   const row = body.appendChild(document.createElement('div'));
   row.className = 'wd-slider';
   const range = row.appendChild(document.createElement('input'));
   Object.assign(range, { type: 'range', ...attrs, value });
   range.setAttribute('aria-label', label);
   const out = row.appendChild(document.createElement('b'));
-  out.textContent = `${value}%`;
+  out.textContent = `${value}${unit}`;
   // No redraw here: that would drop the slider from under the finger
   range.addEventListener('input', () => {
-    out.textContent = `${range.value}%`;
+    out.textContent = `${range.value}${unit}`;
     input(Number(range.value));
   });
 }

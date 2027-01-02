@@ -7,7 +7,7 @@ const PIP_MODES = ['off', 'compact', 'expanded', 'split'];
 const TEXT_SIZES = ['normal', 'large'];
 
 /** Keeps only saved values of the right type. Anything else falls back to the default. */
-export function checkSettings(raw, materialIds) {
+export function checkSettings(raw, materialIds, hand) {
   const out = {};
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
   if (materialIds.includes(raw.material)) out.material = raw.material;
@@ -16,12 +16,25 @@ export function checkSettings(raw, materialIds) {
   for (const key of ['muted', 'workLight', 'droDiameterMode', 'vibrate']) {
     if (typeof raw[key] === 'boolean') out[key] = raw[key];
   }
+  if (hand) checkHand(raw, hand, out);
   return out;
 }
 
-export function readSettings(materialIds) {
+/** The hand tool choices. `hand`: tool and grit ids, and width/depth ranges. */
+function checkHand(raw, { tools, grits, width, depth }, out) {
+  const inRange = (v, r) => typeof v === 'number' && v >= r.min && v <= r.max;
+  if (tools.includes(raw.chisel)) out.chisel = raw.chisel;
+  if (grits.includes(raw.grit)) out.grit = raw.grit;
+  if (typeof raw.handCut === 'boolean') out.handCut = raw.handCut;
+  if (inRange(raw.chiselDepthMm, depth)) out.chiselDepthMm = raw.chiselDepthMm;
+  if (raw.chiselSize && typeof raw.chiselSize === 'object') {
+    out.chiselSize = Object.fromEntries(Object.entries(raw.chiselSize).filter(([k, v]) => tools.includes(k) && inRange(v, width)));
+  }
+}
+
+export function readSettings(materialIds, hand) {
   try {
-    return checkSettings(JSON.parse(localStorage.getItem(SETTINGS_KEY)), materialIds);
+    return checkSettings(JSON.parse(localStorage.getItem(SETTINGS_KEY)), materialIds, hand);
   } catch {
     return {};
   }

@@ -62,3 +62,10 @@ test('program file names carry the title from the O line', async () => {
   assert.equal(programFileName(`O1 (${'A'.repeat(90)})`), `O1-${'a'.repeat(60)}`);
   assert.equal(titleSlug('Ø28 × 60 Brass!'), 'ø28-60-brass');
 });
+
+test('hand tool choices are kept only when they still exist and are in range', () => {
+  const hand = { tools: ['skew'], grits: ['180'], width: { min: 2, max: 15 }, depth: { min: 0.5, max: 5 } };
+  assert.deepEqual(checkSettings({ chisel: 'skew', grit: '180', handCut: false, chiselDepthMm: 2, chiselSize: { skew: 12, gone: 4 } }, MATERIALS, hand),
+    { chisel: 'skew', grit: '180', handCut: false, chiselDepthMm: 2, chiselSize: { skew: 12 } });
+  assert.deepEqual(checkSettings({ chisel: 'gone', grit: '9', handCut: 'no', chiselDepthMm: 99, chiselSize: 3 }, MATERIALS, hand), {});
+});

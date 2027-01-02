@@ -30,6 +30,7 @@ const pendingUpper = new Float32Array(SLICES);  // the same, while the depth lim
 let prevMounted = null;                         // tool tip last frame
 let prevManual = null;
 let manualStrokePending = false;
+let warnedStopped = false;                      // one message per stroke
 let chipTimer = 0;
 let lastContact = null;                         // { i, r } of this frame's deepest cut
 
@@ -354,6 +355,10 @@ export function updateCutting(dt) {
           });
         }
       }
+      else if (!warnedStopped && (now.x !== from.x || now.z !== from.z)) {
+        warnedStopped = true;
+        events.notify(CONFIG.ui.text.handStopped);
+      }
       prevManual = state.isManualDragging ? now : null;
       manualStrokePending = false;
     } else {
@@ -378,6 +383,7 @@ export function updateCutting(dt) {
 export function beginManualSweep() {
   prevManual = null;
   manualStrokePending = true;
+  warnedStopped = false;
 }
 /** Cut up to the last pointer position on the next frame, even if already released. */
 export function flushManualSweep() {

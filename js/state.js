@@ -7,7 +7,10 @@ import { CHUCK_FACE_X, SEGMENTS } from './constants.js';
 import { readSettings } from './project/keep.js';
 
 const { machine, physics, ui } = CONFIG;
-const d = { ...ui.defaults, ...readSettings(CONFIG.materials.materials.map((m) => m.id)) };   // kept settings win
+const d = { ...ui.defaults, ...readSettings(CONFIG.materials.materials.map((m) => m.id), {
+  tools: Object.keys(CONFIG.tools.manualTools), grits: physics.sanding.grits.map((g) => g.id),
+  width: physics.chisel.width, depth: physics.chisel.depth
+}) };   // kept settings win
 
 export const state = {
   powerOn: false,
@@ -34,9 +37,9 @@ export const state = {
   mountedSize: {},                         // tool key -> chosen size
   manualChisel: d.chisel,
   chiselWidthMm: physics.chisel.width.default,
-  chiselSize: {},                          // manual tool key -> chosen width mm
-  chiselDepthMm: physics.chisel.depth.default,
-  grit: physics.sanding.defaultGrit,
+  chiselSize: { ...d.chiselSize },         // manual tool key -> chosen width mm
+  chiselDepthMm: d.chiselDepthMm ?? physics.chisel.depth.default,
+  grit: d.grit ?? physics.sanding.defaultGrit,
   compoundAngle: 0,
 
   // C axis and live tools (change through sim/live.js)
@@ -64,7 +67,7 @@ export const state = {
 
   // Runtime flags
   isManualDragging: false,
-  handCut: true,         // handheld: true = a drag at the work carves, false = a drag turns the camera
+  handCut: d.handCut ?? true, // handheld: true = a drag at the work carves, false = a drag turns the camera
   manualWorldX: 0,
   manualWorldZ: machine.travel.crossSlideRadius.default,
   lastDOC: 0,           // mm removed this frame
