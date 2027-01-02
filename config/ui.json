@@ -59,11 +59,12 @@
     "_about": "A short note after an update, shown once on the first load of that version. Keys are the version numbers in config/version.json: the entry for the release being pushed must have the same number. Nothing shows for a version with no entry.",
     "close": "Got it",
     "notes": {
-      "0.63": {
+      "0.64": {
         "title": "What's new",
         "items": [
-          "Designer text is at least 14 px, with visible focus and screen reader labels.",
-          "Saved items are now just My parts and My shapes; Ctrl+Z works in the designer and closing says the draft is kept."
+          "Socket: a hex or square hole for an Allen key, in the end of a part (More…).",
+          "Screw slot (straight or cross) and Hole circle, also under More….",
+          "Fixed: threading behind a bigger head no longer stops with an alarm."
         ]
       }
     }
