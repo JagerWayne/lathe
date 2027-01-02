@@ -884,6 +884,9 @@ export function updateWidgets() {
   const stripColumn = strip.height && strip.left > w / 2;
   if (strip.height && !stripColumn) baseline = Math.min(baseline, strip.top - GAP);
 
+  const handBar = $('hand-bar').getBoundingClientRect();   // js/ui/hand-bar.js
+  if (handBar.height) baseline = Math.min(baseline, handBar.top - GAP);
+
   const usable = Math.min(sideBar.getBoundingClientRect().left, stripColumn ? strip.left : Infinity) - 6;
   // A phone on its side (same query as css/landscape.css): smaller widgets, kept to the bottom edge
   const sideways = matchMedia(SIDEWAYS).matches;
@@ -927,7 +930,9 @@ export function updateWidgets() {
   const ownPlace = (widget) => spot(moved[env][widget.id]) ?? spot(held[widget.id]);
   const loose = shown.filter((widget) => !ownPlace(widget));
   // Sideways: the default widgets stay in the bottom two rows, so the machine above them is clear
-  if (sideways) blocked.push({ x: 0, y: Math.round(0.65 * size) + 2 * GAP, w: usable, h: roomH });
+  // With the hand bar below them they stand at the right instead, clear of the stock
+  if (sideways) blocked.push(handBar.height ? { x: 0, y: 0, w: Math.round(usable * 0.65), h: roomH }
+    : { x: 0, y: Math.round(0.65 * size) + 2 * GAP, w: usable, h: roomH });
   const fixedFrom = blocked.length;
   for (const widget of shown) {
     const fixed = ownPlace(widget);

@@ -33,6 +33,7 @@ let prevMounted = null;                         // tool tip last frame
 let prevManual = null;
 let manualStrokePending = false;
 let strokeStart = null;                         // radii when the hand stroke began; null between strokes
+let warnedStopped = false;                      // one message per stroke
 let chipTimer = 0;
 let lastContact = null;                         // { i, r } of this frame's deepest cut
 
@@ -368,6 +369,10 @@ export function updateCutting(dt) {
           });
         }
       }
+      else if (!warnedStopped && (now.x !== from.x || now.z !== from.z)) {
+        warnedStopped = true;
+        events.notify(CONFIG.ui.text.handStopped);
+      }
       prevManual = state.isManualDragging ? now : null;
       manualStrokePending = false;
     } else {
@@ -393,6 +398,7 @@ export function updateCutting(dt) {
 export function beginManualSweep() {
   prevManual = null;
   manualStrokePending = true;
+  warnedStopped = false;
   strokeStart = Float32Array.from(profileRadii);
   groupEdits(true);                            // one stroke, one undo step
 }

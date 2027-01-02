@@ -68,3 +68,10 @@ test('finger control settings are kept only with the right type', () => {
   assert.deepEqual(checkSettings(good, []), good);
   assert.deepEqual(checkSettings({ fingerOffset: 1, fingerGapPx: '90', stopDiaMm: -1 }, []), {});
 });
+
+test('hand tool choices are kept only when they still exist and are in range', () => {
+  const hand = { tools: ['skew'], grits: ['180'], width: { min: 2, max: 15 }, depth: { min: 0.5, max: 5 } };
+  assert.deepEqual(checkSettings({ chisel: 'skew', grit: '180', handCut: false, chiselDepthMm: 2, chiselSize: { skew: 12, gone: 4 } }, MATERIALS, hand),
+    { chisel: 'skew', grit: '180', handCut: false, chiselDepthMm: 2, chiselSize: { skew: 12 } });
+  assert.deepEqual(checkSettings({ chisel: 'gone', grit: '9', handCut: 'no', chiselDepthMm: 99, chiselSize: 3 }, MATERIALS, hand), {});
+});
