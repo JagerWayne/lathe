@@ -133,8 +133,10 @@ function advanceGuide(event = {}) {
 }
 function renderGuide() {
   if (guide === null && !add && !design.sections.length && !guideDone()) guide = 0;
+  if (guide === 1 && !add && !design.sections.length) guide = 0;   // back to a blank part: back to "add"
   advanceGuide();
-  const on = guide !== null && guide < 3;
+  // "Add a cylinder" only on a blank part, the later steps only on a part with something on it
+  const on = guide !== null && guide < 3 && (guide === 0) === !design.sections.length;
   dialog.classList.toggle('dz-guiding', on);
   $('design-guide').hidden = !on || !!add || panelMode === 'menu';
   if (on) $('design-guide-text').textContent = `${guide + 1}/3 · ${t.guide[guide]}`;
@@ -793,6 +795,7 @@ function renderChrome() {
   document.querySelector('.design-viewbar').hidden = plain;
   $('design-panel').classList.toggle('stacked', !panelMode);
   dialog.classList.toggle('dz-tall', panelMode === 'menu');
+  renderGuide();
 }
 function closeSheet() {
   panelMode = null;
@@ -1245,7 +1248,6 @@ function renderAll() {
   renderMessages();
   renderHeader();
   renderPanel();
-  renderGuide();
   partState();
   renderView();
 }
@@ -1323,6 +1325,7 @@ $('design-close').addEventListener('click', () => dialog.close());
 dialog.addEventListener('close', () => {
   view?.dispose();
   view = null;
+  if (guide >= 2) guide = 3;                       // the third step was seen
   selection = null;
   bad = null;
   add = null;

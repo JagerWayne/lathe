@@ -161,7 +161,7 @@ export function dimLines(design, sel) {
     return out;
   }
   const top = Math.max(...profilePoints(design).map((p) => p.r));
-  const width = item.width !== undefined ? 'width' : 'len';
+  const width = item.len !== undefined ? 'len' : 'width';   // a slot's width is round the bar, not along it
   const len = item[width] ?? 0;
   const mid = item.at + len / 2;                    // a side hole's "at" is its centre
   const out = [];
@@ -170,7 +170,12 @@ export function dimLines(design, sel) {
   if (item.holeR > 0) out.push(along('holeR', item.at - item.holeR, item.at + item.holeR, top));
   if (item.floorR > 0) out.push(across('floorR', mid, item.floorR));
   if (item.across > 0) out.push(across('across', mid, item.across / 2));
-  if (item.depth > 0) out.push({ key: 'depth', from: { z: mid, r: top }, to: { z: mid, r: top - item.depth } });
+  if (item.depth > 0) {                             // down from the bar there, as shapeAt cuts it
+    const z = item.holeR > 0 ? item.at : mid;
+    const outline = profilePoints({ sections: design.sections });
+    const bar = item.holeR > 0 ? radiusAt(outline, z) ?? top : topIn(outline, item.at, item.at + len);
+    out.push({ key: 'depth', from: { z, r: bar }, to: { z, r: bar - item.depth } });
+  }
   return out;
 }
 

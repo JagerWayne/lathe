@@ -210,7 +210,7 @@ export function designFromStl(arrayBuffer, limits) {
     if (!open[0]) {
       warnings.push(open[SEG]
         ? 'A bore from the held end is not recognised: the part is made solid there.'
-        : 'A hollow inside the part, not open at the open end, is not recognised: the part is made solid there.');
+        : 'A hollow inside the part that does not reach the open end is not recognised: the part is made solid there.');
     } else {
       const kClosed = open.indexOf(false);
       if (kClosed > 0 && open.indexOf(true, kClosed) >= 0) warnings.push('More than one bore: only the one at the open end is kept.');

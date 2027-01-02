@@ -1180,7 +1180,7 @@ html[data-text="large"] .tool-card span, html[data-text="large"] .tp-text small 
 .whats-new { position: fixed; left: 10px; right: 10px; top: calc(54px + var(--safe-top)); z-index: 60; max-width: 420px; margin: 0 auto; display: flex; align-items: flex-start; gap: 8px; padding: 0 2px 0 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-elev); color: var(--text); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45); }
 .whats-new[hidden] { display: none; }
 /* Waits behind a question or the tips: a card under a modal dialog would show through its edges */
-body:has(dialog[open]) .whats-new { display: none; }
+body:has(dialog[open], #collision-toast.show, #update-note:not([hidden])) .whats-new { display: none; }   /* and clear of Back Off and the update button */
 .whats-new details { flex: 1 1 0; min-width: 0; }
 .whats-new summary { cursor: pointer; font-size: 14px; font-weight: 700; line-height: 28px; }
 .whats-new ul { margin: 0 0 10px; padding-left: 18px; font-size: 14px; line-height: 1.4; max-height: 60dvh; overflow-y: auto; }
