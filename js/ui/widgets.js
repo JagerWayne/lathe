@@ -1,7 +1,7 @@
 // Movable on-screen controls: square dials, levers and buttons. They rest on
 // top of the drawer. Tap or drag to use one, hold it for its settings. To move
-// one, choose "Reposition" there; it snaps to the widgets near it. The widget menu turns each on or off; a control with a
-// widget that is on is left out of the drawer. Mounted, handheld and tailstock
+// one, choose "Reposition" there; it snaps to the widgets near it. The widget menu turns each on or off. The drawer
+// keeps every control; a widget is a shortcut to the same control. Mounted, handheld and tailstock
 // work each keep their own set and positions. Settings: config/ui.json "widgets".
 import { CONFIG } from '../config.js';
 import { state, dro } from '../state.js';
@@ -12,7 +12,7 @@ import {
 } from '../sim/live.js';
 import { notify } from './toast.js';
 import { openDialog } from './widget-dialog.js';
-import { peekTop, openDrawer } from './drawer.js';
+import { peekTop, openDrawer, sideLayout, SIDEWAYS } from './drawer.js';
 
 const cfg = CONFIG.ui.widgets;
 const { minRpm, maxRpm } = CONFIG.physics.spindle;
@@ -20,8 +20,6 @@ const LIVE_RPM = CONFIG.physics.milling.rpm;
 const root = document.getElementById('widgets');
 const loadMeter = document.getElementById('load-meter');   // lowest part of the top bar
 const GAP = 4;
-const SIDEWAYS = '(orientation: landscape) and (max-height: 500px) and (min-width: 560px) and (max-width: 1000px)';
-const drawerPanel = document.getElementById('drawer');
 const sideBar = document.getElementById('side-bar');
 const $ = (id) => document.getElementById(id);
 
@@ -35,7 +33,7 @@ const save = (key, value) => {
 const POSITIONS = 'lathe-widget-positions';
 const SWITCHES = 'lathe-widgets-on';
 const TIP = 'lathe-widget-tip';   // the hold-for-settings tip, shown once
-const ENVS = { mounted: 'Mounted', handheld: 'Handheld', tailstock: 'Tailstock', milling: 'Milling', program: 'Program' };
+const ENVS = { mounted: 'Mounted', handheld: 'Hand tools', tailstock: 'Tailstock', milling: 'Milling', program: 'Program' };
 const moved = load(POSITIONS);    // env -> id -> { x, rise }: left edge, height above the drawer
 const switches = load(SWITCHES);  // env -> id -> true/false, only where the user chose
 for (const env in ENVS) {
@@ -716,37 +714,12 @@ const divide = actionButton('w-divide', () => {
 
 // ---- Switching and the menu -------------------------------------------------
 
-/** Leaves a control out of the drawer while its widget is on. */
-function syncDrawer() {
-  for (const node of document.querySelectorAll('[data-widget]')) {
-    const on = isOn(node.dataset.widget, env);
-    node.classList.toggle('in-widget', on);
-    if (!drawerNotes.has(node)) drawerNotes.set(node, drawerNote(node));
-    drawerNotes.get(node).hidden = !on;
-  }
-}
-
-// The control's line in the drawer: says where it went, and brings it back
-const drawerNotes = new Map();
-function drawerNote(node) {
-  const id = node.dataset.widget;
-  const name = (items.get(id)?.label ?? id).replace(/ (button|dial|lever)$/, '');
-  const note = document.createElement('div');
-  note.className = 'drawer-note';
-  el(note, 'span', 'drawer-note-text', cfg.drawerNote.replace('{name}', name));
-  el(note, 'button', 'drawer-note-btn', cfg.drawerNoteButton).type = 'button';
-  note.lastChild.addEventListener('click', () => setOn(id, env, false));
-  // Above the row or grid it sits in, so the line does not squeeze the other controls
-  (node.closest('.row, .dro-grid') ?? node).before(note);
-  return note;
-}
-
 function setOn(id, where, on) {
   switches[where][id] = on;
   if (on) hiddenAll = false;      // turning one on shows the widgets again
   save(SWITCHES, switches);
-  syncDrawer();
 }
+
 
 function resetPositions(where) {
   stopReposition();
@@ -781,7 +754,7 @@ export function openWidgetMenu() {
         { label: 'Hide all', press: () => list.forEach((item) => setOn(item.id, tab, false)) },
         { label: 'Defaults', press: () => {
           switches[tab] = {}; sizes[tab] = {};
-          save(SWITCHES, switches); save(SIZES, sizes); syncDrawer();
+          save(SWITCHES, switches); save(SIZES, sizes);
         } },
         ...(locked ? [] : [{ label: 'Reset positions', press: () => resetPositions(tab) }])
       ] }
@@ -800,10 +773,10 @@ const hideLabel = hideButton.querySelector('span');
 hideButton.addEventListener('click', () => {
   stopReposition();
   hiddenAll = !hiddenAll;
-  syncDrawer();
+  setText(hideLabel, hiddenAll ? 'Show widgets' : 'Hide widgets');   // the label shows even with the drawer over the widgets
+  hideButton.setAttribute('aria-pressed', String(hiddenAll));
 });
 root.style.setProperty('--idle-opacity', String(cfg.idleOpacity));
-syncDrawer();
 
 // ---- Layout -----------------------------------------------------------------
 
@@ -866,13 +839,11 @@ export function updateWidgets() {
   if (env !== environment()) {
     stopReposition();
     env = environment();
-    syncDrawer();
     if (env !== 'program') notify(`${ENVS[env]} widgets`);    // it would cover the G-code tab
   }
   const w = window.innerWidth;
   const h = window.innerHeight;
-  const panel = drawerPanel.getBoundingClientRect();   // closed, it is off the right edge, still this wide
-  const sidePanel = panel.width < w * 0.6;             // a drawer on the right, not a full-width one
+  const sidePanel = sideLayout();
   const open = !document.body.classList.contains('drawer-hidden');
   root.hidden = open && !sidePanel;                    // a full-width drawer covers the widgets
   if (placing && (root.hidden || placing.box.hidden && !isOn(placing.id, env))) stopReposition();
@@ -887,9 +858,9 @@ export function updateWidgets() {
   const handBar = $('hand-bar').getBoundingClientRect();   // js/ui/hand-bar.js
   if (handBar.height) baseline = Math.min(baseline, handBar.top - GAP);
 
-  // Left of the menu button (hidden while the drawer is open), or of a side drawer that is open
+  // Left of the menu button column. It is only hidden (not removed) while the drawer is open, so the layout does not change
   const buttons = sideBar.getClientRects().length ? sideBar.getBoundingClientRect().left : w;
-  const usable = Math.min(open && sidePanel ? panel.left : buttons, stripColumn ? strip.left : Infinity) - 6;
+  const usable = Math.min(buttons, stripColumn ? strip.left : Infinity) - 6;
   // A phone on its side (same query as css/landscape.css): smaller widgets, kept to the bottom edge
   const sideways = matchMedia(SIDEWAYS).matches;
   const size = Math.round(Math.min(cfg.maxSizePx, Math.max(cfg.minSizePx, (usable - 24) / 2.5)) * (sideways ? 0.68 : 1));
@@ -897,7 +868,7 @@ export function updateWidgets() {
 
   const shown = [];
   const now = performance.now();
-  setText(hideLabel, hiddenAll ? 'Show' : 'Hide');
+  setText(hideLabel, hiddenAll ? 'Show widgets' : 'Hide widgets');
   hideButton.setAttribute('aria-pressed', String(hiddenAll));
   for (const widget of widgets) {
     const visible = isOn(widget.id, env);

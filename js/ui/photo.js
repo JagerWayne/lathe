@@ -1,4 +1,4 @@
-// Project tab: a picture of the 3D view alone (no panels, top view or guides), shared when the device can.
+// Parts and files: a picture of the 3D view alone (no panels, top view or guides), shared when the device can.
 import { CONFIG } from '../config.js';
 import { events } from '../events.js';
 import { renderer, scene, camera, canvas } from '../scene/renderer.js';

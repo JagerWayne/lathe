@@ -11,6 +11,10 @@ const menuButton = $('btn-drawer');
 const items = [...document.querySelectorAll('.drawer-item')];
 const home = title.textContent;
 
+// A drawer on the right (a wide screen, or a phone on its side) leaves room for the widgets and the bar.
+// A phone in portrait gets a full-width drawer that covers them.
+export const SIDEWAYS = '(orientation: landscape) and (max-height: 500px) and (min-width: 560px) and (max-width: 1000px)';
+export const sideLayout = () => matchMedia('(min-width: 820px)').matches || matchMedia(SIDEWAYS).matches;
 export const drawerOpen = () => !body.classList.contains('drawer-hidden');
 
 /** Top of the old bottom sheet's peek strip, in portrait. Saved widget places are counted from it. */

@@ -69,7 +69,7 @@ const legend = el('p', 'sg-legend', t.legend);
 const box = Object.assign(el('div', 'sg'), { id: 'shape-guide' });
 box.append(toggle, select, status, legend);
 $('manual-tools-card').append(box);
-// Below the carving banner: the match with the sheet down, and the way to the card (the Tools tab has
+// Below the carving banner: the match with the sheet down, and the way to the card (the Tools section has
 // no button of its own: the tool picker took its place)
 const chip = Object.assign(el('button', 'btn sg-chip'), { type: 'button' });
 chip.hidden = true;

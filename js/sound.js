@@ -8,24 +8,19 @@ import { keepSetting } from './project/keep.js';
 export const audio = createLatheAudio(CONFIG.audio);
 audio.setMuted(state.muted);
 
-// The float-bar button and the copy in Settings both switch sound
-const button = document.getElementById('btn-mute');
-const copy = document.getElementById('btn-sound');
+// The one sound switch is in Settings
+const button = document.getElementById('btn-sound');
 const text = CONFIG.ui.settings;
 function showMute() {
-  button.textContent = state.muted ? '🔇' : '🔊';
+  button.textContent = `${text.sound}: ${state.muted ? text.off : text.on}`;
   button.classList.toggle('active', !state.muted);
-  copy.textContent = `${text.sound}: ${state.muted ? text.off : text.on}`;
-  copy.classList.toggle('active', !state.muted);
 }
-for (const b of [button, copy]) {
-  b.addEventListener('click', () => {
-    state.muted = !state.muted;
-    keepSetting('muted', state.muted);
-    audio.setMuted(state.muted);
-    showMute();
-  });
-}
+button.addEventListener('click', () => {
+  state.muted = !state.muted;
+  keepSetting('muted', state.muted);
+  audio.setMuted(state.muted);
+  showMute();
+});
 showMute();
 
 // Browsers only start audio from a user gesture

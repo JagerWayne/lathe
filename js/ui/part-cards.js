@@ -1,4 +1,4 @@
-// Project tab: the part designer (New part, Continue), My parts, and the samples as cards with
+// Parts and files: the part designer (New part, Continue), My parts, and the samples as cards with
 // "Run program" and, when a design exists, "Edit in designer". Loaded after design-dialog.js and gcode-tab.js.
 import { CONFIG } from '../config.js';
 import { SAMPLE_DESIGNS } from '../modules/design-samples.js';
@@ -70,7 +70,7 @@ const sampleActions = (sample) => {
   return actions;
 };
 
-// Worked out when the Project tab is first opened (and again after that, where it is already drawn)
+// Worked out when Parts and files is first opened (and again after that, where it is already drawn)
 document.querySelector('.drawer-item[data-tab="project"]').addEventListener('click', () => {
   drawSamples($('project-samples'), sampleActions);
   renderParts();

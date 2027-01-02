@@ -1,5 +1,5 @@
 {
-  "_about": "What the app starts with, step sizes, and which tools appear in the Tools tab. Tool sizes come from tools.json.",
+  "_about": "What the app starts with, step sizes, and which tools appear in the Tools section. Tool sizes come from tools.json.",
   "defaults": {
     "material": "maple",
     "chuck": "faceplate",
@@ -24,7 +24,7 @@
   },
   "fullscreenOnFirstTap": true,
   "settings": {
-    "_about": "Texts of the Settings tab labels that change with the state (the static text is in index.html). Full screen, Sound, Vibration and Top view show On or Off after their name.",
+    "_about": "Texts of the Settings section labels that change with the state (the static text is in index.html). Full screen, Sound, Vibration and Top view show On or Off after their name.",
     "on": "On",
     "off": "Off",
     "fullscreen": "Full screen",
@@ -107,22 +107,22 @@
     "distanceFactor": 1.05
   },
   "help": {
-    "_about": "Tips shown on the first visit (then only from the Help button), and the steps of Make your first part. Each step ticks itself from the machine; the test for each step is in js/modules/lesson.js.",
+    "_about": "Tips shown on the first visit (then only from Help in the menu), and the steps of Make your first part. Each step ticks itself from the machine; the test for each step is in js/modules/lesson.js.",
     "seenKey": "lathe-tips-seen",
     "title": "Help",
     "tips": [
       "Power: ON starts the spindle. The speed lever sets the RPM.",
       "Drag the Ø and Z dials on screen, or the handwheels in the 3D view, to move the tool.",
       "Undo cut (↶) takes back the last cut. Ctrl+Z does the same on a keyboard.",
-      "Save project in the Project tab keeps your part as a file on this device.",
-      "Tap Help at any time to see these tips again, or to start Make your first part."
+      "Save project in Parts and files keeps your part as a file on this device.",
+      "Open Help in the menu at any time to see these tips again, or to start Make your first part."
     ],
     "close": "Got it",
     "lessonButton": "Make your first part",
     "lessonTitle": "Make your first part",
     "lessonClose": "Close",
     "next": "Next: ",
-    "done": "First part finished. You can start again from Help.",
+    "done": "First part finished. You can start again from Help in the menu.",
     "cutDiameterLossMm": 2,
     "cutLengthMm": 20,
     "steps": [
@@ -131,7 +131,7 @@
       {"id": "cut", "text": "Cut {loss} mm off the diameter over {length} mm"},
       {"id": "retract", "text": "Move the tool back, clear of the part"},
       {"id": "stop", "text": "Stop the spindle (Power: OFF)"},
-      {"id": "save", "text": "Save project (Project tab)"}
+      {"id": "save", "text": "Save project (Parts and files)"}
     ]
   },
   "text": {
@@ -142,7 +142,7 @@
     "handStopped": "The spindle is not turning. Turn the power on, then drag.",
     "handCutLabel": "Cut",
     "handLookLabel": "Look",
-    "handCut": "FREEHAND CARVE: Drag across workpiece (3D or top view)",
+    "handCut": "Hand tools: drag across the workpiece (3D or top view)",
     "handLook": "LOOK: drag turns the camera. Tap Cut to carve.",
     "newBlank": "New blank",
     "newBlankPending": "New blank (apply new size)",
@@ -177,7 +177,7 @@
     "buttonTitle": "Measure: tap the workpiece, twice for a length"
   },
   "designer": {
-    "_about": "Part designer (Project tab): screen texts. Sizes are typed in mm.",
+    "_about": "Part designer (Parts and files): screen texts. Sizes are typed in mm.",
     "partCard": "Part designer",
     "newPart": "New part",
     "continuePart": "Continue {name}",
@@ -649,7 +649,7 @@
     }
   },
   "drawing": {
-    "_about": "Side drawing of the part (Project tab): outline, length and diameters to scale, saved as a PNG picture. sample: how many outline points are drawn at most.",
+    "_about": "Side drawing of the part (Parts and files): outline, length and diameters to scale, saved as a PNG picture. sample: how many outline points are drawn at most.",
     "button": "Part drawing (picture)",
     "title": "Part drawing",
     "save": "Save picture (PNG)",
@@ -665,7 +665,7 @@
   },
   "askAboutCutPart": true,
   "photo": {
-    "_about": "Photo button in the Project tab: a picture of the 3D view only. Shared when the device can share files, else saved.",
+    "_about": "Photo button in Parts and files: a picture of the 3D view only. Shared when the device can share files, else saved.",
     "label": "Photo",
     "name": "lathe-photo.png",
     "title": "Lathe photo",
@@ -673,7 +673,7 @@
     "failed": "Could not make the photo"
   },
   "parts": {
-    "_about": "Pieces cut off in this visit, listed in the Project tab until the app closes. keep: how many.",
+    "_about": "Pieces cut off in this visit, listed in Parts and files until the app closes. keep: how many.",
     "keep": 8,
     "title": "Parts",
     "hint": "Pieces cut off in this visit. Save any of them as a file.",
@@ -696,7 +696,7 @@
     ]
   },
   "stlImport": {
-    "_about": "Import STL (Project tab): a mesh file becomes a part and is loaded like Load project. maxMB: largest file taken. axisTol: two sizes this close (a fraction) count as the round sides, so the third is the spindle axis; otherwise the longest. scaleDefault: scale in %. Machine limits come from config/machine.json.",
+    "_about": "Import STL (Parts and files): a mesh file becomes a part and is loaded like Load project. maxMB: largest file taken. axisTol: two sizes this close (a fraction) count as the round sides, so the third is the spindle axis; otherwise the longest. scaleDefault: scale in %. Machine limits come from config/machine.json.",
     "maxMB": 60,
     "axisTol": 0.02,
     "scaleDefault": 100,
@@ -739,8 +739,6 @@
     "idleMs": 4000,
     "holdTip": "Hold a widget for its settings: size, step and Reposition.",
     "pagerLabel": "More",
-    "drawerNote": "{name} is a widget on screen",
-    "drawerNoteButton": "Show here",
     "items": [
       {"id": "w-live-motor", "label": "Cutter motor button", "on": {"milling": true}},
       {"id": "w-live-rpm", "label": "Cutter speed lever", "on": {"milling": true}},

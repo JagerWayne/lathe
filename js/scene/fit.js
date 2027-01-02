@@ -1,5 +1,5 @@
 // Auto-fit camera: frames the whole lathe in the screen area left free by the
-// top bar and the bottom sheet. Settings: config/view.json "fit".
+// top bar and the drawer. Settings: config/view.json "fit".
 import * as THREE from 'three';
 import { CONFIG } from '../config.js';
 import { SPINDLE_Y } from '../constants.js';
@@ -38,7 +38,7 @@ function lathePoints() {
   return points;
 }
 
-/** Screen rectangle (CSS px) not covered by the top bar, PiP or bottom sheet. */
+/** Screen rectangle (CSS px) not covered by the top bar, PiP or the bottom edge. */
 function freeArea(w, h) {
   const rect = (id) => document.getElementById(id).getBoundingClientRect();
   let top = Math.max(rect('top-bar').bottom, rect('load-meter').bottom);

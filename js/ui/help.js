@@ -1,4 +1,4 @@
-// Tips on the first visit, the Help button, and the "Make your first part" steps.
+// Tips on the first visit, Help in the menu, and the "Make your first part" steps.
 // Texts and step list: config/ui.json "help". Step tests: js/modules/lesson.js.
 import { CONFIG } from '../config.js';
 import { state, stock } from '../state.js';

@@ -80,7 +80,7 @@ export function createRunStrip(exec, { runAgain }) {
     $('gc-focus').setAttribute('aria-pressed', zoom);
   });
   $('gc-save-stl').addEventListener('click', () => {
-    // The part cut off is the one to keep; with none, the Project tab's STL dialog saves the bar
+    // The part cut off is the one to keep; with none, the STL dialog in Parts and files saves the bar
     if (lastCut) {
       saveModel(lastCut.cap, suggestedStlName(names.cutDefault), names.cutDefault)
         .catch((err) => events.notify(`Save failed: ${err.message}`));

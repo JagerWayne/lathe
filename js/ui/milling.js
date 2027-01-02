@@ -174,7 +174,7 @@ async function mountBar(key) {
   mountBlank(need / 10, stock.blankLen);
   notify(`Mounted a Ø${need.toFixed(1)} mm bar`);
 }
-/** Opens the Milling and gears card on the Controls tab (the tool picker links here). */
+/** Opens the Milling and gears card in the Controls section (the tool picker links here). */
 export function openMillingHelper() {
   document.querySelector('.drawer-item[data-tab="controls"]').click();
   const card = $('mill-card');

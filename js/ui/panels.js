@@ -605,11 +605,8 @@ function applyWorkLight() {
   const word = state.workLightOn ? 'ON' : 'OFF';
   $('btn-light').classList.toggle('active', state.workLightOn);
   $('btn-light').textContent = `${CONFIG.ui.settings.light}: ${word}`;
-  toggle('btn-light-toggle2', state.workLightOn, `Light: ${word}`);
 }
-for (const id of ['btn-light', 'btn-light-toggle2']) {
-  on(id, () => { state.workLightOn = !state.workLightOn; keepSetting('workLight', state.workLightOn); applyWorkLight(); });
-}
+on('btn-light', () => { state.workLightOn = !state.workLightOn; keepSetting('workLight', state.workLightOn); applyWorkLight(); });
 
 const pipModes = ['off', 'compact', 'expanded', 'split'];
 export function setPiPMode(mode) {

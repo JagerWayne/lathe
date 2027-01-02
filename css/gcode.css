@@ -75,13 +75,9 @@ details.gc-tool > :not(summary) { margin-top: 6px; }
 .gc-tool { display: flex; flex-direction: column; gap: 4px; }
 .gc-toolhead { display: flex; align-items: center; gap: 8px; font-weight: 800; }
 
-/* Full size: on a phone standing up, the editor takes the full width under the top bar (STOP stays clear).
-   Smaller is the drawer's own width. */
-@media (max-width: 819px) and (min-height: 501px) {
+/* The G-code editor takes the full width under the top bar on a phone, standing or on its side (STOP stays clear) */
+@media (max-width: 819px), (max-height: 500px) {
   body.gc-full:not(.drawer-hidden) #drawer { left: 0; width: auto; }
-}
-@media (min-width: 820px) and (min-height: 501px) {
-  #gc-size { display: none; }
 }
 
 /* Short phone: the keypad and the mode row show while the text has the focus, so the editor gets the height */
@@ -162,15 +158,6 @@ body.splash #gc-strip { display: none; }
 @media (min-width: 820px) and (min-height: 501px) {
   .gc-wide { display: block; }
   body:not(.gc-keypad-on) #gc-pad { display: none; }
-}
-
-/* Smaller drawer: the rows keep their height and the sheet scrolls, so they do not paint over the editor */
-body:not(.gc-full) #tab-gcode.active { height: auto; min-height: 0; }
-/* Phone Smaller: the Samples, Check and More row steps aside and the editor keeps about 7 lines.
-   The program widgets stay above the drawer here, so Start and Hold are in reach; Full brings the rest back. */
-@media (max-width: 819px), (max-height: 500px) {
-  body:not(.gc-full) #tab-gcode.active .gc-tools { display: none; }
-  body:not(.gc-full) #tab-gcode.active #gc-editor { flex: none; height: 150px; }
 }
 
 /* Wide screens: the drawer has its own Start, Hold, Reset and feed, so the program widgets for them step aside.

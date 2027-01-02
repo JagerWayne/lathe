@@ -947,7 +947,7 @@ function removePart(n) {
   return true;
 }
 /**
- * Saved parts as rows (name, material, Open, Delete), the same on the Project tab and under More….
+ * Saved parts as rows (name, material, Open, Delete), the same in Parts and files and under More….
  * say(text, err): shows a message where the list is; changed(): draws the list again.
  */
 export function partRows({ say, changed }) {

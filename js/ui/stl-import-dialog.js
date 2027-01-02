@@ -1,4 +1,4 @@
-// Import STL (Project tab): a mesh file becomes a part, loaded the same way as Load project.
+// Import STL (Parts and files): a mesh file becomes a part, loaded the same way as Load project.
 import { CONFIG } from '../config.js';
 import { state } from '../state.js';
 import { parseStl, stlToProject } from '../modules/stl-import.js';

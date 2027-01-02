@@ -1,4 +1,4 @@
-// Project tab: the pieces cut off in this visit. Save opens the cut-part dialog for that piece.
+// Parts and files: the pieces cut off in this visit. Save opens the cut-part dialog for that piece.
 import { CONFIG } from '../config.js';
 import { partsList, onParts } from '../project/parts.js';
 import { askAboutPart } from './cut-part.js';

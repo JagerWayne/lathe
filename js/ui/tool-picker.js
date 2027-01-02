@@ -175,7 +175,7 @@ function liveTools() {
   const none = { id: 'none', name: 'No live cutter', note: 'Back to turning', current: !cutter,
     preview: { kind: 'mounted', key: state.mountedTool, size: selectedSize() },
     apply: () => { removeLiveCutter(); return true; } };
-  // Not a tool: a link to the flat and gear helper on the Controls tab
+  // Not a tool: a link to the flat and gear helper in the Controls section
   const helper = { id: 'helper', name: 'Flat and gear helper', note: 'Sizes, steps and a program', helper: openMillingHelper };
   return [...types, none, helper];
 }
@@ -183,7 +183,7 @@ function liveTools() {
 const categories = () => [
   { id: 'mounted', name: 'Mounted', note: 'Toolpost tools', current: !state.live.cutter && state.carvingMode === 'mounted', children: mountedTools },
   { id: 'live', name: 'Live tools', note: 'Mills, drills, gear cutter', current: !!state.live.cutter, children: liveTools },
-  { id: 'manual', name: 'Handheld', note: 'Chisels and sandpaper', current: state.carvingMode === 'manual', children: handheldTools },
+  { id: 'manual', name: 'Hand tools', note: 'Chisels and sandpaper', current: state.carvingMode === 'manual', children: handheldTools },
   // The tailstock holds its own tool alongside either of the others
   { id: 'tailstock', name: 'Tailstock', note: 'Centre and drill bits', current: state.tailTool !== 'live', children: tailstockTools }
 ];

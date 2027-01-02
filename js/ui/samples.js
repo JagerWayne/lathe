@@ -1,5 +1,5 @@
 // Sample programs as cards: a picture of the tool path, the material, the run time and the level.
-// The G-code dialog and the Project tab both list them (drawSamples). Names and buttons show at once;
+// The G-code dialog and Parts and files both list them (drawSamples). Names and buttons show at once;
 // the pictures are worked out one card per tick, so a phone does not stall when the list opens.
 import { GCODE, sampleText } from '../project/program-files.js';
 import { sampleFacts } from '../sim/executor.js';

@@ -1,4 +1,4 @@
-// Project tab: blueprint challenge, save, load and STL export.
+// Parts and files: blueprint challenge, save, load and STL export.
 import { state, stock } from '../state.js';
 import { blueprints, activeBlueprint, startBlueprint, stopBlueprint, currentScore } from '../project/blueprint.js';
 import { captureSlices, saveModel, suggestedStlName, fillQualityChoices, fillFormatChoices, formatNamed, leavesOut, saveProject, readProject, PROJECT_MAX_CHARS } from '../project/files.js';

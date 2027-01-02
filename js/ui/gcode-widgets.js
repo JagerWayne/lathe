@@ -53,5 +53,6 @@ export function addProgramWidgets(exec, { active, readout }) {
     setText(block.text, `${current}\n${next}`);
   };
 
-  setProgramMode(() => active() || BUSY.includes(exec.status().state));
+  // Program widgets show in the run view and while a program runs, not merely while the editor is open
+  setProgramMode(() => document.body.classList.contains('gc-runview') || BUSY.includes(exec.status().state));
 }

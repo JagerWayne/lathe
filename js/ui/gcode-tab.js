@@ -2,7 +2,7 @@
 import * as exec from '../sim/executor.js';
 import { stock } from '../state.js';
 import { refitOnResize } from '../scene/fit.js';
-import { openDrawer } from './drawer.js';
+import { openDrawer, showSection } from './drawer.js';
 import { notify } from './toast.js';
 import { createEditor } from './gcode-editor.js';
 import { createView } from './gcode-view.js';
@@ -123,7 +123,7 @@ async function replaceProgram(text, message, { freshBlank = false, sample = fals
 
 /** A program the milling card wrote: it is kept like a sample, so the user's own program stays backed up. */
 export const loadWrittenProgram = (text, message) => replaceProgram(text, message, { sample: true });
-/** A sample in the editor (the G-code dialog and the Project tab). Resolves true when it is loaded. */
+/** A sample in the editor (the G-code dialog and Parts and files). Resolves true when it is loaded. */
 export const loadSample = (sample) => replaceProgram(sampleText(sample), `${sample.name}: new blank mounted`, { freshBlank: true, sample: true });
 
 function open(text, message, freshBlank = false) {
@@ -386,10 +386,12 @@ function runView(on) {
   refresh();
 }
 $('gc-runview').addEventListener('click', () => { check(); runView(true); });
+// The editor is the G-code section of the drawer, full size on a phone
 $('gc-exit').addEventListener('click', () => {
   runView(false);
-  if (active()) body.classList.add('gc-full');
-  sizeButton();
+  showSection('gcode');
+  body.classList.add('gc-full');
+  refresh();
 });
 
 // ---- Status -----------------------------------------------------------------
@@ -520,19 +522,11 @@ $('gc-alarm').addEventListener('click', () => {
 
 // ---- The drawer -----------------------------------------------------------
 
-function sizeButton() {
-  $('gc-size').textContent = body.classList.contains('gc-full') ? '▼ Smaller' : '▲ Full';
-}
-$('gc-size').addEventListener('click', () => {
-  body.classList.toggle('gc-full');
-  sizeButton();
-});
 for (const tab of document.querySelectorAll('.drawer-item')) {
   tab.addEventListener('click', () => {
     const mine = tab.dataset.tab === 'gcode';
     body.classList.toggle('gc-full', mine);
     body.classList.toggle('gc-panel-open', mine);
-    sizeButton();
     if (mine) { check(); preview.draw(); }
   });
 }
@@ -550,7 +544,6 @@ if (!own(first)) setFromSample(true);   // the default sample, not the user's pr
 editor.replace(first);
 showBack();
 show('edit');
-sizeButton();
 addProgramWidgets(exec, { active, readout: programReadout });
 exec.subscribe(refresh);
 setInterval(() => { if (active() || isBusy() || body.classList.contains('gc-runview')) refresh(); }, 120);
