@@ -13,13 +13,14 @@ import * as grooveOp from './design-groove.js';
 import * as knurlOp from './design-knurl.js';
 import * as threadOp from './design-thread.js';
 import * as millOp from './design-mill.js';
+import * as faceOp from './design-face.js';
 import { problem, say } from './design-text.js';
 import { compile } from '../gcode/interpreter.js';
 
 export { profilePoints };
 // Cutting order: bore before the outside, then grooves, threads and milling; part-off stays last
 const BEFORE = [boreOp];
-const AFTER = [grooveOp, knurlOp, threadOp, millOp];
+const AFTER = [grooveOp, knurlOp, threadOp, millOp, faceOp];
 const OPS = [...BEFORE, ...AFTER];
 
 // Bar allowances in mm. The blank length is facing + part + blade + clearance + chuck grip.

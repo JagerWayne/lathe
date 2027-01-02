@@ -22,7 +22,7 @@
 //   neckDesign(design, index, limits) -> { design, selection } | { error }   unchecked: toNeck with the check left out
 import { checkDesign, flankProblem, BLANK } from './design-program.js';
 import { problem, say } from './design-text.js';
-import { FEATURES, lengthOf, geometry, profilePoints, radiusAt } from './design-common.js';
+import { FEATURES, lengthOf, geometry, profilePoints, radiusAt, spanOf, isFace, faceReach } from './design-common.js';
 import { PITCHES, reliefThread } from './design-thread.js';
 import { gearData } from '../sim/gearmath.js';
 
@@ -38,8 +38,7 @@ const sectionMax = (limits) => limits.maxDiaMm - BLANK.allowMm;
 const typeName = (f) => say(`type.${f.type}`);
 const refuse = (code, vars) => ({ error: say(code, vars), code });
 const cannot = (what, code, vars) => ({ error: `${what}. ${say(code, vars)}`, code });
-// Where a feature starts and ends from the free end (a hole's at is its centre)
-export const spanOf = (f) => (f.type === 'crossHole' ? [f.at - f.holeR, f.at + f.holeR] : [f.at, f.at + (f.len ?? f.width ?? 0)]);
+export { spanOf };
 // Index of the section or bore section holding z (the last one at or past its end)
 const indexAt = (list, z) => {
   const i = geometry(list).findIndex((s) => z < s.s1 - EPS);
@@ -78,7 +77,7 @@ export function problemSel(p) {
 }
 
 const LISTS = { section: 'sections', bore: 'bore', feature: 'features' };
-const IN_DIA = /^(r1|r2|floorR|holeR|mid\d)$/;   // fields held as radii and shown as diameters
+const IN_DIA = /^(r1|r2|floorR|holeR|circleR|mid\d)$/;   // fields held as radii and shown as diameters
 // The design with the problem's field set to the value that cures it (a cylinder's two ends move together)
 function withUse(design, { field, use }, sel) {
   const list = design[LISTS[sel.kind]];
@@ -117,6 +116,11 @@ export function fixesFor(design, problem, limits) {
     if (!turned.error) out.push({ label: say('fixFlip'), design: turned.design, selection: null });
   }
   const f = feats[problem?.feature];
+  // Face work that does not fit may belong on the other end (a head at the chuck end)
+  if (f && isFace(f) && (code === 'faceTooWide' || code === 'faceTooDeep')) {
+    const turned = flip(design, limits);
+    if (!turned.error) out.push({ label: say('fixFlip'), design: turned.design, selection: null });
+  }
   if (f) out.push({ label: say('fixRemove', { name: say(`type.${f.type}`) }), design: { ...design, features: without(feats, problem.feature) }, selection: null });
   const was = checkDesign(design, limits).length;
   return out.filter((c) => checkDesign(c.design, limits).length < was);
@@ -233,7 +237,7 @@ function reflow(features, z0, dz, gone = null) {
     const across = (z) => a < z - EPS && b > z + EPS;
     const edge = [z0, ...(gone ? [gone[0]] : [])].find(across);
     if (edge !== undefined) return refuse('featureInWay', { type: typeName(f), at: fmt(a), edge: fmt(edge) });
-    out.push(a >= z0 - EPS ? { ...f, at: f.at + dz } : f);
+    out.push(a >= z0 - EPS && !isFace(f) ? { ...f, at: f.at + dz } : f);   // face work stays on the face
   }
   return { features: out };
 }
@@ -408,7 +412,8 @@ export function move(design, sel, dir, limits) {
   for (const f of design.features ?? []) {
     const [p, q] = spanOf(f);
     const inside = (k) => p >= g[k].s0 - EPS && q <= g[k].s1 + EPS;
-    if (inside(a)) features.push({ ...f, at: r3(f.at + design.sections[b].len) });
+    if (isFace(f)) features.push(f);
+    else if (inside(a)) features.push({ ...f, at: r3(f.at + design.sections[b].len) });
     else if (inside(b)) features.push({ ...f, at: r3(f.at - design.sections[a].len) });
     else if (q > z0 + EPS && p < z1 - EPS) return cannot(say('cannotMove'), 'featureInWay', { type: typeName(f), at: fmt(p), edge: fmt(p < g[a].s1 ? g[a].s1 : z1) });
     else features.push(f);
@@ -622,7 +627,8 @@ export function flip(design, limits) {
     return refuse('flipBlind');
   }
   const sections = [...design.sections].reverse().map((s) => ({ ...s, r1: s.r2, r2: s.r1, ...(s.midR && { midR: [...s.midR].reverse() }) }));
-  const moved = (design.features ?? []).map((f) => ({ ...f, at: r3(T - (f.type === 'crossHole' ? f.at : f.at + (f.len ?? f.width ?? 0))) }));
+  // Face work stays on the open end, now the other one
+  const moved = (design.features ?? []).map((f) => (isFace(f) ? f : { ...f, at: r3(T - (f.type === 'crossHole' ? f.at : f.at + (f.len ?? f.width ?? 0))) }));
   const next = { ...design, sections, bore: [...bore].reverse().map((s) => ({ ...s, r1: s.r2, r2: s.r1 })), features: moved };
   return commit(design, next, null, limits, say('cannotFlip'));
 }
@@ -707,6 +713,7 @@ export function selectionAt(design, z, radius) {
   const T = lengthOf(secs);
   if (!secs.length || z < -EPS || z > T + EPS) return null;
   const hit = (design.features ?? []).findIndex((f) => {
+    if (isFace(f)) return z <= f.at + f.depth + EPS && radius <= faceReach(f) + EPS;
     const [a, b] = spanOf(f);
     return z >= a - EPS && z <= b + EPS;
   });

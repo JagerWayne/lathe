@@ -1,6 +1,6 @@
 // Part designer: the side view. Draws the profile and takes the gestures (corner drag, pan, pinch, wheel). The dialog
 // (design-dialog.js) keeps the design; these read it and report changes. Math: js/modules/side-view.js.
-import { profilePoints, geometry, radiusAt } from '../modules/design-common.js';
+import { profilePoints, geometry, radiusAt, isFace, faceReach } from '../modules/design-common.js';
 import { resize, selectionAt, spanOf } from '../modules/design-edit.js';
 import { fitView, geoFor, zoomAt, panBy, pinchView, snapPoint, lockAxis, spreadPoints, gridStep } from '../modules/side-view.js';
 
@@ -124,6 +124,7 @@ export function createSide(svg, { limits: LIMITS, design: getDesign, selection: 
     if (kind === 'feature') {
       const f = design.features[index];
       if (!f) return [];
+      if (isFace(f)) return [el('rect', { x: g.x(f.depth), y: g.y(Math.min(faceReach(f), maxDia() / 2)) - 4, width: g.x(0) - g.x(f.depth), height: 2 * (g.cy - g.y(Math.min(faceReach(f), maxDia() / 2))) + 8, class: 'dz-sel' })];
       if (f.type === 'crossHole') return [el('circle', { cx: g.x(f.at), cy: g.cy, r: Math.max(4, f.holeR * g.s), class: 'dz-sel' })];
       [s0, s1] = spanOf(f);
       const wall = f.side === 'in' && design.bore.length ? design.bore : design.sections;
@@ -159,6 +160,22 @@ export function createSide(svg, { limits: LIMITS, design: getDesign, selection: 
   // Points of a profile as "x,y" pairs for an svg polygon: top half, then the bottom half mirrored
   const halfPoints = (g, pts) => pts.map((p) => `${g.x(p.z).toFixed(1)},${g.y(p.r).toFixed(1)}`);
   const mirrorPoints = (g, pts) => pts.map((p) => `${g.x(p.z).toFixed(1)},${(2 * g.cy - g.y(p.r)).toFixed(1)}`).reverse();
+
+  /** Face work, cut open along the axis: a socket at its flats (corners dashed), a slot end on, the top and bottom holes. */
+  function faceNodes(g, design) {
+    return design.features.filter(isFace).flatMap((f) => {
+      const x0 = g.x(0), x1 = g.x(f.depth);
+      // One opening between the radii lo and hi (either may be below the axis)
+      const hole = (lo, hi, tip = 0) => el('path', {
+        d: `M${x0} ${g.y(hi)}H${x1}${tip ? `L${g.x(f.depth + tip)} ${g.y((lo + hi) / 2)}` : ''}L${x1} ${g.y(lo)}H${x0}`,
+        class: 'dz-cut', stroke: '#e5e7eb'
+      });
+      if (f.type === 'holeCircle') return [-1, 1].map((s) => hole(s * f.circleR - f.holeR, s * f.circleR + f.holeR, f.holeR * 0.6));
+      const half = f.type === 'socket' ? f.across / 2 : f.width / 2;
+      const corner = f.type === 'socket' ? faceReach(f) : half;
+      return [hole(-half, half), ...(corner > half ? [-1, 1].map((s) => el('line', { x1: x0, x2: x1, y1: g.y(s * corner), y2: g.y(s * corner), class: 'dz-feat', 'stroke-dasharray': '3 3' })) : [])];
+    });
+  }
 
   /** The open card's dimension lines; the focused field's one is highlighted. */
   function dimNodes(g) {
@@ -221,6 +238,7 @@ export function createSide(svg, { limits: LIMITS, design: getDesign, selection: 
       nodes.push(el('polyline', { points: halfPoints(g, bore).join(' '), class: 'dz-edge' }));
       nodes.push(el('polyline', { points: mirrorPoints(g, bore).reverse().join(' '), class: 'dz-edge' }));
     }
+    nodes.push(...faceNodes(g, design));
     nodes.push(...highlight(g, design, selection));
     if (gesture.kind === 'drag') nodes.push(gridNodes(g, W, H));
     nodes.push(...sizeLabels(g, design, selection, H));

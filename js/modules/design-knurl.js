@@ -2,7 +2,7 @@
 // Format: design-common.js. The widest wheel (config/gcode.json knurl.wheels: 8, 4 or 2 mm) that fits the length is used;
 // its centre runs from the feature's start + half its width to its end - half its width, so the grip covers exactly at..at+len. The wheel sinks pressMm into the bar (the simulator
 // refuses more than 1.5 mm). Tool size = pattern + pitch / 10, the knurl sizes in config/tools.json.
-import { lengthOf, profilePoints, radiusAt } from './design-common.js';
+import { lengthOf, profilePoints, radiusAt, spanOf } from './design-common.js';
 import { toolWord } from '../gcode/mill-program.js';
 import { problem, say } from './design-text.js';
 
@@ -13,7 +13,6 @@ const PATTERN_NAME = { 1: 'DIAMOND', 3: 'STRAIGHT', 4: 'DIAGONAL' };
 
 const knurls = (design) => (design.features ?? []).flatMap((f, i) => (f.type === 'knurl' ? [{ f, i }] : []));
 // Distance range a feature covers along the part (mm)
-const spanOf = (f) => (f.type === 'crossHole' ? [f.at - f.holeR, f.at + f.holeR] : [f.at, f.at + (f.len ?? f.width ?? 0)]);
 const onOutside = (f) => f.side !== 'in';   // inside grooves and threads are in the bore, not on the wheel's cylinder
 
 /** The tool size of a knurl feature: pattern + pitch / 10 (1.16 = diamond 1.6 mm). */

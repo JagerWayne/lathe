@@ -17,7 +17,7 @@
 //   calls onEdge. The selected section's size labels (length, Start, End diameter) are tappable: onDim(key).
 // The design's radii may get smaller towards the chuck (balls, necks): nothing here assumes they grow.
 import * as THREE from 'three';
-import { shapeAt, geometry as spans, profilePoints, lengthOf, dimLines } from './design-common.js';
+import { shapeAt, geometry as spans, profilePoints, lengthOf, dimLines, spanOf, isFace, faceReach } from './design-common.js';
 
 const FOV = 30;
 const BASE_ANGLES = 48;
@@ -68,17 +68,19 @@ function addStyle() {
 }
 
 // Distance range (mm from the free end) a feature covers, as shapeAt reads it.
-const span = (f) => (f.type === 'crossHole' ? [f.at - f.holeR, f.at + f.holeR] : [f.at, f.at + (f.len ?? f.width ?? 0)]);
+const span = (f) => (isFace(f) ? [f.at, f.at + f.depth] : spanOf(f));
 
 // Surface of the design: outer and inner walls and both end rings, sampled at every edge and at most every
 // total/160 mm. Gears get more angles. Each vertex keeps its z, its wall and its base colour (threads are a band).
 function sample(design) {
   const total = lengthOf(design.sections);
   const feats = design.features ?? [];
-  const M = feats.some((f) => f.type === 'gear') ? GEAR_ANGLES : BASE_ANGLES;
+  // Face work: 96 has the hex and square corners on it; a slot's edges fall anywhere, so it takes more
+  const M = feats.some((f) => f.type === 'screwSlot') ? 360 : feats.some((f) => f.type === 'gear') ? GEAR_ANGLES : feats.some(isFace) ? 96 : BASE_ANGLES;
   const cuts = [0, total];
   for (const g of [...spans(design.sections), ...spans(design.bore ?? [])]) cuts.push(g.s0, g.s1);
   for (const f of feats) cuts.push(...span(f));
+  for (const f of feats) if (isFace(f)) cuts.push(f.at + f.depth + 0.01);   // its floor is a step
   for (let z = 0; z < total; z += Math.max(total / 160, 0.5)) cuts.push(z);
   const zs = [...new Set(cuts.filter((z) => z >= 0 && z <= total).map((z) => +z.toFixed(4)))].sort((a, b) => a - b);
   const rows = zs.length;
@@ -146,6 +148,7 @@ function selectionSpan(design, sel) {
     const f = design.features?.[sel.index];
     if (!f) return null;
     const [lo, hi] = span(f);
+    if (isFace(f)) return { lo, hi, wall: 1 };
     return { lo, hi, wall: f.side === 'in' ? 1 : 0 };
   }
   const g = spans(sel.kind === 'bore' ? design.bore ?? [] : design.sections)[sel.index];
@@ -156,7 +159,7 @@ function selectionSpan(design, sel) {
 function classify(design, z, r, theta) {
   const feature = (design.features ?? []).findIndex((f) => {
     const [a, b] = span(f);
-    return z >= a - EPS && z <= b + EPS;
+    return z >= a - EPS && z <= b + EPS && (!isFace(f) || r <= faceReach(f) + 0.3);
   });
   if (feature >= 0) return { kind: 'feature', index: feature };
   const bi = spans(design.bore ?? []).findIndex((g) => z >= g.s0 - EPS && z <= g.s1 + EPS);
@@ -274,6 +277,7 @@ export function createView(container, {
   let drag = null;                 // an edit drag in progress: see onDown
   let cut = false;
   let revealed = false, cutBefore = false;
+  let facing = false, yawBefore = 0;
   let pending = false;             // a new design waits for the next frame
   let yaw = 0.3, pitch = 0.3, zoom = 1;
   let dirty = false, frame = 0, disposed = false;
@@ -298,9 +302,32 @@ export function createView(container, {
     }
   }
 
+  // The holes of a hole circle are gaps the two walls cannot show: a dark disc on the face, and the bore behind it
+  function holeMeshes() {
+    const group = new THREE.Group();
+    (design.features ?? []).forEach((f, i) => {
+      if (f.type !== 'holeCircle') return;
+      const material = new THREE.MeshStandardMaterial({ color: 0x241c12, roughness: 0.8, side: THREE.DoubleSide, clippingPlanes: cut ? [cutPlane] : null });
+      const r = cm(f.holeR), depth = cm(f.depth), point = r * 0.6;
+      const side = [new THREE.Vector2(r, 0), new THREE.Vector2(r, depth), new THREE.Vector2(0, depth + point)];
+      for (let k = 0; k < f.count; k++) {
+        const a = (2 * Math.PI * k) / f.count;
+        const tube = new THREE.Mesh(new THREE.LatheGeometry(side, 24).rotateZ(-Math.PI / 2), material);
+        const disc = new THREE.Mesh(new THREE.CircleGeometry(r, 24).rotateY(-Math.PI / 2), material);
+        for (const mesh of [tube, disc]) {
+          mesh.position.set(mesh === disc ? -0.003 : 0, cm(f.circleR) * Math.cos(a), cm(f.circleR) * Math.sin(a));
+          mesh.userData.index = i;
+          group.add(mesh);
+        }
+      }
+    });
+    return group;
+  }
+
   function clearPart() {
     if (!part) return;
-    scene.remove(part.mesh);
+    scene.remove(part.mesh, part.holes);
+    part.holes.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); });
     part.geo.dispose();
     part.mesh.material.dispose();
     part = null;
@@ -311,10 +338,12 @@ export function createView(container, {
     if (!design?.sections?.length || lengthOf(design.sections) <= 0) return invalidate();
     part = sample(design);
     const material = new THREE.MeshStandardMaterial({
-      vertexColors: true, roughness: 0.55, side: THREE.DoubleSide, clippingPlanes: cut ? [cutPlane] : null
+      vertexColors: true, roughness: 0.55, side: THREE.DoubleSide, clippingPlanes: cut ? [cutPlane] : null,
+      flatShading: design.features?.some(isFace) ?? false          // smoothed, a hex corner looks round
     });
     part.mesh = new THREE.Mesh(part.geo, material);
-    scene.add(part.mesh);
+    part.holes = holeMeshes();
+    scene.add(part.mesh, part.holes);
     target.set(part.total / 20, 0, 0);
     paint();
     invalidate();
@@ -331,6 +360,7 @@ export function createView(container, {
       for (let c = 0; c < 3; c++) arr[k * 3 + c] = on ? pickRGB[c] : part.base[k * 3 + c];
     }
     part.colAttr.needsUpdate = true;
+    for (const o of part.holes.children) o.material.color.set(selection?.kind === 'feature' && selection.index === o.userData.index ? COLOUR.picked : 0x241c12);
   }
 
   function choose(sel) {
@@ -357,6 +387,10 @@ export function createView(container, {
       revealed = !!opts.reveal;
       if (revealed) cutBefore = cut;
       setCut(revealed || cutBefore);
+    }
+    if (!!opts.face !== facing) {                   // turn to the open end for face work, and back
+      facing = !!opts.face;
+      if (facing) { yawBefore = yaw; yaw = -0.9; } else yaw = yawBefore;
     }
     if (!pending) paint();
     invalidate();
@@ -462,7 +496,7 @@ export function createView(container, {
     const hit = raycaster.intersectObject(part.mesh, false).find((h) => !cut || h.point.z <= EPS);
     if (!hit) return null;
     const { x: wx, y: wy, z: wz } = hit.point;
-    return classify(design, wx * 10, Math.hypot(wy, wz) * 10, Math.atan2(wz, wy));
+    return classify(design, Math.max(0, wx * 10), Math.hypot(wy, wz) * 10, Math.atan2(wz, wy));
   }
 
   // Drawn over the part in the x-y plane; a length line sits a few px above, a diameter line a few px inside its end
@@ -681,6 +715,7 @@ export function createView(container, {
     if (part) {
       part.mesh.material.clippingPlanes = cut ? [cutPlane] : null;
       part.mesh.material.needsUpdate = true;
+      part.holes.traverse((o) => { if (o.material) { o.material.clippingPlanes = cut ? [cutPlane] : null; o.material.needsUpdate = true; } });
     }
     invalidate();
   }

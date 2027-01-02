@@ -255,7 +255,8 @@
     "widen": "Widen to {core}",
     "notes": {
       "thread": "Also cuts a short groove so the tool can run out.",
-      "hexHead": "Adds: a new end section and 6 flats on it."
+      "socket": "Goes in the open end. A socket head screw needs its head there, as the first section.",
+    "hexHead": "Adds: a new end section and 6 flats on it."
     },
     "diameter": "Diameter Ø mm",
     "depth": "Depth mm",
@@ -273,6 +274,13 @@
     "wholePart": "Whole part",
     "cardSize": "{len} mm long · Ø{start} → Ø{end}",
     "cardAt": "at {at} mm",
+    "onFace": "on the open end face",
+    "socketShape": "Socket shape",
+    "socketHelp": "Drilled first, then the walls are milled. The corners are cut a little deeper so a sharp key seats.",
+    "socketNames": { "6": "Hex (Allen key)", "4": "Square" },
+    "slotShape": "Slot shape",
+    "slotNames": { "2": "Straight (flat blade)", "4": "Cross" },
+    "circleHelp": "The circle the hole centres sit on",
   "addFeature": "Add feature",
   "types": {
     "groove": "Groove",
@@ -281,7 +289,10 @@
     "slot": "Slot",
     "crossHole": "Side hole",
     "gear": "Gear",
-    "knurl": "Knurling"
+    "knurl": "Knurling",
+    "socket": "Socket",
+    "screwSlot": "Screw slot",
+    "holeCircle": "Hole circle"
   },
   "side": "Side",
   "sideNames": {
@@ -300,7 +311,9 @@
     "count": "Count",
     "module": "Module",
     "teeth": "Teeth",
-    "pattern": "Pattern"
+    "pattern": "Pattern",
+    "key": "Key size, across flats mm",
+    "circle": "Circle Ø mm"
   },
   "patterns": {
     "1": "Diamond",
@@ -465,6 +478,16 @@
       "fixNeck": "Make it a neck",
       "fixFlip": "Turn the part round",
       "fixRemove": "Remove the {name}",
+      "faceNotFree": "{name} {n} must be on the open end face. Turn the part round, or remove it.",
+      "faceShape": "{name} {n} has no such shape. Pick one from the list.",
+      "faceSmall": "{name} {n} is too small for any cutter. Pick a bigger size.",
+      "faceSize": "{name} {n} has no cutter of that size. Pick {sizes} mm.",
+      "faceTooWide": "{name} {n} is too wide for the end face: it would leave no wall. Make it smaller.",
+      "faceTooDeep": "{name} {n} is too deep for the cutter or the part. The most is {max} mm.",
+      "faceNoCircle": "{name} {n} needs a circle diameter above 0 mm.",
+      "faceCrowded": "{name} {n}: the holes run into each other. Use a bigger circle or fewer holes.",
+      "faceClash": "{name} {n} runs into the {other} on the end face. Move or shrink one of them.",
+      "faceBore": "end hole",
       "side.out": "Outside",
       "type.groove": "groove",
       "type.thread": "thread",
@@ -473,10 +496,16 @@
       "type.crossHole": "cross hole",
       "type.gear": "gear",
       "type.knurl": "knurling",
+      "type.socket": "socket",
+      "type.screwSlot": "screw slot",
+      "type.holeCircle": "hole circle",
       "name.flats": "Flats",
       "name.slot": "Slot",
       "name.crossHole": "Cross hole",
-      "name.gear": "Gear"
+      "name.gear": "Gear",
+      "name.socket": "Socket",
+      "name.screwSlot": "Screw slot",
+      "name.holeCircle": "Hole circle"
     }
   },
   "drawing": {

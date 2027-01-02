@@ -12,7 +12,8 @@
 //   ownShape(design, sel) -> entry | null (plain JSON the screen stores, in diameters); entries also work as build() ids:
 //     id 'own', values = entry
 // Form values (d1, d2, dia) are diameters, as on screen; the design they build holds radii.
-import { geometry, normalise, fromStored, toStored } from './design-common.js';
+import { geometry, normalise, fromStored, toStored, spanOf } from './design-common.js';
+import { SOCKET_SIZES, socketFor } from './design-face.js';
 import { gearData } from '../sim/gearmath.js';
 import { sectionOf, commit, addSections, splitSection, fixesFor } from './design-edit.js';
 
@@ -106,6 +107,34 @@ const FORM = {
     let teeth = 12;
     for (let t = 12; t <= 120; t++) if (Math.abs(gearData(mods[0], t).outsideDia - c.D) < Math.abs(gearData(mods[0], teeth).outsideDia - c.D)) teeth = t;
     return [pick('module', 'Module', mods[0], mods.map((m) => [m, `Module ${m}`])), num('teeth', 'Teeth', teeth, 12, 1, true)];
+  },
+  // Face work: on the open end whatever is selected
+  socket: (c) => {
+    const first = c.design.sections?.[0];
+    const across = socketFor(2 * (first?.r1 ?? 0));
+    const len = c.design.sections?.reduce((t, s) => t + s.len, 0) ?? LEN;
+    return [
+      pick('sides', 'Shape', 6, [[6, 'Hex (Allen key)'], [4, 'Square']]),
+      pick('across', 'Key size, across flats mm', across, SOCKET_SIZES.map((v) => [v, `${v} mm`])),
+      num('depth', 'Depth', Math.max(1, Math.min(Math.round(across * 1.6) / 2, Math.floor(Math.min(first?.len ?? LEN, len - 4)))), 0.1)
+    ];
+  },
+  screwSlot: (c) => {
+    const d = 2 * (c.design.sections?.[0]?.r1 ?? 5);
+    return [
+      pick('arms', 'Shape', 2, [[2, 'Straight (flat blade)'], [4, 'Cross']]),
+      pick('width', 'Width mm', nearNum(sizes(c.limits, 'endAxial'), d / 6), sizes(c.limits, 'endAxial').map((v) => [v, `${v} mm`])),
+      num('depth', 'Depth', Math.max(1, Math.round(d / 4) / 1), 0.1)
+    ];
+  },
+  holeCircle: (c) => {
+    const d = 2 * (c.design.sections?.[0]?.r1 ?? 10);
+    const dia = nearNum(sizes(c.limits, 'drillAxial'), d / 8);
+    return [
+      pick('dia', 'Hole Ø mm', dia, sizes(c.limits, 'drillAxial').map((v) => [v, `${v} mm`])),
+      num('count', 'Number of holes', 4, 1, 1, true), num('circle', 'Circle Ø (through the hole centres)', Math.round(d * 0.6), 0.1),
+      num('depth', 'Depth', Math.min(6, Math.max(1, Math.round(d / 4))), 0.1)
+    ];
   },
   repeat: () => [num('count', 'Total count', 3, 2, 1, true), num('pitch', 'Spacing', 5, 0.1)],
   chamfer: () => [num('size', 'Size', 1, 0.1)],
@@ -251,6 +280,18 @@ const ITEMS = {
     label: 'Gear', places: ['on'], fields: FORM.gear,
     make: (v, c) => (c.g.s0 > 0 ? { error: 'A gear can only be cut at the open end. Select section 1 first.' } : onFeatures(c, c.design, [{ type: 'gear', at: r3(c.g.s0), width: r3(c.s.len), module: v.module, teeth: v.teeth }], 0, 'Cannot add a gear'))
   },
+  socket: {
+    label: 'Socket', places: ['on'], fields: FORM.socket,
+    make: (v, c) => onFeatures(c, c.design, [{ type: 'socket', at: 0, sides: v.sides, across: v.across, depth: v.depth }], 0, 'Cannot add the socket')
+  },
+  screwSlot: {
+    label: 'Screw slot', places: ['on'], fields: FORM.screwSlot,
+    make: (v, c) => onFeatures(c, c.design, [{ type: 'screwSlot', at: 0, arms: v.arms, width: v.width, depth: v.depth }], 0, 'Cannot add the screw slot')
+  },
+  holeCircle: {
+    label: 'Hole circle', places: ['on'], fields: FORM.holeCircle,
+    make: (v, c) => onFeatures(c, c.design, [{ type: 'holeCircle', at: 0, count: v.count, holeR: v.dia / 2, circleR: v.circle / 2, depth: v.depth }], 0, 'Cannot add the hole circle')
+  },
   repeat: {
     label: 'Repeat', places: ['on'], fields: FORM.repeat,
     // Copies of the selected groove or cross hole, evenly spaced along the part, as one step
@@ -302,7 +343,7 @@ export const MENU = [
   { group: 'Shapes', items: ['cylinder', 'taper', 'rounded', 'ball', 'neck'].map(item) },
   {
     group: 'Features',
-    items: [...(THREADS.length ? ['thread'] : []), 'groove', 'knurl', ...(HEADS.length ? ['hexHead', 'flats'] : []), 'slot', 'crossHole', 'gear', 'repeat'].map(item)
+    items: [...(THREADS.length ? ['thread'] : []), 'groove', 'knurl', ...(HEADS.length ? ['hexHead', 'flats'] : []), 'slot', 'crossHole', 'gear', 'socket', 'screwSlot', 'holeCircle', 'repeat'].map(item)
   },
   { group: 'Edges', items: ['chamfer', 'fillet'].map(item) }
 ];
@@ -340,8 +381,6 @@ export function fixes(design, problem, limits) {
   return fixesFor(design, problem, limits);
 }
 
-// A feature's span along the part (a hole's centre is its at)
-const spanOf = (f) => (f.type === 'crossHole' ? [f.at - f.holeR, f.at + f.holeR] : [f.at, f.at + (f.len ?? f.width ?? 0)]);
 
 /** The selected section as a plain entry: its one section, and the features wholly inside it (at from its start). */
 export function ownShape(design, sel) {

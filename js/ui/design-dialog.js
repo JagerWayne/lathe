@@ -13,7 +13,8 @@ import { say } from '../modules/design-text.js';
 import { createFields } from './design-fields.js';
 import { createSide } from './design-side.js';
 import { estimateDesign } from '../modules/design-estimate.js';
-import { normalise, fromStored, toStored, FEATURES, midRFor, dimLines, profilePoints } from '../modules/design-common.js';
+import { normalise, fromStored, toStored, FEATURES, midRFor, dimLines, profilePoints, isFace } from '../modules/design-common.js';
+import { SOCKET_SIZES } from '../modules/design-face.js';
 import * as thread from '../modules/design-thread.js';
 import * as shapes from '../modules/design-shapes.js';
 import { designFromStl } from '../modules/design-from-stl.js';
@@ -32,10 +33,13 @@ const INTS = ['sides', 'count', 'teeth'];         // typed as whole numbers
 const PITCHES = thread.PITCHES ?? [1, 1.5, 2, 3, 4, 6];
 const LIVE = CONFIG.tools.liveTools;               // cutter sizes: the end mills, drills and gear cutters on the post
 const STEP = { len: 1, at: 1, width: 0.5, dia: 0.5, depth: 0.5, across: 0.5, module: 0.25 };
-const FEATURE_DIA = ['floorR', 'holeR'];          // radii in the model, shown and typed as the diameter "dia"
+const FEATURE_DIA = ['floorR', 'holeR', 'circleR'];   // radii in the model, shown and typed as a diameter
 const SIZE_LISTS = {                              // the typed size of a feature that must be a cutter size
   slot: { width: LIVE.endRadial.sizes },
   crossHole: { dia: LIVE.drillRadial.sizes },
+  screwSlot: { width: LIVE.endAxial.sizes },
+  socket: { across: SOCKET_SIZES },
+  holeCircle: { dia: LIVE.drillAxial.sizes },
   gear: { module: LIVE.gear.modules }
 };
 const LIST = { section: 'sections', bore: 'bore', feature: 'features' };
@@ -57,6 +61,9 @@ const ICON = {
   fillet: '<path d="M3 8h16q6 0 6 6v6H3z"/>',
   groove: '<path d="M3 8h7v6h8V8h7v12H3z"/>',
   knurl: '<path d="M4 8l5 6-5 6M10 8l5 6-5 6M16 8l5 6-5 6M22 8l3 6-3 6"/>',
+  socket: '<circle cx="14" cy="14" r="11"/><path d="M14 7l6 3.5v7L14 21l-6-3.5v-7z"/>',
+  screwSlot: '<circle cx="14" cy="14" r="11"/><path d="M3 12h22M3 16h22"/>',
+  holeCircle: '<circle cx="14" cy="14" r="11"/><circle cx="14" cy="7" r="2"/><circle cx="21" cy="14" r="2"/><circle cx="14" cy="21" r="2"/><circle cx="7" cy="14" r="2"/>',
   ring: '<circle cx="14" cy="14" r="9"/><circle cx="14" cy="14" r="5"/>',
   hex: '<path d="M14 4l9 5v10l-9 5-9-5V9z"/>',
   square: '<rect x="6" y="6" width="16" height="16"/>',
@@ -259,9 +266,10 @@ function tryPatch(base, sel, patch) {
  * The fixes for a refused entry: the nearest size that is taken, and for flats a wider section. make(v): the patch
  * for the field's value v.
  */
-function refusedFixes(base, sel, { fd, make, value: typed }) {
-  if (fd.options) return [];
+function refusedFixes(base, sel, { fd, make, value: typed }, refused) {
   const item = base[LIST[sel.kind]][sel.index];
+  // A pick from a list has no "nearest that fits" to search for: face work offers what its check found
+  if (fd.options) return sel.kind === 'feature' && isFace(item) ? (refused?.fixes ?? []).slice(0, 2).map((f) => ({ label: f.label, run: () => apply(f) })) : [];
   const out = [];
   const good = (fd.get ?? ((x) => x?.[fd.key]))(item);
   const best = closestOk(good, typed, (v) => !tryPatch(base, sel, make(v)).error, fd.int ? 1 : 0.5);
@@ -281,7 +289,7 @@ function setPatch(sel, patch, final, entry = null) {
     design = base;
     if (!entry) { renderAll(); flash(r.error, true); return false; }
     const { fd, make, value, text } = entry;
-    bad = { sel, key: fd.key, text, patch, entry, message: r.problem?.message ?? r.error, fixes: refusedFixes(base, sel, entry) };
+    bad = { sel, key: fd.key, text, patch, entry, message: r.problem?.message ?? r.error, fixes: refusedFixes(base, sel, entry, r) };
     note = { text: '', err: false };
     renderAll();
     return false;
@@ -297,7 +305,7 @@ function setPatch(sel, patch, final, entry = null) {
 /** After another size was taken: the refused one goes in if it now can, else its reason is brought up to date. */
 function retryBad() {
   const r = tryPatch(design, bad.sel, bad.patch);
-  if (r.error) { bad = { ...bad, message: r.problem?.message ?? r.error, fixes: refusedFixes(design, bad.sel, bad.entry) }; return; }
+  if (r.error) { bad = { ...bad, message: r.problem?.message ?? r.error, fixes: refusedFixes(design, bad.sel, bad.entry, r) }; return; }
   design = r.design;
   bad = null;
 }
@@ -563,7 +571,7 @@ function card(sel, number) {
     const item = itemAt(sel);
     if (!item) return;
     title.textContent = `${number}. ${cardName(sel)}`;
-    sizes.textContent = sel.kind === 'feature' ? t.cardAt.replace('{at}', fmt(item.at))
+    sizes.textContent = sel.kind === 'feature' ? (isFace(item) ? t.onFace : t.cardAt.replace('{at}', fmt(item.at)))
       : (sel.kind === 'bore' && item.r1 === item.r2 ? t.holeSize : t.cardSize)
         .replace('{len}', fmt(item.len)).replace('{start}', fmt(2 * item.r1)).replace('{end}', fmt(2 * item.r2));
     box.classList.toggle('bad', sameSel(bad?.sel, sel) || problems.some((p) => sameSel(problemSel(p), sel)));
@@ -827,12 +835,17 @@ function fieldsFor(sel) {
   const out = [];
   if (SIDED.includes(f.type)) out.push({ key: 'side', label: t.side, options: [['out', t.sideNames.out], ['in', t.sideNames.in]] });
   for (const k of FEATURES[f.type]) {
+    if (isFace(f) && k === 'at') continue;           // always on the open end
+    if (k === 'sides' && f.type === 'socket') { out.push({ key: k, label: t.socketShape, help: t.socketHelp, options: [['6', t.socketNames['6']], ['4', t.socketNames['4']]], num: true }); continue; }
+    if (k === 'arms') { out.push({ key: k, label: t.slotShape, options: [['2', t.slotNames['2']], ['4', t.slotNames['4']]], num: true }); continue; }
+    if (k === 'circleR') { out.push(diaField(k, t.fields.circle, { help: t.circleHelp })); continue; }
     const list = SIZE_LISTS[f.type]?.[k];
     if (FEATURE_DIA.includes(k)) {                   // a cutter size (cross hole) is picked from the list of diameters
-      const sizes = SIZE_LISTS[f.type]?.dia;
+      const sizes = k === 'holeR' ? SIZE_LISTS[f.type]?.dia : null;
       out.push(diaField(k, t.fields.dia, sizes ? { options: sizeOptions(sizes, 2 * f[k]), num: true } : {}));
     } else if (k === 'pitch') out.push({ key: k, label: t.fields.pitch, help: f.type === 'thread' ? t.pitchHelp : undefined, options: sizeOptions(f.type === 'knurl' ? CONFIG.gcode.designProgram.knurl.pitchesMm : PITCHES, f.pitch), num: true });
     else if (k === 'pattern') out.push({ key: k, label: t.fields.pattern, options: CONFIG.gcode.designProgram.knurl.patterns.map((p) => [String(p), t.patterns[p]]), num: true });
+    else if (f.type === 'socket' && k === 'across') out.push({ key: k, label: t.fields.key, options: sizeOptions(list, f[k]), num: true });
     else if (list) out.push({ key: k, label: t.fields[k], options: sizeOptions(list, f[k]), num: true });
     else out.push({ key: k, label: t.fields[k], step: STEP[k] ?? 1, int: INTS.includes(k) });
   }
@@ -1074,12 +1087,13 @@ function setViewMode(mode) {
 }
 // A hole is best seen cut open: the end hole, and the side hole (the first one sits in the cut plane)
 const isHole = (sel) => sel?.kind === 'bore' || (sel?.kind === 'feature' && shown().features[sel.index]?.type === 'crossHole');
+const onFace = (sel) => sel?.kind === 'feature' && !!shown().features[sel.index] && isFace(shown().features[sel.index]);
 function renderView() {
   if (!dialog.open) return;
   const dims = !add && !panelMode && !!selection;
   if (viewMode === '3d') {
     const editing = (!panelMode && !!selection) || !!add;   // edit: a handle at each end of the selected section
-    view?.show(shown(), shownSel(), { mode: editing ? 'edit' : 'select', reveal: isHole(shownSel()), dims, focus: focusedKey() });
+    view?.show(shown(), shownSel(), { mode: editing ? 'edit' : 'select', reveal: isHole(shownSel()), face: onFace(shownSel()), dims, focus: focusedKey() });
   } else side.draw();
 }
 

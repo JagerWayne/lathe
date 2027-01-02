@@ -16,6 +16,10 @@
 //     { type: 'crossHole', at, holeR, depth, count }             radial; at = hole centre, holeR = hole radius
 //     { type: 'gear', at, width, module, teeth }
 //     { type: 'knurl', at, len, pitch, pattern }                 outside, on a plain cylinder; pattern 1 diamond, 3 straight, 4 diagonal
+//   on the open end face (at is always 0):
+//     { type: 'socket', at, sides, across, depth }               sides 6 (hex) or 4; a flat faces angle 0
+//     { type: 'screwSlot', at, arms, width, depth }              arms 2 (straight) or 4 (cross)
+//     { type: 'holeCircle', at, count, holeR, circleR, depth }   holes along the part, on a circle of radius circleR
 //   ]
 // }
 // A section with shape 'spline' (smooth, outside only) also has midR: one or two middle radii, evenly spaced.
@@ -26,15 +30,24 @@ const EPS = 1e-6;
 export const FEATURES = {
   groove: ['at', 'width', 'floorR'], thread: ['at', 'len', 'pitch'], flats: ['at', 'len', 'sides', 'across'],
   slot: ['at', 'len', 'width', 'depth', 'count'], crossHole: ['at', 'holeR', 'depth', 'count'],
-  gear: ['at', 'width', 'module', 'teeth'], knurl: ['at', 'len', 'pitch', 'pattern']
+  gear: ['at', 'width', 'module', 'teeth'], knurl: ['at', 'len', 'pitch', 'pattern'],
+  socket: ['at', 'sides', 'across', 'depth'], screwSlot: ['at', 'arms', 'width', 'depth'],
+  holeCircle: ['at', 'count', 'holeR', 'circleR', 'depth']
 };
+export const isFace = (f) => f.type === 'socket' || f.type === 'screwSlot' || f.type === 'holeCircle';
+// Where a feature starts and ends from the free end (a hole's at is its centre; face work sits on the face)
+export const spanOf = (f) => (f.type === 'crossHole' ? [f.at - f.holeR, f.at + f.holeR]
+  : [f.at, isFace(f) ? f.at : f.at + (f.len ?? f.width ?? 0)]);
+/** How far from the axis a face cut reaches (for taps and drawing; a slot runs right across). */
+export const faceReach = (f) => (f.type === 'socket' ? f.across / 2 / Math.cos(Math.PI / f.sides)
+  : f.type === 'holeCircle' ? f.circleR + f.holeR : Math.max(f.width / 2, 2));
 const SIDED = ['groove', 'thread'];
 const num = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0;
 
 // Stored designs (drafts, saved parts, own shapes, samples, starters) keep diameters: every load goes through
 // fromStored (before normalise), every save through toStored. Keys keep their order, so the saved JSON is unchanged.
 const SECTION_KEYS = [['d1', 'r1'], ['d2', 'r2'], ['mids', 'midR']];          // [stored, model]
-const FEATURE_KEYS = { groove: [['dia', 'floorR']], crossHole: [['dia', 'holeR']] };
+const FEATURE_KEYS = { groove: [['dia', 'floorR']], crossHole: [['dia', 'holeR']], holeCircle: [['dia', 'holeR'], ['circle', 'circleR']] };
 function convert(design, from, to, scale) {
   if (!design || typeof design !== 'object') return design;
   const times = (v) => (typeof v === 'number' ? v * scale : v);     // anything else is left for normalise to refuse
@@ -161,6 +174,13 @@ export function dimLines(design, sel) {
     return out;
   }
   const top = Math.max(...profilePoints(design).map((p) => p.r));
+  if (isFace(item)) {                               // depth along the part, sizes across the face
+    const edge = radiusAt(profilePoints({ sections: design.sections }), 0) ?? top;
+    const out = [along('depth', 0, item.depth, edge)];
+    const size = item.type === 'socket' ? ['across', item.across / 2] : item.type === 'screwSlot' ? ['width', item.width / 2] : ['circleR', item.circleR];
+    out.push(across(size[0], 0, size[1], item.depth));
+    return out;
+  }
   const width = item.len !== undefined ? 'len' : 'width';   // a slot's width is round the bar, not along it
   const len = item[width] ?? 0;
   const mid = item.at + len / 2;                    // a side hole's "at" is its centre
@@ -321,7 +341,8 @@ function topIn(points, z0, z1) {
 
 /**
  * The finished part as radii (mm) at distance z from the free end and angle theta (radians):
- * { outer, inner }. For the preview and the tests. Milled features follow the cutters (design-mill.js).
+ * { outer, inner }, plus gaps [[lo, hi]] where holes of a hole circle cross the ray. For the preview, the checks
+ * and the tests. Milled features follow the cutters (design-mill.js, design-face.js).
  */
 export function shapeAt(design, z, theta = 0, cache = {}) {
   cache.out ??= profilePoints({ sections: design.sections });
@@ -330,6 +351,8 @@ export function shapeAt(design, z, theta = 0, cache = {}) {
   if (r0 === null) return { outer: 0, inner: 0 };
   let outer = r0;
   let inner = radiusAt(cache.in, z) ?? 0;
+  let slotted = false;
+  const gaps = [];
   const off = (a) => Math.atan2(Math.sin(theta - a), Math.cos(theta - a));   // theta from a, -PI..PI
   for (const f of design.features ?? []) {
     const inside = z >= f.at && z <= f.at + (f.len ?? f.width ?? 0);
@@ -368,7 +391,31 @@ export function shapeAt(design, z, theta = 0, cache = {}) {
       for (let r = top; r > 0; r -= 0.02) if (!cut(r)) { outer = r; break; }   // the outermost metal left
     } else if (f.type === 'gear' && inside) {
       outer = Math.min(outer, gearTop(f, outer, theta));
+    } else if (f.type === 'socket' && z >= f.at && z <= f.at + f.depth) {
+      const c = Math.max(...Array.from({ length: f.sides }, (_, k) => Math.cos(off((2 * Math.PI * k) / f.sides))));
+      inner = Math.max(inner, f.across / 2 / c);
+    } else if (f.type === 'screwSlot' && z >= f.at && z <= f.at + f.depth) {
+      // Each arm is a strip from the centre out; the cutter's round end covers the middle
+      let reach = f.width / 2;
+      for (let k = 0; k < f.arms; k++) {
+        const a = off((2 * Math.PI * k) / f.arms);
+        if (Math.cos(a) > 0) reach = Math.max(reach, f.width / 2 / Math.abs(Math.sin(a)));
+      }
+      inner = Math.max(inner, reach);
+      slotted = true;
+    } else if (f.type === 'holeCircle' && z >= f.at) {
+      // A drill point below the full depth
+      const rh = Math.min(f.holeR, (f.at + f.depth - z) * Math.tan(59 * Math.PI / 180) + f.holeR);
+      if (!(rh > 0)) continue;
+      for (let k = 0; k < f.count; k++) {
+        const a = off((2 * Math.PI * k) / f.count);
+        const q = rh * rh - (f.circleR * Math.sin(a)) ** 2;
+        const mid = f.circleR * Math.cos(a);
+        if (q > 0 && mid + Math.sqrt(q) > 0) gaps.push([Math.max(0, mid - Math.sqrt(q)), mid + Math.sqrt(q)]);
+      }
     }
   }
-  return { outer: Math.max(0, outer), inner: Math.max(0, Math.min(inner, outer)) };
+  if (slotted && inner >= outer) return { outer: 0, inner: 0 };
+  const out = { outer: Math.max(0, outer), inner: Math.max(0, Math.min(inner, outer)) };
+  return gaps.length ? { ...out, gaps } : out;
 }
