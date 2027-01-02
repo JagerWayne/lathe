@@ -44,15 +44,9 @@ function freeArea(w, h) {
   let top = Math.max(rect('top-bar').bottom, rect('load-meter').bottom);
   const pip = rect('pip-frame');
   if (pip.width > w * cfg.wideOverlayFraction) top = Math.max(top, pip.bottom);
-  let bottom = h;
-  let right = w;
-  const sheet = rect('bottom-sheet');
-  if (sheet.width > w * cfg.wideOverlayFraction) bottom = sheet.top;
-  else if (h - sheet.top > h * cfg.sidePanelFraction) right = sheet.left;
-  else bottom = sheet.top;
-  bottom = Math.min(bottom, h); // a hidden sheet sits below the screen
-  // A fully open sheet leaves nothing to frame: keep a usable minimum
-  bottom = Math.max(bottom, top + h * cfg.minHeightFraction);
+  // The menu drawer is not counted: it opens over the view and the view does not move
+  const bottom = h;
+  const right = w;
   // Right edge of the buttons/PiP standing along the left side
   const leftOverlays = ['float-bar', 'pip-frame'].map(rect)
     .filter((r) => r.width && r.left < w / 4 && r.width < w / 2 && r.top < bottom && r.height > h * 0.1)

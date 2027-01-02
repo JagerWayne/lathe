@@ -2,6 +2,7 @@
 import * as exec from '../sim/executor.js';
 import { stock } from '../state.js';
 import { refitOnResize } from '../scene/fit.js';
+import { openDrawer } from './drawer.js';
 import { notify } from './toast.js';
 import { createEditor } from './gcode-editor.js';
 import { createView } from './gcode-view.js';
@@ -380,7 +381,7 @@ function runView(on) {
   if (on === body.classList.contains('gc-runview')) return;
   body.classList.toggle('gc-runview', on);
   body.classList.remove('gc-full');
-  if (on !== body.classList.contains('drawer-hidden')) $('btn-drawer').click();
+  openDrawer(!on);   // the run view hides the menu; leaving it shows the menu again
   setTimeout(refitOnResize, 400);
   refresh();
 }
@@ -432,6 +433,9 @@ function refresh() {
   updateRunStrip(status);
   const busy = BUSY.includes(status.state);
   body.classList.toggle('gc-busy', busy);
+  // The Tools section is reachable from the menu now: a program running locks it, as it locks the tool picker
+  $('tab-tools').inert = busy;
+  document.querySelector('.drawer-item[data-tab="tools"]').disabled = busy;
   // Start is off while a program runs, and when it cannot run; the reason is written below it.
   // It reads Continue after a hold. Hold is on only while it runs. Reset is off with no program.
   const why = startWhy(status.state, TEXTS);
@@ -523,8 +527,7 @@ $('gc-size').addEventListener('click', () => {
   body.classList.toggle('gc-full');
   sizeButton();
 });
-$('sheet-handle-area').addEventListener('pointerdown', () => { body.classList.remove('gc-full'); sizeButton(); });
-for (const tab of document.querySelectorAll('.tab-btn')) {
+for (const tab of document.querySelectorAll('.drawer-item')) {
   tab.addEventListener('click', () => {
     const mine = tab.dataset.tab === 'gcode';
     body.classList.toggle('gc-full', mine);

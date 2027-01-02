@@ -258,8 +258,6 @@ html, body {
 }
 .pip-zoom button:first-child { margin-left: 0; }
 /* The smaller top view when the menu is full height on a phone: the row is 12px too wide */
-body:has(#bottom-sheet.snap-full):not(.drawer-hidden) #pip-frame .pip-zoom button { margin-left: -6px; }
-body:has(#bottom-sheet.snap-full):not(.drawer-hidden) #pip-frame .pip-zoom button:first-child { margin-left: 0; }
 #pip-frame.expanded .pip-zoom span, #pip-frame.split .pip-zoom span { width: 32px; height: 32px; line-height: 30px; }
 
 /* Mode Badge for Freehand Carving */
@@ -328,82 +326,48 @@ body:has(#bottom-sheet.snap-full):not(.drawer-hidden) #pip-frame .pip-zoom butto
   white-space: nowrap;
 }
 
-/* Native-Style Expandable Bottom Sheet */
-#bottom-sheet {
+/* The menu drawer: a panel from the right, under the top bar. Not modal: STOP and the top bar
+   stay tappable, and a scrim takes a tap outside. Closed: off the right edge (body.drawer-hidden). */
+#drawer {
   position: fixed;
-  left: 0;
+  top: var(--top-bar-h, 64px);
   right: 0;
   bottom: 0;
   z-index: 35;
+  width: min(340px, 88vw);
+  display: flex;
+  flex-direction: column;
   background: var(--surface);
   backdrop-filter: blur(16px);
-  border-top: 1px solid var(--border);
-  border-radius: 18px 18px 0 0;
-  box-shadow: 0 -10px 36px rgba(0, 0, 0, 0.55);
-  display: flex;
-  flex-direction: column;
-  --sheet-height: 76dvh;
-  height: var(--sheet-height);
-  transform: translateY(calc(100% - 86px - var(--safe-bottom)));
-  transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+  border-left: 1px solid var(--border);
+  border-radius: 16px 0 0 16px;
+  box-shadow: -10px 0 36px rgba(0, 0, 0, 0.55);
   padding-bottom: var(--safe-bottom);
+  touch-action: pan-y;
+  transform: translateX(0);
+  transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
 }
-#bottom-sheet.dragging { transition: none; }
-#bottom-sheet.snap-peek { transform: translateY(calc(100% - 86px - var(--safe-bottom))); }
-#bottom-sheet.snap-half { transform: translateY(calc(100% - 43dvh - var(--safe-bottom))); }
-#bottom-sheet.snap-full { transform: translateY(0%); }
-/* At half height the lower part of the sheet is off screen: end the scroll area above it */
-#bottom-sheet.snap-half .sheet-body { margin-bottom: calc(var(--sheet-height) - 43dvh - var(--safe-bottom)); }
+body.drawer-hidden #drawer {
+  transform: translateX(105%);
+  visibility: hidden;
+  transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1), visibility 0s 0.26s;
+}
+#drawer-scrim { position: fixed; top: var(--top-bar-h, 64px); left: 0; right: 0; bottom: 0; z-index: 34; }
 
-#sheet-handle-area {
-  padding: 8px 16px 6px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  cursor: grab;
-  touch-action: none;
-  flex-shrink: 0;
-}
-#sheet-handle-pill {
-  width: 44px;
-  height: 5px;
-  border-radius: 99px;
-  background: rgba(255, 255, 255, 0.28);
-  margin-bottom: 6px;
-}
+.drawer-head { display: flex; align-items: center; gap: 8px; flex-shrink: 0; padding: 8px 10px 8px 14px; border-bottom: 1px solid var(--border); }
+.drawer-head h2 { margin: 0; flex: 1; min-width: 0; font-size: 17px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.drawer-back, .drawer-close { min-width: 44px; min-height: 44px; padding: 0; border-radius: 12px; border: 1px solid var(--border); background: rgba(255, 255, 255, 0.04); color: var(--text); font-size: 18px; font-weight: 700; cursor: pointer; }
+#drawer:not([data-section]) .drawer-back { display: none; }
+.drawer-list { display: flex; flex-direction: column; gap: 8px; flex: 1; min-height: 0; overflow-y: auto; padding: 12px; }
+#drawer[data-section] .drawer-list { display: none; }
+.drawer-item { display: flex; align-items: center; justify-content: space-between; min-height: 52px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--border); background: rgba(255, 255, 255, 0.04); color: var(--text); font-weight: 700; font-size: 16px; text-align: left; cursor: pointer; }
+.drawer-item::after { content: "›"; font-size: 22px; color: var(--text-dim); }
+.drawer-item.active { border-color: var(--yellow); }
+.drawer-item:disabled { opacity: 0.45; }
 
-/* 4 Segmented Tabs */
-.tab-bar {
-  display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  gap: 6px;
-  padding: 0 10px 8px;
-  flex-shrink: 0;
-}
-.tab-btn {
-  min-height: 44px;
-  border-radius: 11px;
-  border: 1px solid var(--border);
-  background: rgba(255, 255, 255, 0.04);
-  color: var(--text-dim);
-  font-weight: 700;
-  font-size: 12px;
-  cursor: pointer;
-  transition: background 0.15s, color 0.15s, border-color 0.15s;
-}
-.tab-btn.active {
-  background: var(--yellow);
-  border-color: var(--yellow);
-  color: #111318;
-}
-
-/* Tab Content Area */
-.sheet-body {
-  flex: 1;
-  overflow-y: auto;
-  padding: 4px 12px 18px;
-  -webkit-overflow-scrolling: touch;
-}
+/* A section's page: the drawer scrolls, the head stays */
+.drawer-body { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 12px 18px; -webkit-overflow-scrolling: touch; }
+#drawer:not([data-section]) .drawer-body { display: none; }
 .tab-panel { display: none; flex-direction: column; gap: 12px; }
 .tab-panel.active { display: flex; }
 
@@ -621,15 +585,7 @@ input[type="range"]::-moz-range-thumb {
 }
 
 @media (min-width: 820px) {
-  #bottom-sheet {
-    left: auto;
-    right: 14px;
-    bottom: 14px;
-    width: 390px;
-    border-radius: 18px;
-    border: 1px solid var(--border);
-    --sheet-height: 74dvh;
-  }
+  #drawer { width: 390px; }
   #pip-frame {
     left: 14px;
     right: auto;
@@ -836,11 +792,12 @@ select {
 #side-bar {
   position: fixed;
   right: 10px;
-  bottom: calc(94px + var(--safe-bottom));
+  bottom: calc(18px + var(--safe-bottom));
   z-index: 36;
   display: flex;
   flex-direction: column;
   gap: 6px;
+  transition: bottom 0.26s cubic-bezier(0.22, 1, 0.36, 1);
 }
 #side-bar button {
   width: 48px;
@@ -858,34 +815,13 @@ select {
 }
 #side-bar button b { font-size: 16px; line-height: 1.2; }
 #side-bar button[aria-pressed="true"] { border-color: #facc15; color: #facc15; }
-#bottom-sheet.snap-half ~ #side-bar { bottom: calc(43dvh + 8px + var(--safe-bottom)); }
-#bottom-sheet.snap-full ~ #side-bar { bottom: calc(76dvh + 6px); flex-direction: row; }
+/* The drawer has its own close button, so the side buttons step aside while it is open */
+body:not(.drawer-hidden) #side-bar { display: none; }
 @media (max-width: 819px) and (max-height: 500px) {
   body #pip-frame:not(.split) { right: 68px; }
 }
 @media (max-height: 500px) {
   #btn-hide-widgets { display: none; }
-}
-@media (min-width: 820px) {
-  #side-bar, #bottom-sheet.snap-half ~ #side-bar, #bottom-sheet.snap-full ~ #side-bar { right: 414px; bottom: 18px; flex-direction: column; }
-}
-body.drawer-hidden #bottom-sheet { transform: translateY(calc(100% + 40px)); }
-body.drawer-hidden #bottom-sheet[class] ~ #side-bar { right: 10px; bottom: calc(18px + var(--safe-bottom)); flex-direction: column; }
-#side-bar { transition: bottom 0.26s cubic-bezier(0.22, 1, 0.36, 1); }
-/* Phones: with the menu half or fully up, the PiP makes room for the buttons */
-@media (max-width: 819px) and (min-height: 501px) {
-  body:has(#bottom-sheet.snap-full):not(.drawer-hidden) #side-bar { right: 136px; }
-  body:has(#bottom-sheet.snap-full):not(.drawer-hidden) #pip-frame { left: auto; right: 10px; width: 120px; height: 132px; }
-  body:has(#bottom-sheet.snap-full):not(.drawer-hidden) #btn-hide-widgets { display: none; }
-}
-@media (max-width: 819px) and (min-height: 501px) and (max-height: 720px) {
-  body:has(#bottom-sheet.snap-half):not(.drawer-hidden) #pip-frame { right: 68px; }
-  body:has(#bottom-sheet.snap-half):not(.drawer-hidden) #pip-frame.expanded { width: 252px; }
-  body:has(#bottom-sheet.snap-half):not(.drawer-hidden) #pip-frame.split { left: 10px; right: 68px; width: auto; }
-}
-@media (max-width: 819px) {
-#side-bar { bottom: calc(88px + var(--safe-bottom)); }
-#bottom-sheet.snap-half ~ #side-bar { bottom: calc(43dvh + 2px + var(--safe-bottom)); }
 }
 
 /* Welcome screen */
@@ -942,7 +878,6 @@ body.splash > *:not(#viewport):not(#splash):not(#webgl-fallback):not(#startup-er
 .drawer-note { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; margin: 4px 0; font-size: 13px; color: var(--text-dim); }
 .drawer-note[hidden] { display: none; }
 .drawer-note-btn { min-height: 44px; padding: 0 14px; border: 1px solid var(--border); border-radius: 99px; background: #0b0e13; color: var(--text); font: 600 13px system-ui, sans-serif; }
-.tab-bar { grid-template-columns: repeat(4, 1fr); }
 
 /* Movable widgets, placed by js/ui/widgets.js. --s is the side of a square dial */
 #widgets { --s: 120px; position: fixed; inset: 0; z-index: 34; pointer-events: none; }
@@ -1132,7 +1067,7 @@ html[data-text="large"] .pill-label { font-size: 11px; }
 html[data-text="large"] .pill-val { font-size: 15px; }
 html[data-text="large"] .hint { font-size: 12px; }
 html[data-text="large"] .btn { font-size: 15px; }
-html[data-text="large"] .tab-btn { font-size: 14px; white-space: nowrap; }
+html[data-text="large"] .drawer-item { font-size: 18px; }
 html[data-text="large"] .chip { font-size: 14px; }
 html[data-text="large"] .chip.small { font-size: 13px; }
 html[data-text="large"] .card-title { font-size: 13px; }
@@ -1181,6 +1116,7 @@ html[data-text="large"] .tool-card span, html[data-text="large"] .tp-text small 
 .whats-new[hidden] { display: none; }
 /* Waits behind a question or the tips: a card under a modal dialog would show through its edges */
 body:has(dialog[open], #collision-toast.show, #update-note:not([hidden])) .whats-new { display: none; }   /* and clear of Back Off and the update button */
+body:not(.drawer-hidden) .whats-new { display: none; }   /* and under the menu drawer, whose head it would cover */
 .whats-new details { flex: 1 1 0; min-width: 0; }
 .whats-new summary { cursor: pointer; font-size: 14px; font-weight: 700; line-height: 44px; }
 .whats-new ul { margin: 0 0 10px; padding-left: 18px; font-size: 14px; line-height: 1.4; max-height: 60dvh; overflow-y: auto; }
@@ -1191,7 +1127,7 @@ body:has(dialog[open], #collision-toast.show, #update-note:not([hidden])) .whats
 .problem-text { width: 100%; min-height: 160px; box-sizing: border-box; padding: 8px; border: 1px solid var(--border); border-radius: 8px; background: #0d1016; color: #e5e7eb; font: 12px ui-monospace, Menlo, monospace; }
 @media (prefers-reduced-motion: reduce) {
   .icon-btn.estop.tripped { animation: none; }
-  .tab-panel, #bottom-sheet, #side-bar, #float-bar { transition: none; }
+  .tab-panel, #drawer, #side-bar, #float-bar { transition: none; }
 }
 
 /* Narrow phones: "Top view: On" wraps onto two lines, so the readouts keep their room */

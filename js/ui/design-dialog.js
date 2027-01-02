@@ -1153,7 +1153,7 @@ $('design-write').addEventListener('click', () => {
   const newNote = added.length ? t.toolAdded.replace('{station}', added.join(', ')) : '';
   const warnings = (out.warnings ?? []).join(' ');
   loadWrittenProgram(out.text, `${newNote}${t.written}${warnings ? `. ${warnings}` : ''}`);
-  document.querySelector('.tab-btn[data-tab="gcode"]').click();   // after the text: the tab checks it
+  document.querySelector('.drawer-item[data-tab="gcode"]').click();   // after the text: the tab checks it
 });
 
 // ---- Header, views and the dialog --------------------------------------------------------------

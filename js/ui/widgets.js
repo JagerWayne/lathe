@@ -12,6 +12,7 @@ import {
 } from '../sim/live.js';
 import { notify } from './toast.js';
 import { openDialog } from './widget-dialog.js';
+import { peekTop, openDrawer } from './drawer.js';
 
 const cfg = CONFIG.ui.widgets;
 const { minRpm, maxRpm } = CONFIG.physics.spindle;
@@ -20,7 +21,7 @@ const root = document.getElementById('widgets');
 const loadMeter = document.getElementById('load-meter');   // lowest part of the top bar
 const GAP = 4;
 const SIDEWAYS = '(orientation: landscape) and (max-height: 500px) and (min-width: 560px) and (max-width: 1000px)';
-const sheet = document.getElementById('bottom-sheet');
+const drawerPanel = document.getElementById('drawer');
 const sideBar = document.getElementById('side-bar');
 const $ = (id) => document.getElementById(id);
 
@@ -227,6 +228,7 @@ function showGuides(x, y) {
 showGuides();
 
 function startReposition(widget) {
+  openDrawer(false);   // the drawer would cover the widget being moved
   placing = widget;
   widget.box.classList.add('placing');
   done.hidden = false;
@@ -867,17 +869,15 @@ export function updateWidgets() {
     syncDrawer();
     if (env !== 'program') notify(`${ENVS[env]} widgets`);    // it would cover the G-code tab
   }
-  const drawerHidden = document.body.classList.contains('drawer-hidden');
-  const full = sheet.classList.contains('snap-full') || (document.body.classList.contains('gc-full') && smallScreen());
-  root.hidden = !drawerHidden && full;
-  if (placing && (root.hidden || placing.box.hidden && !isOn(placing.id, env))) stopReposition();
-  if (root.hidden) return;
-
   const w = window.innerWidth;
   const h = window.innerHeight;
-  const drawer = sheet.getBoundingClientRect();
-  const sidePanel = drawer.width < w * 0.6;      // wide screens: the drawer is on the right
-  baseline = sidePanel ? h - 18 : Math.min(drawer.top, h - 10) - 2;
+  const panel = drawerPanel.getBoundingClientRect();   // closed, it is off the right edge, still this wide
+  const sidePanel = panel.width < w * 0.6;             // a drawer on the right, not a full-width one
+  const open = !document.body.classList.contains('drawer-hidden');
+  root.hidden = open && !sidePanel;                    // a full-width drawer covers the widgets
+  if (placing && (root.hidden || placing.box.hidden && !isOn(placing.id, env))) stopReposition();
+  if (root.hidden) return;
+  baseline = sidePanel ? h - 18 : peekTop() - 2;
 
   // The run view's program strip is below the widgets; on a phone on its side it is a column on the right
   const strip = $('gc-strip').getBoundingClientRect();
@@ -887,7 +887,9 @@ export function updateWidgets() {
   const handBar = $('hand-bar').getBoundingClientRect();   // js/ui/hand-bar.js
   if (handBar.height) baseline = Math.min(baseline, handBar.top - GAP);
 
-  const usable = Math.min(sideBar.getBoundingClientRect().left, stripColumn ? strip.left : Infinity) - 6;
+  // Left of the menu button (hidden while the drawer is open), or of a side drawer that is open
+  const buttons = sideBar.getClientRects().length ? sideBar.getBoundingClientRect().left : w;
+  const usable = Math.min(open && sidePanel ? panel.left : buttons, stripColumn ? strip.left : Infinity) - 6;
   // A phone on its side (same query as css/landscape.css): smaller widgets, kept to the bottom edge
   const sideways = matchMedia(SIDEWAYS).matches;
   const size = Math.round(Math.min(cfg.maxSizePx, Math.max(cfg.minSizePx, (usable - 24) / 2.5)) * (sideways ? 0.68 : 1));

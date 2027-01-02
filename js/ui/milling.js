@@ -103,7 +103,7 @@ function stationFor(tool, size, name) {
 
 function openProgram(text, message) {
   loadWrittenProgram(text, message);
-  document.querySelector('.tab-btn[data-tab="gcode"]').click();   // after the text: the tab checks it
+  document.querySelector('.drawer-item[data-tab="gcode"]').click();   // after the text: the tab checks it
 }
 
 $('flat-program').addEventListener('click', () => {
@@ -176,8 +176,7 @@ async function mountBar(key) {
 }
 /** Opens the Milling and gears card on the Controls tab (the tool picker links here). */
 export function openMillingHelper() {
-  if ($('btn-drawer').getAttribute('aria-pressed') !== 'true') $('btn-drawer').click();   // the menu may be hidden
-  document.querySelector('.tab-btn[data-tab="controls"]').click();
+  document.querySelector('.drawer-item[data-tab="controls"]').click();
   const card = $('mill-card');
   card.open = true;
   card.scrollIntoView({ block: 'start' });

@@ -61,7 +61,7 @@ $('new-part-form').addEventListener('submit', async (e) => {
 // Samples: a card per sample. Run program loads it (the G-code tab then shows it).
 async function runSample(sample) {
   if (!(await loadSample(sample))) return;
-  document.querySelector('.tab-btn[data-tab="gcode"]').click();
+  document.querySelector('.drawer-item[data-tab="gcode"]').click();
 }
 const sampleActions = (sample) => {
   const design = SAMPLE_DESIGNS[sample.id] ?? null;
@@ -71,7 +71,7 @@ const sampleActions = (sample) => {
 };
 
 // Worked out when the Project tab is first opened (and again after that, where it is already drawn)
-document.querySelector('.tab-btn[data-tab="project"]').addEventListener('click', () => {
+document.querySelector('.drawer-item[data-tab="project"]').addEventListener('click', () => {
   drawSamples($('project-samples'), sampleActions);
   renderParts();
 });

@@ -12,7 +12,7 @@ import { updateMachineTransforms } from './sim/update.js';
 import { history } from './sim/history.js';
 import { currentScore } from './project/blueprint.js';
 import { stlBuffer, projectText } from './project/files.js';
-import './ui/sheet.js';
+import './ui/drawer.js';
 import { splashActive, updateSplash } from './ui/splash.js';
 import './ui/cut-part.js';
 import './ui/parts-list.js';

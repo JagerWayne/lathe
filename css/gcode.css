@@ -1,5 +1,4 @@
 /* G-code tab, run view and program widgets */
-.tab-bar { grid-template-columns: repeat(5, 1fr); }
 #tab-gcode.active { min-height: 100%; height: 100%; gap: 6px; }
 #tab-gcode button, #gc-strip button { min-height: 44px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-elev); color: var(--text); font-weight: 700; font-size: 12px; cursor: pointer; }
 #tab-gcode .btn.primary, #gc-start { background: #16a34a; border-color: #16a34a; }
@@ -76,19 +75,19 @@ details.gc-tool > :not(summary) { margin-top: 6px; }
 .gc-tool { display: flex; flex-direction: column; gap: 4px; }
 .gc-toolhead { display: flex; align-items: center; gap: 8px; font-weight: 800; }
 
-/* Full height for editing; the top bar with STOP stays clear */
-body.gc-full:not(.drawer-hidden) #bottom-sheet { --sheet-height: calc(100dvh - 64px - var(--safe-top)); transform: translateY(0); }
-body.gc-full #bottom-sheet .sheet-body { margin-bottom: 0; }
-@media (max-width: 819px), (max-height: 500px) { body.gc-full:not(.drawer-hidden) #side-bar { display: none; } }
+/* Full size: on a phone standing up, the editor takes the full width under the top bar (STOP stays clear).
+   Smaller is the drawer's own width. */
+@media (max-width: 819px) and (min-height: 501px) {
+  body.gc-full:not(.drawer-hidden) #drawer { left: 0; width: auto; }
+}
 @media (min-width: 820px) and (min-height: 501px) {
   #gc-size { display: none; }
-  body.gc-full:not(.drawer-hidden) #bottom-sheet { --sheet-height: calc(100dvh - 90px); }
 }
 
 /* Short phone: the keypad and the mode row show while the text has the focus, so the editor gets the height */
 @media (max-height: 699px) {
   body:not(.gc-typing) #tab-gcode #gc-pad { display: none; }
-  body.gc-typing .tab-bar, body.gc-typing #tab-gcode .gc-head { display: none; }
+  body.gc-typing #tab-gcode .gc-head { display: none; }
 }
 
 /* The tool cannot be changed by hand while a program runs */

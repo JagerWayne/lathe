@@ -13,6 +13,7 @@ import { allCorners } from '../modules/outline.js';
 import { pipFrame } from './carve.js';
 import { cDisplayAngle } from '../sim/live.js';
 import { endViewSlice } from '../ui/pip.js';
+import { openDrawer } from '../ui/drawer.js';
 
 const cfg = CONFIG.ui.measure;
 const panel = document.getElementById('measure-panel');
@@ -127,6 +128,7 @@ export function measureAt(localX) {
 
 export function setMeasuring(on) {
   state.measuring = on;
+  if (on) openDrawer(false);   // measuring taps the part: the menu must not cover it
   button.classList.toggle('active', on);
   panel.hidden = !on;
   if (on) text.textContent = cfg.prompt;

@@ -1,4 +1,4 @@
-// Wires the top bar and bottom-sheet controls to the machine.
+// Wires the top bar and drawer controls to the machine.
 import * as THREE from 'three';
 import { CONFIG } from '../config.js';
 import { state, stock, dro } from '../state.js';

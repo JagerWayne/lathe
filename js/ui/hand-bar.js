@@ -5,11 +5,12 @@ import { CONFIG } from '../config.js';
 import { state } from '../state.js';
 import { keepSetting, leaving } from '../project/keep.js';
 import { openDialog } from './widget-dialog.js';
+import { peekTop } from './drawer.js';
 
 const $ = (id) => document.getElementById(id);
 const text = CONFIG.ui.text.handBar;
 const tools = Object.fromEntries(CONFIG.ui.chisels.map((t) => [t.key, t]));
-const sheet = $('bottom-sheet');
+const drawer = $('drawer');
 
 const bar = document.body.appendChild(document.createElement('div'));
 bar.id = 'hand-bar';
@@ -73,15 +74,15 @@ function keepChoices() {
   }
 }
 
-/** Sits above the menu (and above the view buttons where those are along the bottom). */
-function place(drawer, sidePanel) {
+/** Sits above the menu button (and above the view buttons where those are along the bottom), or left of an open side drawer. */
+function place(panel, sidePanel, open) {
   const w = window.innerWidth;
   const h = window.innerHeight;
-  let bottom = sidePanel ? 6 : Math.max(6, h - drawer.top + 4);
+  let bottom = sidePanel ? 6 : Math.max(6, h - peekTop() + 4);
   const floating = $('float-bar').getBoundingClientRect();
   if (floating.top > h / 2 && floating.width > floating.height) bottom = Math.max(bottom, h - floating.top + 6);
   const side = $('side-bar').getBoundingClientRect();
-  const right = side.width && side.left > w / 2 ? side.left - 6 : w - 8;
+  const right = open && sidePanel ? panel.left - 6 : side.width && side.left > w / 2 ? side.left - 6 : w - 8;
   // On its side a phone has the view buttons in a column down the left edge: start to their right
   const column = floating.height > floating.width && floating.bottom > h - bottom - bar.offsetHeight;
   const left = column ? floating.right + 6 : 8;
@@ -93,11 +94,12 @@ function place(drawer, sidePanel) {
 /** Call once per frame, before the widgets. */
 export function updateHandBar() {
   keepChoices();
-  const drawer = sheet.getBoundingClientRect();
-  const sidePanel = drawer.width < window.innerWidth * 0.6;
+  const panel = drawer.getBoundingClientRect();   // closed, it is off the right edge, still this wide
+  const sidePanel = panel.width < window.innerWidth * 0.6;
+  const open = !document.body.classList.contains('drawer-hidden');
+  // A full-width drawer would cover the bar; a drawer on the right leaves the bar on its left
+  const covered = open && !sidePanel;
   const body = document.body.classList;
-  // With the menu pulled up its own controls are in reach, and the bar would cover the work
-  const covered = !sidePanel && !body.contains('drawer-hidden') && !sheet.classList.contains('snap-peek');
   bar.hidden = state.carvingMode !== 'manual' || state.measuring || covered || body.contains('gc-runview');
   if (bar.hidden) return;
 
@@ -109,5 +111,5 @@ export function updateHandBar() {
   const cuts = !abrasive() && !CONFIG.tools.manualTools[state.manualChisel].texture;
   showDepth(text.depth, cuts ? `${state.chiselDepthMm} mm` : '–').disabled = !cuts;
   showUndo('↶', text.undo).disabled = $('btn-undo').disabled;
-  place(drawer, sidePanel);
+  place(panel, sidePanel, open);
 }

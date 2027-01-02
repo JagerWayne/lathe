@@ -26,7 +26,7 @@
   </style>
 
 </head>
-<body class="splash">
+<body class="splash drawer-hidden">
   <div id="loader">
     <div id="loader-title">Lathe Sim</div>
     <div id="loader-bar" role="progressbar" aria-label="Loading" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="loader-fill"></div></div>
@@ -62,7 +62,7 @@
       'js/sim/tools.js', 'js/sim/update.js', 'js/sound.js', 'js/state.js', 'js/ui/cut-part.js',
       'js/ui/ask.js', 'js/ui/design-dialog.js', 'js/ui/design-fields.js', 'js/ui/design-side.js', 'js/ui/dro.js', 'js/ui/drawing.js', 'js/ui/gcode-editor.js', 'js/ui/gcode-settings.js',
       'js/ui/gcode-tab.js', 'js/ui/gcode-run.js', 'js/ui/gcode-view.js', 'js/ui/gcode-widgets.js', 'js/ui/gcode-words.js',
-      'js/ui/hand-bar.js', 'js/ui/help.js', 'js/ui/hud.js', 'js/ui/immersive.js', 'js/ui/milling.js', 'js/ui/offline.js', 'js/ui/panels.js', 'js/ui/part-cards.js', 'js/ui/parts-list.js', 'js/ui/photo.js', 'js/ui/pip-zoom.js', 'js/ui/pip.js', 'js/ui/project.js', 'js/ui/sheet.js', 'js/ui/stl-import-dialog.js',
+      'js/ui/hand-bar.js', 'js/ui/help.js', 'js/ui/hud.js', 'js/ui/immersive.js', 'js/ui/milling.js', 'js/ui/offline.js', 'js/ui/panels.js', 'js/ui/part-cards.js', 'js/ui/parts-list.js', 'js/ui/photo.js', 'js/ui/pip-zoom.js', 'js/ui/pip.js', 'js/ui/project.js', 'js/ui/drawer.js', 'js/ui/stl-import-dialog.js',
       'js/ui/problems.js', 'js/ui/samples.js', 'js/ui/settings.js', 'js/ui/shape-guide.js', 'js/ui/sidebar.js', 'js/ui/splash.js', 'js/ui/toast.js', 'js/ui/tool-picker.js', 'js/ui/whats-new.js',
       'js/ui/tool-preview.js',
       'js/ui/widget-dialog.js', 'js/ui/widgets.js', 'js/workpiece/mesh.js',
@@ -436,20 +436,26 @@
     <button class="icon-btn" id="btn-mute" title="Sound on / off">🔊</button>
   </div>
 
-  <section id="bottom-sheet" class="snap-peek" aria-label="Lathe Controls">
-    <div id="sheet-handle-area"><div id="sheet-handle-pill"></div></div>
+  <div id="drawer-scrim" hidden></div>
+  <aside id="drawer" aria-label="Menu">
+    <header class="drawer-head">
+      <button type="button" class="drawer-back" id="drawer-back" aria-label="Back to the menu">←</button>
+      <h2 id="drawer-title">Menu</h2>
+      <button type="button" class="drawer-close" id="drawer-close" aria-label="Close the menu">✕</button>
+    </header>
 
-    <nav class="tab-bar">
-      <button class="tab-btn active" data-tab="machine">Machine</button>
-      <button class="tab-btn" data-tab="controls">Controls</button>
-      <button class="tab-btn in-widget" data-tab="tools">Tools</button>
-      <button class="tab-btn" data-tab="gcode">G-code</button>
-      <button class="tab-btn" data-tab="view">Settings</button>
-      <button class="tab-btn" data-tab="project">Project</button>
+    <nav class="drawer-list" id="drawer-list">
+      <button class="drawer-item" data-tab="machine">Lathe</button>
+      <button class="drawer-item" data-tab="controls">Controls</button>
+      <button class="drawer-item" data-tab="tools">Tools</button>
+      <button class="drawer-item" data-tab="gcode">G-code</button>
+      <button class="drawer-item" data-tab="project">Parts and files</button>
+      <button class="drawer-item" data-tab="view">Settings</button>
+      <button class="drawer-item" data-tab="help">Help</button>
     </nav>
 
-    <div class="sheet-body">
-      <div class="tab-panel active" id="tab-machine">
+    <div class="drawer-body">
+      <div class="tab-panel" id="tab-machine">
         <div class="card">
           <div class="card-title"><span>Spindle Drive</span><span id="spindle-rec-label" class="hint"></span></div>
           <div class="row">
@@ -839,13 +845,6 @@
           <ol id="msg-history" class="help-list"></ol>
         </details>
         <div class="card">
-          <div class="card-title"><span>Help and problems</span></div>
-          <div class="row">
-            <button class="btn" id="btn-problem">Problem report</button>
-          </div>
-          <div class="hint">Copies the version, browser and recent errors, to send with a description.</div>
-        </div>
-        <div class="card">
           <div class="card-title"><span>Reset</span></div>
           <button class="btn" id="btn-reset-all">Reset all settings</button>
           <div class="hint">Puts settings back to the start. Your part and programs are kept.</div>
@@ -929,15 +928,30 @@
           <input type="file" id="stl-input" accept=".stl,model/stl" hidden />
         </div>
       </div>
+
+      <div class="tab-panel" id="tab-help">
+        <div class="card">
+          <div class="card-title"><span>Help</span></div>
+          <div class="row">
+            <button class="btn" id="btn-help">Tips and first-part steps</button>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-title"><span>Help and problems</span></div>
+          <div class="row">
+            <button class="btn" id="btn-problem">Problem report</button>
+          </div>
+          <div class="hint">Copies the version, browser and recent errors, to send with a description.</div>
+        </div>
+      </div>
     </div>
-  </section>
+  </aside>
 
   <div id="side-bar">
-    <button id="btn-drawer" aria-pressed="true" title="Hide or show the menu"><b>▼</b>Menu</button>
+    <button id="btn-drawer" aria-pressed="false" aria-expanded="false" title="Open the menu"><b>☰</b>Menu</button>
     <button id="btn-widgets" title="Choose the widgets"><b>◎</b>Widgets</button>
     <button id="btn-tool-picker" title="Choose a tool and size"><b>🛠</b>Tools<small id="tool-now" hidden></small></button>
     <button id="btn-hide-widgets" aria-pressed="false" title="Hide all widgets"><b>✕</b><span>Hide</span></button>
-    <button id="btn-help" title="Tips and the first-part steps"><b>?</b>Help</button>
   </div>
 
   <div id="widgets" hidden></div>

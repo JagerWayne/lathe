@@ -75,7 +75,7 @@ const chip = Object.assign(el('button', 'btn sg-chip'), { type: 'button' });
 chip.hidden = true;
 document.body.append(chip);
 chip.addEventListener('click', () => {
-  document.querySelector('.tab-btn[data-tab="tools"]').click();
+  document.querySelector('.drawer-item[data-tab="tools"]').click();
   box.scrollIntoView({ block: 'nearest' });
 });
 
