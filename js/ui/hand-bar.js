@@ -32,6 +32,12 @@ function button(id, tap) {
 }
 
 /** A dialog slider that drives a drawer slider. */
+// The shape guide's button sits beside the tool's line
+{
+  const chip = document.querySelector('.sg-chip');
+  if (chip) $('hand-bar').querySelector('p').after(chip);
+}
+
 function openSlider(title, id) {
   const input = $(id);
   openDialog(title, () => [{ title, slider: {

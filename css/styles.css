@@ -1243,3 +1243,12 @@ body:has(dialog[open], #collision-toast.show, #update-note:not([hidden])) .whats
 #hand-bar button:disabled { opacity: 0.4; cursor: default; }
 @media (min-width: 820px) { body:has(#hand-bar:not([hidden])) #carve-banner { bottom: 170px; } }
 @media (orientation: landscape) and (max-height: 500px) { body:has(#hand-bar:not([hidden])) #carve-banner { top: calc(86px + var(--safe-top)); bottom: auto; left: 102px; max-width: 210px; } }
+/* Shape guide (Hand tools card, and the match under the carving banner) */
+.sg { display: flex; flex-direction: column; gap: 8px; }
+.sg select { min-height: 44px; width: 100%; font: inherit; color: var(--text); background: var(--surface-solid); border: 1px solid var(--border); border-radius: 10px; padding: 0 10px; }
+.sg-status, .sg-legend { margin: 0; font-size: 13px; line-height: 1.4; }
+.sg-legend { color: var(--text-dim); }
+.sg-error { border-left: 3px solid var(--yellow); padding-left: 8px; font-weight: 700; }
+#hand-bar p + .sg-chip { grid-column: 4; grid-row: 1; min-height: 44px; }
+#hand-bar p:has(+ .sg-chip:not([hidden])) { grid-column: 1 / 4; grid-row: 1; align-self: center; }
+.sg [hidden], .sg-chip[hidden], #hand-bar button[hidden] { display: none; }

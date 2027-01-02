@@ -50,6 +50,29 @@
       "hint": "Send these details with a description of what you did."
     }
   },
+  "shapeGuide": {
+    "_about": "Hand tools: a target outline on the work. toleranceMm: how far from the line (on the radius) still counts as on target. status takes {match} {proud} {deep} {scale} {length} {tol}; chip is the short line under the carving banner.",
+    "on": "Shape guide: On",
+    "off": "Guide: Off",
+    "pick": "Shape to carve",
+    "toleranceMm": 1,
+    "colors": { "outline": "#1d4ed8", "proud": "#9a3412", "on": "#15803d", "deep": "#ff3355" },
+    "status": "Match {match}% (within {tol} mm). Proud {proud}%, too deep {deep}%. Shape at {scale}%, {length} mm long.",
+    "chip": "Match {match}%",
+    "chipNoFit": "No fit",
+    "chipCut": "Cut off",
+    "legend": "Dashed: target.  /// proud, cut more.  ✕✕✕ too deep.  Solid line: on target.",
+    "errors": {
+      "cut": "{name} has been cut off. Mount a new blank to carve it again.",
+      "small": "{name} does not fit this blank: it would be too small to carve. Use a longer or thicker blank.",
+      "thin": "{name} does not fit this blank: its neck would be thin enough to break. Use a thicker blank.",
+      "hollow": "{name} does not fit this tube: it would cut through the wall. Use a solid blank or another shape."
+    },
+    "groupWood": "Wood shapes",
+    "groupSaved": "My parts",
+    "groupSamples": "Samples",
+    "wood": { "beadCove": "Bead and cove", "vase": "Vase", "handle": "Tool handle" }
+  },
   "messages": {
     "_about": "How long a message stays: baseMs for up to freeChars characters, then msPerChar more for each extra character, at most maxMs. historySize: the last messages kept for Settings.",
     "baseMs": 2600,
@@ -63,11 +86,10 @@
     "_about": "A short note after an update, shown once on the first load of that version. Keys are the version numbers in config/version.json: the entry for the release being pushed must have the same number. Nothing shows for a version with no entry.",
     "close": "Got it",
     "notes": {
-      "0.69": {
+      "0.70": {
         "title": "What's new",
         "items": [
-          "Sanding: use the grits in order, coarse to fine; wax only shines after 1200.",
-          "Sanding barely changes the size, has its own sound and shows how far you have got."
+          "Shape guide: pick a target outline, see it on the work and watch your match score."
         ]
       }
     }
