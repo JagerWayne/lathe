@@ -1220,3 +1220,16 @@ body:has(dialog[open], #collision-toast.show, #update-note:not([hidden])) .whats
 .dz-stack .btn.primary:focus-visible { outline-color: #1b212c; }
 .gc-scroll:focus-within { outline: 2px solid var(--yellow); outline-offset: -2px; }
 .design-dialog:focus-visible { outline: none; }
+
+/* Finger control for hand tools: the stop diameter field and the tool tip marker */
+.stop-dia { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; font-weight: 600; }
+.stop-dia input {
+  width: 110px; min-height: 44px; padding: 0 10px; border-radius: 11px; border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.06); color: var(--text); font-size: 16px;
+}
+#finger-tip {
+  position: fixed; left: -11px; top: -11px; width: 22px; height: 22px; z-index: 40; pointer-events: none;
+  border: 2px solid var(--yellow); border-radius: 50%; box-shadow: 0 0 0 2px #111318, inset 0 0 0 2px #111318;
+  background: radial-gradient(circle, var(--yellow) 0 2px, #111318 2px 4px, transparent 4px);
+}
+#finger-tip[hidden] { display: none; }

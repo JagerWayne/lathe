@@ -15,7 +15,12 @@
     "tailstockTool": "live",
     "gear": "high",
     "muted": false,
-    "textSize": "normal"
+    "textSize": "normal",
+    "fingerOffset": true,
+    "fingerGapPx": 60,
+    "fineMove": false,
+    "straightLock": false,
+    "stopDiaMm": 0
   },
   "fullscreenOnFirstTap": true,
   "settings": {
@@ -58,11 +63,11 @@
     "_about": "A short note after an update, shown once on the first load of that version. Keys are the version numbers in config/version.json: the entry for the release being pushed must have the same number. Nothing shows for a version with no entry.",
     "close": "Got it",
     "notes": {
-      "0.66": {
+      "0.67": {
         "title": "What's new",
         "items": [
-          "Hand tools: depth is now a real limit for each stroke, so no more plunging to the centre; one stroke is one Undo.",
-          "Fixed: lifting another finger, gaps when sanding fast, and a false MOTOR STALL at start-up."
+          "Hand tools: the tool tip is now aimed above your finger.",
+          "New switches on the Controls tab: Fine, Straight and Stop at Ø."
         ]
       }
     }
@@ -110,6 +115,7 @@
   "text": {
     "_about": "Short labels and messages: the load meter, the top view readout, the Cut / Look switch, the blank buttons and saved setups.",
     "loadFix": {"CHATTER": "Chatter: slow down, or use tailstock support", "SPARKS": "Sparks: the cut is too deep. Take less per pass"},
+    "finger": {"fingerOffset": "Tip above finger", "fineMove": "Fine", "straightLock": "Straight", "gap": "Finger gap", "stopDia": "Stop at Ø mm", "stopOff": "off"},
     "handCutLabel": "Cut",
     "handLookLabel": "Look",
     "handCut": "FREEHAND CARVE: Drag across workpiece (3D or top view)",

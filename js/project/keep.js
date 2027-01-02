@@ -13,7 +13,10 @@ export function checkSettings(raw, materialIds) {
   if (materialIds.includes(raw.material)) out.material = raw.material;
   if (PIP_MODES.includes(raw.pipMode)) out.pipMode = raw.pipMode;
   if (TEXT_SIZES.includes(raw.textSize)) out.textSize = raw.textSize;
-  for (const key of ['muted', 'workLight', 'droDiameterMode', 'vibrate']) {
+  for (const key of ['fingerGapPx', 'stopDiaMm']) {
+    if (Number.isFinite(raw[key]) && raw[key] >= 0) out[key] = raw[key];
+  }
+  for (const key of ['muted', 'workLight', 'droDiameterMode', 'vibrate', 'fingerOffset', 'fineMove', 'straightLock']) {
     if (typeof raw[key] === 'boolean') out[key] = raw[key];
   }
   return out;

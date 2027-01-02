@@ -1,6 +1,7 @@
 // Material removal: swept tool paths (outside and bore), sanding, knurling,
 // drilling and cutting off.
 import { CONFIG } from '../config.js';
+import { stopRadius, keepAbove } from '../modules/finger.js';
 import { SLICES, MIN_CUT_RPM, CHUCK_FACE_X, SPINDLE_Y } from '../constants.js';
 import { state, stock, getToolWorldX } from '../state.js';
 import {
@@ -160,7 +161,7 @@ function applyCutting(x0, z0, x1, z1, opts) {
     pendingUpper[i] = 0;
     const from = internal ? arr[i] : topBelow(i, upper);
     const under = !internal && from < profileRadii[i];
-    let want = internal ? Math.min(target, profileRadii[i] - parting.minBoreWall) : Math.max(0, target);
+    let want = internal ? Math.min(target, profileRadii[i] - parting.minBoreWall) : Math.max(opts.floor ?? 0, target);
     const room = opts.startR ? strokeRoom(from, opts.startR[i], opts.maxDepth) : Infinity;
     if (!internal) want = Math.max(want, from - room);
     // Only the part of a flat/bark blank that reaches this radius is really cut
@@ -247,7 +248,7 @@ function applySurface(from, to, profile, dt, kind, code = 2) {
       if (i > 0 && i < stock.end && grit.removal > 0 && !isMilled(i)) {   // milled: finish only
         const near = (j) => (isMilled(j) ? r : profileRadii[j]);
         const avg = (near(i - 1) + r + near(i + 1)) / 3;
-        profileRadii[i] = Math.max(0, r + (avg - r) * 0.5 - grit.removal * rpmFactor * dt * 6);
+        profileRadii[i] = keepAbove(r + (avg - r) * 0.5 - grit.removal * rpmFactor * dt * 6, r, stopRadius(state.stopDiaMm));
         normalizeSlice(i);
       }
       // Coarser than the surface scratches it, finer polishes toward the grit
@@ -362,7 +363,8 @@ export function updateCutting(dt) {
         } else {
           applyCutting(from.x, from.z, now.x, now.z, {
             profile: tool.profile, internal: false, maxStep: state.chiselDepthMm * 0.1, finish: tool.finish, dt,
-            startR: strokeStart, maxDepth: state.chiselDepthMm * 0.1
+            startR: strokeStart, maxDepth: state.chiselDepthMm * 0.1,
+            floor: stopRadius(state.stopDiaMm)
           });
         }
       }
