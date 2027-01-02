@@ -164,15 +164,21 @@ export function lines(design, ctx) {
       failed = true;
       continue;
     }
+    // A head in front of the thread: go in and come out radially past it, never across it
+    const head = p.side === 'out' && profilePoints({ sections: design.sections }).some((q) => q.z < p.startS && q.r >= p.startR);
+    const over = ctx.x(ctx.barDia + 4);
+    const park = `G00 X${ctx.x(ctx.cfg.parkX)} Z${n3(ctx.cfg.parkZ)}`;
     out.push(
       `(THREAD ${p.side === 'in' ? 'INSIDE' : 'OUTSIDE'}, ${f.pitch} MM PITCH)`,
       toolWord(station),
       `G97 S${cfg.rpm} M03`,
-      `G00 X${ctx.xr(p.startR)} Z${n3(ctx.cfg.startZ)}`,
-      `G00 Z${ctx.z(p.startS)}`,
+      ...(head
+        ? [`G00 X${over} Z${n3(ctx.cfg.startZ)}`, `G00 Z${ctx.z(p.startS)}`, `G00 X${ctx.xr(p.startR)}`]
+        : [`G00 X${ctx.xr(p.startR)} Z${n3(ctx.cfg.startZ)}`, `G00 Z${ctx.z(p.startS)}`]),
       `G76 P${cfg.cycleP} Q${cfg.minDepthUm} R${cfg.finishMm}`,
       `G76 X${ctx.xr(p.endR)} Z${ctx.z(p.endS)} P${p.hUm} Q${cfg.firstPassUm} F${f.pitch}`,
-      `G00 X${ctx.x(ctx.cfg.parkX)} Z${n3(ctx.cfg.parkZ)}`
+      ...(head ? [`G00 X${over}`] : []),
+      park
     );
   }
   return { lines: out, warnings, failed };

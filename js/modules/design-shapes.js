@@ -15,7 +15,7 @@
 import { geometry, normalise, fromStored, toStored, spanOf } from './design-common.js';
 import { SOCKET_SIZES, socketFor } from './design-face.js';
 import { gearData } from '../sim/gearmath.js';
-import { sectionOf, commit, addSections, splitSection, fixesFor } from './design-edit.js';
+import { sectionOf, commit, addSections, splitSection, fixesFor, flip } from './design-edit.js';
 
 // A run-out groove for the threading tool: down to the thread root (no thinner than the thread), about two pitches wide.
 // Not a DIN 76 relief (no checked table); a standard entry may give its own.
@@ -48,6 +48,24 @@ const num = (key, label, value, min = 0, step = 0.5, int = false) => ({ key, lab
 const pick = (key, label, value, options) => ({ key, label, type: 'select', value, options });
 const lenOf = (c) => c.s?.len ?? LEN;
 const sizes = (limits, key) => limits.live?.[key]?.sizes ?? [2];
+
+// The selected section is a head at the far end from the open face (as "Hex head" builds one)
+const headAtChuck = (c) => c.i > 0 && c.s.r1 > c.design.sections[0].r1 + EPS;
+
+// A socket wanted on such a head: turn the part so the head is at the open end, or put it in this end after all
+function socketChoices(c, f) {
+  const fixes = [];
+  const turned = flip(c.design, c.limits);
+  if (!turned.error) {
+    const feats = turned.design.features ?? [];
+    const r = commit(turned.design, { ...turned.design, features: [...feats, f] }, { kind: 'feature', index: feats.length }, c.limits, '');
+    if (!r.error) fixes.push({ label: 'Turn the part round', design: r.design, selection: r.selection });
+  }
+  const across = Math.min(f.across, socketFor(2 * c.design.sections[0].r1));
+  const stay = onFeatures(c, c.design, [{ ...f, across }], 0, '');
+  if (!stay.error) fixes.push({ label: 'Put it in this end', design: stay.design, selection: stay.selection });
+  return { error: 'The socket goes in the open end, and this head is at the held end.', fixes };
+}
 
 // The form of each menu item: the fields and their starting values, from the context c
 const FORM = {
@@ -110,7 +128,7 @@ const FORM = {
   },
   // Face work: on the open end whatever is selected
   socket: (c) => {
-    const first = c.design.sections?.[0];
+    const first = headAtChuck(c) ? c.s : c.design.sections?.[0];
     const across = socketFor(2 * (first?.r1 ?? 0));
     const len = c.design.sections?.reduce((t, s) => t + s.len, 0) ?? LEN;
     return [
@@ -282,7 +300,10 @@ const ITEMS = {
   },
   socket: {
     label: 'Socket', places: ['on'], fields: FORM.socket,
-    make: (v, c) => onFeatures(c, c.design, [{ type: 'socket', at: 0, sides: v.sides, across: v.across, depth: v.depth }], 0, 'Cannot add the socket')
+    make: (v, c) => {
+      const f = { type: 'socket', at: 0, sides: v.sides, across: v.across, depth: v.depth };
+      return headAtChuck(c) ? socketChoices(c, f) : onFeatures(c, c.design, [f], 0, 'Cannot add the socket');
+    }
   },
   screwSlot: {
     label: 'Screw slot', places: ['on'], fields: FORM.screwSlot,

@@ -27,7 +27,7 @@ function sampledPart(design, total) {
   const cuts = [0, total];
   let end = 0;
   for (const sec of design.sections) cuts.push(end += sec.len);
-  for (const f of design.features ?? []) cuts.push(f.at, f.at + (f.len ?? f.width ?? 0));
+  for (const f of design.features ?? []) cuts.push(f.at, ...(isFace(f) ? [f.at + f.depth, f.at + f.depth + 0.01] : [f.at + (f.len ?? f.width ?? 0)]));
   for (let z = 0; z < total; z += Math.max(total / 200, 0.25)) cuts.push(z);
   const zs = [...new Set(cuts.filter((z) => z >= 0 && z <= total).map((z) => +z.toFixed(4)))].sort((a, b) => a - b);
   const M = 48;

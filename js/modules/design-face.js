@@ -39,6 +39,24 @@ function roomFor(design, depth) {
     inner: () => Math.max(...zs.map((z) => shapeAt(bare, z, 0, cache).inner))
   };
 }
+// The deepest the drill point's cone may start (mm, at most `depth`) with a wall left all round it: past the floor
+// the part may step down under the point. off: the hole's distance from the axis; angles (degrees) where it can break out
+function pointRoom(design, depth, radius, off, angles) {
+  const bare = { ...design, features: (design.features ?? []).filter((f) => !isFace(f)) };
+  const cache = {};
+  const tip = radius * COT;
+  const fits = (d) => {
+    for (let s = 0; s <= tip + EPS; s += tip / 8) {
+      const need = off + radius * (1 - s / tip) + WALL;
+      if (angles.some((a) => shapeAt(bare, d + s, (a * Math.PI) / 180, cache).outer < need - EPS)) return false;
+    }
+    return true;
+  };
+  if (fits(depth)) return depth;
+  for (let d = down(depth - 0.1); d > 0; d = down(d - 0.1)) if (fits(d)) return d;
+  return 0;
+}
+const ALL_ROUND = Array.from({ length: 24 }, (_, k) => 15 * k);
 const round = (room) => Math.min(...Array.from({ length: 72 }, (_, k) => room.outer((2 * Math.PI * k) / 72)));
 
 function planSocket(design, live, T, f) {
@@ -63,6 +81,8 @@ function planSocket(design, live, T, f) {
     const fit = largest(SOCKET_SIZES, 2 * limit * Math.cos(half));
     return no('faceTooWide', 'across', fit ?? undefined);
   }
+  const clear = pointRoom(design, depth, drill / 2, 0, ALL_ROUND);
+  if (clear < depth) return no('faceTooDeep', 'depth', clear || undefined, { max: clear });
   // Passes from the walls inwards until what is left lies inside the drilled hole
   const rc = D / 2;
   const passes = [across / 2 - rc];
@@ -108,6 +128,8 @@ function planHoles(design, live, T, f) {
     const use = Math.ceil(inside * 4 - EPS) / 4;
     return no('faceClash', 'circleR', use <= limit ? use : undefined, { other: say('faceBore') });
   }
+  const clear = pointRoom(design, depth, holeR, circleR, angles);
+  if (clear < depth) return no('faceTooDeep', 'depth', clear || undefined, { max: clear });
   return { plan: { type: 'holeCircle', angles, dia, circleR, depth, tip: depth + point, D: dia } };
 }
 

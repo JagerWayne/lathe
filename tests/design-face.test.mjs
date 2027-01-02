@@ -89,11 +89,26 @@ test('a socket on a head built at the chuck end offers to turn the part round', 
   const shank = design([sec(20, 8)]);
   const sel = { kind: 'section', index: 0 };
   const head = build('hexHead', Object.fromEntries(fields('hexHead', shank, sel, limits).map((f) => [f.key, f.value])), shank, sel, 'on', limits);
-  const values = Object.fromEntries(fields('socket', head.design, sel, limits).map((f) => [f.key, f.value]));
-  const r = build('socket', { ...values, across: 8, depth: 3 }, head.design, sel, 'on', limits);
-  const turned = r.fixes.find((f) => f.label === 'Turn the part round');
-  assert.ok(turned, r.error);
-  assert.deepEqual(codes(turned.design), []);
+  const at = { kind: 'section', index: 1 };               // the head, as the Add form picks it
+  const values = Object.fromEntries(fields('socket', head.design, at, limits).map((f) => [f.key, f.value]));
+  assert.equal(values.across, 6);                          // from the head (13 mm), not the 8 mm shank
+  const r = build('socket', values, head.design, at, 'on', limits);
+  assert.deepEqual(r.fixes.map((f) => f.label), ['Turn the part round', 'Put it in this end']);
+  for (const fix of r.fixes) assert.deepEqual(codes(fix.design), []);
+  assert.equal(r.fixes[0].design.sections[0].r1, head.design.sections[1].r1);
+});
+
+test('a drill point past the floor may not break out where the part steps down', () => {
+  const cases = [
+    design([sec(4, 13), sec(16, 5)], [socket]),
+    design([sec(6, 30), sec(12, 8)], [{ ...holes, dia: 5, depth: 5.5 }])
+  ];
+  for (const d of cases) {
+    const problem = checkDesign(d, limits)[0];
+    assert.equal(problem?.code, 'faceTooDeep');
+    const fixed = edit.fixesFor(d, problem, limits).find((f) => f.label.startsWith('Use'));
+    assert.deepEqual(codes(fixed.design), []);
+  }
 });
 
 test('shapeAt: the hex is flat at angle 0, sharp at 30 degrees; holes are gaps in the ray', () => {
@@ -102,4 +117,18 @@ test('shapeAt: the hex is flat at angle 0, sharp at 30 degrees; holes are gaps i
   assert.ok(Math.abs(shapeAt(d, 2, Math.PI / 6).inner - 3 / Math.cos(Math.PI / 6)) < 1e-9);
   assert.equal(shapeAt(d, 5, 0).inner, 0);
   assert.deepEqual(shapeAt(design([sec(12, 30)], [holes]), 2, 0).gaps, [[8, 12]]);
+});
+
+test('a threaded socket screw: the threading tool goes round the head, not through it', () => {
+  const d = design([sec(8, 16), sec(22, 10)], [
+    { type: 'thread', side: 'out', at: 14, len: 10, pitch: 1.5 },
+    { type: 'groove', side: 'out', at: 10, width: 4, dia: 8 },
+    { type: 'groove', side: 'out', at: 24, width: 4, dia: 8, relief: true },
+    { ...socket, across: 8 }
+  ]);
+  assert.deepEqual(codes(d), []);
+  const text = alarms(d).p.text;
+  const thread = text.slice(text.indexOf('(THREAD'), text.indexOf('G76'));
+  const dia = Number(/G00 X([\d.]+) Z2/.exec(thread)[1]);
+  assert.ok(dia > 16, thread);
 });

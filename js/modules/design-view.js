@@ -148,6 +148,7 @@ function selectionSpan(design, sel) {
     const f = design.features?.[sel.index];
     if (!f) return null;
     const [lo, hi] = span(f);
+    if (f.type === 'holeCircle') return null;        // its own meshes show the pick
     if (isFace(f)) return { lo, hi, wall: 1 };
     return { lo, hi, wall: f.side === 'in' ? 1 : 0 };
   }
