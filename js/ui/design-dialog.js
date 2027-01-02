@@ -919,7 +919,7 @@ export async function openDesigner({ next = null, partName = '', from = null, as
     dialog.showModal();
     view ??= createView($('design-3d'), {
       onSelect: (sel) => { if (!add) pick(sel); },
-      labels: { free: t.freeEnd, chuck: t.chuckEnd },
+      labels: { ...t.view, free: t.freeEnd, chuck: t.chuckEnd },
       // A size tapped in the view: its box (len, r1 or r2 of the selected section)
       onDim: (key) => { if (!add && selection) focusField(key); },
       // A drag reports the section's length and the radius of the end dragged; done=true at release

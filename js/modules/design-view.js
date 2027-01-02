@@ -7,7 +7,7 @@
 //     -> { show(design, selection, { mode }), resetView(), dispose() }
 // selection = null | { kind: 'section'|'bore'|'feature', index }
 // opts.dims: draw the selection's dimension lines; opts.focus: the field whose line is highlighted.
-// labels: { free, chuck } end tags.
+// labels: every text the view shows (config/ui.json "designer.view") plus the { free, chuck } end tags.
 // reveal: true turns Cutaway on (an end hole is inside); when it turns false again, the user's own setting returns.
 // mode 'select' (default): + markers add a section before/after the selected one.
 // mode 'edit': a handle at each end of the selected section instead. Dragging it along the axis sets len,
@@ -176,9 +176,8 @@ function classify(design, z, r, theta) {
 
 /** The 3D view inside `container` (give it a height). One WebGL context: call dispose() when the dialog closes. */
 export function createView(container, {
-  onSelect = () => {}, onInsert = () => {}, onDim = () => {}, onDrag = () => {}, onEdge = () => {},
-  labels = { free: 'Open end', chuck: 'Held end (chuck)' }
-} = {}) {
+  onSelect = () => {}, onInsert = () => {}, onDim = () => {}, onDrag = () => {}, onEdge = () => {}, labels
+}) {
   addStyle();
   if (getComputedStyle(container).position === 'static') container.style.position = 'relative';
   let renderer;
@@ -188,7 +187,7 @@ export function createView(container, {
     console.warn('No 3D view', err);
     const note = document.createElement('p');
     note.className = 'dv-note';
-    note.textContent = 'The 3D view needs WebGL, which this device does not give.';
+    note.textContent = labels.noWebgl;
     container.append(note);
     return { show() {}, resetView() {}, dispose() { note.remove(); } };
   }
@@ -197,7 +196,7 @@ export function createView(container, {
   const canvas = renderer.domElement;
   canvas.className = 'dv-canvas';
   canvas.setAttribute('role', 'img');
-  canvas.setAttribute('aria-label', '3D view of the part. Tap a section, bore or feature to select it.');
+  canvas.setAttribute('aria-label', labels.canvas);
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(BACKGROUND);
@@ -222,8 +221,8 @@ export function createView(container, {
     b.textContent = text;
     return b;
   };
-  const resetBtn = button('Reset view');
-  const cutBtn = button('Cutaway');
+  const resetBtn = button(labels.reset);
+  const cutBtn = button(labels.cutaway);
   cutBtn.setAttribute('aria-pressed', 'false');
   tools.append(resetBtn, cutBtn);
   const marker = (side, label) => {
@@ -236,8 +235,8 @@ export function createView(container, {
     });
     return b;
   };
-  const before = marker('before', 'Add a section before the selected one (open end side)');
-  const after = marker('after', 'Add a section after the selected one (held end side)');
+  const before = marker('before', labels.addBefore);
+  const after = marker('after', labels.addAfter);
   const label = (text) => {
     const l = document.createElement('div');
     l.className = 'dv-label';
@@ -557,9 +556,9 @@ export function createView(container, {
       if (Math.abs(p1.x - p2.x) < 110 && Math.abs(p1.y - p2.y) < 40) p2.y = p1.y + 40;   // a short section: stagger them
       place(dims.r1, p1);
       place(dims.r2, p2);
-      dims.len.textContent = `${fmt(sec.len)} mm`;
-      dims.r1.textContent = `Start Ø ${fmt(2 * sec.r1)}`;
-      dims.r2.textContent = `End Ø ${fmt(2 * sec.r2)}`;
+      dims.len.textContent = labels.lenDim.replace('{len}', fmt(sec.len));
+      dims.r1.textContent = labels.startDim.replace('{d}', fmt(2 * sec.r1));
+      dims.r2.textContent = labels.endDim.replace('{d}', fmt(2 * sec.r2));
     } else {
       dims.len.hidden = dims.r1.hidden = dims.r2.hidden = true;
     }
