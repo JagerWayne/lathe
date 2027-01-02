@@ -1227,5 +1227,6 @@ body:has(dialog[open], #collision-toast.show, #update-note:not([hidden])) .whats
 .sg-status, .sg-legend { margin: 0; font-size: 13px; line-height: 1.4; }
 .sg-legend { color: var(--text-dim); }
 .sg-error { border-left: 3px solid var(--yellow); padding-left: 8px; font-weight: 700; }
-.sg-chip { position: fixed; left: 10px; top: min(calc(394px + var(--safe-top)), calc(100vh - 150px)); z-index: 19; min-height: 44px; background: var(--surface); }
-.sg [hidden], .sg-chip[hidden] { display: none; }
+.sg-chip { position: fixed; left: 10px; top: calc(394px + var(--safe-top)); z-index: 19; min-height: 44px; background: var(--surface); }
+.sg [hidden], .sg-chip[hidden], #bottom-sheet:not(.snap-peek) ~ .sg-chip { display: none; }
+@media (orientation: landscape) and (max-height: 500px) and (min-width: 560px) and (max-width: 1000px) { .sg-chip { left: 110px; top: calc(80px + var(--safe-top)); } }

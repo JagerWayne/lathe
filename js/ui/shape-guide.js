@@ -86,23 +86,31 @@ select.addEventListener('change', () => { id = select.value; on = true; keep(); 
 function lines(color, dashed) {
   const Material = dashed ? THREE.LineDashedMaterial : THREE.LineBasicMaterial;
   const mesh = new THREE.LineSegments(new THREE.BufferGeometry(),
-    new Material({ color, depthTest: false, transparent: true, ...(dashed && { dashSize: 0.18, gapSize: 0.12 }) }));
+    new Material({ vertexColors: true, depthTest: false, transparent: true, ...(dashed && { dashSize: 0.18, gapSize: 0.12 }) }));
   mesh.position.set(CHUCK_FACE_X, SPINDLE_Y, 0);
   mesh.userData.photoHide = true;   // not in a photo
   mesh.renderOrder = 10;
   mesh.visible = false;
   mesh.frustumCulled = false;
+  mesh.userData.color = new THREE.Color(color);
   scene.add(mesh);
   return mesh;
 }
 const guide = lines(t.colors.outline, true);
 const marks = { [PROUD]: lines(t.colors.proud), [ON]: lines(t.colors.on), [DEEP]: lines(t.colors.deep) };
-// A WebGL line is one device pixel wide: each is drawn again just beside itself
-const BESIDE = [0, 0.018, 0.036];
+// A WebGL line is one device pixel wide: each is drawn again just beside itself, the last time in white,
+// so that it reads on pale and on dark stock
+const BESIDE = [0, 0.018, 0.036, 0.052];
+const EDGE = new THREE.Color('#ffffff');
 function setPoints(mesh, points, dist) {
   mesh.geometry.dispose();
   mesh.geometry = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(
     BESIDE.flatMap((d) => points.map((v, k) => (k % 3 === 2 ? v + d : v))), 3));
+  mesh.geometry.setAttribute('color', new THREE.Float32BufferAttribute(
+    BESIDE.flatMap((d, n) => {
+      const c = n === BESIDE.length - 1 ? EDGE : mesh.userData.color;
+      return Array.from({ length: points.length / 3 }, () => [c.r, c.g, c.b]).flat();
+    }), 3));
   if (dist) mesh.geometry.setAttribute('lineDistance', new THREE.Float32BufferAttribute(BESIDE.flatMap(() => dist), 1));
 }
 
@@ -184,14 +192,17 @@ export function updateShapeGuide() {
       if (!fit.error) drawOutline(fit.target);
     }
   }
-  const ok = show && !fit.error;
+  // Parted off below the shape: none of it is left on the lathe
+  const gone = show && !fit.error && fit.target.findIndex((r) => r >= 0) >= stock.end;
+  const error = show && (gone ? 'cut' : fit.error);
+  const ok = show && !error;
   guide.visible = ok;
   for (const s of [PROUD, ON, DEEP]) marks[s].visible = ok;
   legend.hidden = !ok;
   status.hidden = !show;
   status.classList.toggle('sg-error', show && !ok);
-  if (show && !ok) say(status, t.errors[fit.error].replace('{name}', fit.name));
-  let short = on ? t.chipNoFit : t.off;
+  if (error) say(status, t.errors[error].replace('{name}', fit.name));
+  let short = !on ? t.off : gone ? t.chipCut : t.chipNoFit;
   if (ok) {
     const r = compare(fit.target, profileRadii, stock.end, t.toleranceMm / 10);
     const now = `${fitted}|${stock.end}|${profileRadii.join()}`;

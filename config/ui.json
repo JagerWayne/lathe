@@ -55,8 +55,10 @@
     "status": "Match {match}% (within {tol} mm). Proud {proud}%, too deep {deep}%. Shape at {scale}%, {length} mm long.",
     "chip": "Match {match}%",
     "chipNoFit": "Shape does not fit",
+    "chipCut": "Part cut off",
     "legend": "Dashed: target.  /// proud, cut more.  ✕✕✕ too deep.  Solid line: on target.",
     "errors": {
+      "cut": "{name} has been cut off. Mount a new blank to carve it again.",
       "small": "{name} does not fit this blank: it would be too small to carve. Use a longer or thicker blank.",
       "thin": "{name} does not fit this blank: its neck would be thin enough to break. Use a thicker blank.",
       "hollow": "{name} does not fit this tube: it would cut through the wall. Use a solid blank or another shape."
